@@ -23,6 +23,8 @@
 #include "Component/ValueDescription.h"   // ENDGAME B.3.9 TR: ValueDescription::TypeId()
 #include "Component/CitizenComponent.h"
 #include "Entity/CitizenBehavior.h"
+#include "ext/extra_limits/extra_limits.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
+#include <string>
 #include "collection/Collection.h"
 #include "system/String.h"
 #include "system/Filename.h"
@@ -133,6 +135,87 @@ void TownHallUI::InitGeneral() {
 }
 
 // ============================================================
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the Graphs tab's combo
+// ============================================================
+// Retail lists its 23 types (a string table: Type0 .. Type22; Type13..22 are Custom0..9). With the row ready
+// the combo also lists each extra category the mod names, after retail's items, and shows the UI mod's names
+// for Custom0..9 in place of the compiled ones. The combo is built again when what to show changes
+// (Ext::ExtraLimits::GraphKey): the first frames of a game, a new table. With the row off GraphKey is 0, the
+// entries are empty, and FillGraphCombo is retail's own loop.
+namespace {
+
+// a series index at or above this is an extra category's (ExtraLimits history), not retail's
+constexpr int kExtSeriesBase = 0x1000;
+UI::ComboElement* s_graphComboBuilt = nullptr;
+uint32_t s_graphComboKey = 0;
+int s_graphRetailItems = 0;              // how many of the combo's items are retail's
+
+void FillGraphCombo(UI::ComboElement* combo, UI::StringTable* types) {
+    // Populate graph combo (skip empty entries)
+    int typeCount = types->GetCount();
+    int maxEntries = (13 < typeCount) ? typeCount : 13;
+    int added = 0;
+    for (int i = 0; i < maxEntries; i++) {
+        System::String textBuf;
+        ::new (&textBuf) System::String(types->GetText(i));
+        bool isEmpty = textBuf.GetLength() == 0;
+
+        if (!isEmpty) {
+            UI::Sprite emptySprite;
+            // empty unless the UI mod names this Custom slot
+            const std::string& real = Ext::ExtraLimits::RealGraphName(i - 13);
+            if (!real.empty()) {
+                combo->AddItem(emptySprite, System::String(real.c_str()), nullptr);
+            } else {
+                UI::String uiStr(::Object::ExternalPtr<UI::StringTable>(types), i);
+                System::String sysStrBuf;
+                ::new (&sysStrBuf) System::String(uiStr.operator System::String());
+                combo->AddItem(emptySprite, sysStrBuf, nullptr);
+            }
+            ++added;
+        }
+    }
+    s_graphRetailItems = added;
+    for (const Ext::ExtraLimits::GraphEntry& entry : Ext::ExtraLimits::GraphEntries()) {
+        UI::Sprite emptySprite;
+        combo->AddItem(emptySprite, System::String(entry.name.c_str()), nullptr);
+    }
+    s_graphComboBuilt = combo;
+    s_graphComboKey = Ext::ExtraLimits::GraphKey();
+}
+
+// Build the combo again when the extension's names changed since it was filled; the selection stays where it
+// was.
+void SyncGraphCombo(UI::ComboElement* combo, UI::StringTable* types) {
+    if (combo == nullptr || types == nullptr) {
+        return;
+    }
+    if (combo == s_graphComboBuilt && Ext::ExtraLimits::GraphKey() == s_graphComboKey) {
+        return;
+    }
+    const int current = combo->_currentItem;
+    combo->RemoveAllItems();
+    FillGraphCombo(combo, types);
+    const int count = combo->GetItemCount();
+    combo->SetCurrentItem(current >= 0 && current < count ? current : 0);
+}
+
+// The legend text of an extra category's series: its name, from the UI mod's string table ("Custom<N>Graph").
+UI::String ExtraGraphLabel(int category, ::Object::ExternalPtr<UI::StringTable> fallback) {
+    ::Object::ExternalFactory* factory = ::Object::ExternalFactory::_singleton;
+    const ::Object::External* e = factory != nullptr
+        ? factory->FindOrLoad(System::Filename("Dialog/NewLimitStringTable.rsc:gameDialogs")) : nullptr;
+    if (::Object::IsDerivedFromNullSafe(e, UI::StringTable::TypeId())) {
+        UI::StringTable* table = const_cast<UI::StringTable*>(static_cast<const UI::StringTable*>(e));
+        return UI::String(::Object::ExternalPtr<UI::StringTable>(table),
+                          System::String(("Custom" + std::to_string(category + 10) + "Graph").c_str()));
+    }
+    return UI::String(fallback, 0);
+}
+
+}  // namespace
+
+// ============================================================
 // TownHallUI::InitGraph (0x14007f0a0)
 // ============================================================
 void TownHallUI::InitGraph() {
@@ -182,22 +265,8 @@ void TownHallUI::InitGraph() {
         timeCombo->AddItem(emptySprite, sysStrBuf, nullptr);
     }
 
-    // Populate graph combo (skip empty entries)
-    int typeCount = graphTypesTable->GetCount();
-    int maxEntries = (13 < typeCount) ? typeCount : 13;
-    for (int i = 0; i < maxEntries; i++) {
-        System::String textBuf;
-        ::new (&textBuf) System::String(graphTypesTable->GetText(i));
-        bool isEmpty = textBuf.GetLength() == 0;
-
-        if (!isEmpty) {
-            UI::String uiStr(::Object::ExternalPtr<UI::StringTable>(graphTypesTable), i);
-            System::String sysStrBuf;
-            ::new (&sysStrBuf) System::String(uiStr.operator System::String());
-            UI::Sprite emptySprite;
-            graphCombo->AddItem(emptySprite, sysStrBuf, nullptr);
-        }
-    }
+    // Populate graph combo (skip empty entries); EXT SEAM: see above
+    FillGraphCombo(graphCombo, graphTypesTable);
 
     timeCombo->SetCurrentItem(0);
     graphCombo->SetCurrentItem(0);
@@ -695,6 +764,9 @@ void TownHallUI::UpdateGraph() {
     CitizenBehavior* town =
         GameUpdateLoop::_singleton->m_citizenList;
     const Collection::Array<int>* history = town->statHistory._data;
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): a no-op unless the extension's
+    // names changed
+    SyncGraphCombo(graphCombo, graphTypesTable);
 
     // Cache game tick
     cachedGameTick = history[0]._size;
@@ -720,6 +792,20 @@ void TownHallUI::UpdateGraph() {
     case 6: stepSize=0x20; pointCount=0x96; ticksPerStep=100; break;
     }
 
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): an entry after retail's items is an
+    // extra category's; its series is the extension's own history.
+    int extCategory = -1;
+    {
+        const std::vector<Ext::ExtraLimits::GraphEntry>& entries = Ext::ExtraLimits::GraphEntries();
+        const int first = graphCombo->GetItemCount() - static_cast<int>(entries.size());
+        if (!entries.empty() && first == s_graphRetailItems && graphIdx >= first
+                && graphIdx < graphCombo->GetItemCount())
+            extCategory = entries[static_cast<size_t>(graphIdx - first)].category;
+    }
+    if (extCategory >= 0) {
+        graphSeries[0] = kExtSeriesBase + extCategory;
+        graphSeries[1] = -1;
+    } else
     switch (graphIdx) {
     case 0:  graphSeries[0]=0;    graphSeries[1]=1;  graphSeries[2]=2;  graphSeries[3]=3;  break;
     case 1:  graphSeries[0]=4;    graphSeries[1]=6;  graphSeries[2]=5;  graphSeries[3]=7;  break;
@@ -786,7 +872,9 @@ void TownHallUI::UpdateGraph() {
             }
 
             for (int64_t idx = startIdx; idx < currentTick; idx += stepSize) {
-                int val = history[seriesIdx]._data[idx];
+                int val = seriesIdx >= kExtSeriesBase
+                    ? Ext::ExtraLimits::HistoryAt(seriesIdx - kExtSeriesBase, static_cast<int>(idx))
+                                                      : history[seriesIdx]._data[idx];
                 if (val > maxVal) maxVal = val;
                 graphData->AddGraphPoint(graphCount, val);
             }
@@ -795,7 +883,10 @@ void TownHallUI::UpdateGraph() {
             (*labelPtr)->_iconColor = colors[g];
 
             // Set label text from string table
-            UI::String lblStr((*labelPtr)->_text.GetStringTable(), seriesIdx);
+            UI::String lblStr = seriesIdx >= kExtSeriesBase
+                ? ExtraGraphLabel(seriesIdx - kExtSeriesBase, (*labelPtr)->_text.GetStringTable())
+                                                            : UI::String((*labelPtr)->_text.GetStringTable(),
+                                                            seriesIdx);
             UI::String lblCopy = lblStr;
             (*labelPtr)->SetText(&lblCopy);
 
@@ -980,6 +1071,19 @@ void TownHallUI::UpdateProfessions() {
 
     if (prodCount > 0) {
         for (int i = 0; i < prodCount; i++) {
+            // EXT SEAM (ext.extra_flags_limits, NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): a
+            // mod's Limits table may have a row for each extra category; with the row off the ledger is
+            // retail's 21 entries and those rows read 0. Retail's table never has more rows than the ledger
+            // has entries.
+            if (i >= town->professionResources._size) {
+                prodLimits[i].stock->SetValue(0);
+                prodLimits[i].used->SetValue(0);
+                prodLimits[i].produced->SetValue(0);
+                prodLimits[i].usedPrev->SetValue(0);
+                prodLimits[i].producedPrev->SetValue(0);
+                resIdx += 3;
+                continue;
+            }
             int stock = town->professionResources._data[i].currentCount;
 
             prodLimits[i].stock->SetValue(static_cast<int32_t>(stock));
@@ -1748,6 +1852,9 @@ void TownHallUI::OnCreated() {
     // EXT SEAM (NOT RETAIL, docs/extensions/handins/FARMINGINFO.md): ext.farming_info (class A) adds its
     // Farming tab
     Ext::FarmingInfo::TownHallCreated(this, tabElement);
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the extra limit rows in a template
+    // that does not list them
+    Ext::ExtraLimits::AddTownHallRows(this);
 }
 
 // ============================================================

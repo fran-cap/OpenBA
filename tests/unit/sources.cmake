@@ -112,6 +112,11 @@ set(UNIT_TREE_SRCS
   ${CMAKE_SOURCE_DIR}/src/ext/storage_filter/storage_filter.cpp       # ext_storage_filter_test.cpp (STORAGEFILTER)
   ${CMAKE_SOURCE_DIR}/src/ext/storage_filter/save_state.cpp           #   its class C codec
   ${CMAKE_SOURCE_DIR}/src/ext/tool_names/tool_names.cpp                # ext_tool_names_test.cpp (TOOLNAMES): the note table and its class C codec
+  ${CMAKE_SOURCE_DIR}/src/ext/object_entries.cpp                  # ext_extra_flags_test.cpp (object entries)
+  ${CMAKE_SOURCE_DIR}/src/ext/extra_flags/extra_flags.cpp             # ext_extra_flags_test.cpp (EXTRAFLAGS)
+  ${CMAKE_SOURCE_DIR}/src/ext/extra_limits/extra_limits.cpp           # ext_extra_limits_test.cpp
+  ${CMAKE_SOURCE_DIR}/src/ext/extra_limits/save_state.cpp              #   its class C codec
+  ${CMAKE_SOURCE_DIR}/tests/unit/ext_extra_limits_stock_stub.cpp       # StockOf for statusbarui.cpp
   ${CMAKE_SOURCE_DIR}/src/ext/state_codecs.cpp                       # savetail.cpp's FindCodec (the class C codec table)
   ${CMAKE_SOURCE_DIR}/src/ext/host_codecs.cpp                        # savetail.cpp's FindHostCodec (the host codec table, EXTHOSTS)
   ${CMAKE_SOURCE_DIR}/src/ext/toolbar/window_state.cpp               #   the toolbar window's host record

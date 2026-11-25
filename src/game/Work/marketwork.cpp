@@ -23,6 +23,7 @@
 // Decompiled from Application-x64.exe using Ghidra.
 
 #include "Work/MarketWork.h"
+#include "ext/extra_limits/extra_limits.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
 #include "object/TypeInfo.h"
 #include "Tutorial/exe_bodies.h"
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
@@ -45,6 +46,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <new>
+#include <vector>
 #include "object/Internal.h"   // ENDGAME B.3.3 step 6B
 #include "system/Value.h"      // ENDGAME B.3.4b System callers
 #include "Component/MarketComponent.h"   // ENDGAME B.3.8 CB3: MarketComponent::TypeId()
@@ -415,6 +417,17 @@ void MarketWork::Persist(IO::Stream& stream) {
 // 0xFFFFFFFF) is gone: the class static IS that cell's value once Factory::Startup
 // has run, and nothing here runs before Startup.
 
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): ext.extra_flags_limits. Whether a good
+// belongs to a demand record: retail's `record mask & flags`, or for an extra entry (flag word
+// kExtraGroupMarker | category) the good's side flag. `flags` is the good's own mask, as every caller
+// already read it.
+static inline bool MW_RecMatches(uint32_t recMask, uint32_t flags, const RawMaterialDescription* material) {
+    if (!Ext::ExtraLimits::IsExtraGroup(recMask)) {
+        return (recMask & flags) != 0;
+    }
+    return Ext::ExtraLimits::OrderMatches(recMask, material);
+}
+
 // Retail inlines FindComponent<T> at every component scan of slot 4 (eight copies);
 // those are ComponentEntity::FindComponent<T>() here.
 //
@@ -659,9 +672,39 @@ int MarketWork::Execute(CitizenComponent** citizenSlot, System::Time* ctx) {
     // One 0x20-byte record per entry in MarketDescription's per-resource array.
     // afb0 grows the array; retail then seeds only record+0x00 from each
     // description entry's mask, because afb0's default-init leaves +0x00 alone.
-    DemandList records = {nullptr, 0, 0};
-    MarketBst_afb0(&records, marketDesc->_ratioCount);
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): ext.extra_flags_limits. The table
+    // may change this market's ratio list (a ratio for a side flag
+    // Custom10..30, new ratios for Custom0..9, and dropping the compiled Custom0..9 ones). A side flag's
+    // entry has the flag word kExtraGroupMarker | category (matched by MW_RecMatches). Without the row `plan`
+    // is null and `descEntries` is the description's own.
+    const Ext::ExtraLimits::MarketPlan* plan = Ext::ExtraLimits::MarketPlanOf(marketDesc);
+    std::vector<MarketRatio> merged;
     const MarketRatio* descEntries = marketDesc->_ratios;
+    int entryCount = marketDesc->_ratioCount;
+    if (plan != nullptr) {
+        for (int i = 0; i < entryCount; ++i) {
+            MarketRatio r = descEntries[i];
+            uint32_t m = r.resourceMask;
+            // bacc /extraflags: this entry's own flags are edited
+            if (static_cast<size_t>(i) < plan->items.size() && plan->items[static_cast<size_t>(i)].touched) {
+                const Ext::ExtraLimits::MarketItemEdit& edit = plan->items[static_cast<size_t>(i)];
+                m = (m & ~edit.dropReal) | edit.addReal;
+                // no real flag left: it only carried side flags, which have entries of their own
+                if (m == 0) {
+                    continue;
+                }
+                r.resourceMask = m;
+            }
+            merged.push_back(r);
+        }
+        for (const Ext::ExtraLimits::MarketExtra& x : plan->entries) {
+            merged.push_back(MarketRatio{x.flags, x.ratio});
+        }
+        descEntries = merged.data();
+        entryCount = static_cast<int>(merged.size());
+    }
+    DemandList records = {nullptr, 0, 0};
+    MarketBst_afb0(&records, entryCount);
     for (int i = 0; i < records.count; ++i) {
         records.data[i].resourceMask = descEntries[i].resourceMask;
     }
@@ -778,7 +821,9 @@ int MarketWork::Execute(CitizenComponent** citizenSlot, System::Time* ctx) {
 
         const uint32_t mask = rawMat->_flags;
         for (int r = 0; r < records.count; ++r) {
-            if ((rec[r].resourceMask & mask) != 0) rec[r].inMarket += mass;
+            if (MW_RecMatches(rec[r].resourceMask, mask, rawMat)) {
+                rec[r].inMarket += mass;
+            }
         }
     }
 
@@ -809,7 +854,9 @@ int MarketWork::Execute(CitizenComponent** citizenSlot, System::Time* ctx) {
 
                 const uint32_t mask = rawMat->_flags;
                 for (int r = 0; r < records.count; ++r) {
-                    if ((rec[r].resourceMask & mask) != 0) rec[r].inTransit += mass;
+                    if (MW_RecMatches(rec[r].resourceMask, mask, rawMat)) {
+                        rec[r].inTransit += mass;
+                    }
                 }
             }
             // in-order successor -- same shape as Slot9's walk.
@@ -862,7 +909,9 @@ int MarketWork::Execute(CitizenComponent** citizenSlot, System::Time* ctx) {
 
                 const uint32_t mask = rawMat->_flags;
                 for (int r = 0; r < records.count; ++r) {
-                    if ((rec[r].resourceMask & mask) != 0) rec[r].inTown += mass;
+                    if (MW_RecMatches(rec[r].resourceMask, mask, rawMat)) {
+                        rec[r].inTown += mass;
+                    }
                 }
             }
         }
@@ -922,7 +971,7 @@ int MarketWork::Execute(CitizenComponent** citizenSlot, System::Time* ctx) {
             ComponentDescription* resType = entry._resource;
 
             RawMaterialDescription* rawMat = MW_FindRawMaterial(resType);
-            if ((rawMat->_flags & rec[r].resourceMask) == 0)
+            if (!MW_RecMatches(rec[r].resourceMask, rawMat->_flags, rawMat))
                 continue;
 
             // 0x1400f0b02 / 0x1400f0b0c: two signed IDIVs by the unit size.
@@ -1091,7 +1140,9 @@ int MarketWork::Execute(CitizenComponent** citizenSlot, System::Time* ctx) {
                 (centry._count - centry._reserve) * crm->_weight);
             const uint32_t cmask = crm->_flags;
             for (int r = 0; r < records.count; ++r) {
-                if ((rec[r].resourceMask & cmask) != 0) rec[r].stage4Scratch += cmass;
+                if (MW_RecMatches(rec[r].resourceMask, cmask, crm)) {
+                    rec[r].stage4Scratch += cmass;
+                }
             }
         }
 
@@ -1156,7 +1207,9 @@ int MarketWork::Execute(CitizenComponent** citizenSlot, System::Time* ctx) {
             // with the record pointer advancing by 0x20); it is not a port bug.
             int matched = -1;
             for (int r = 0; r < records.count; ++r) {
-                if ((rec[r].resourceMask & wmask) == 0) continue;
+                if (!MW_RecMatches(rec[r].resourceMask, wmask, wrm)) {
+                    continue;
+                }
                 const float lim = descEntries[r].ratio * kSurplusTrigger;
                 if (rec[r].stockedFrac < lim) matched = r;
                 break;   // 0x1400f1660: first mask hit ends the scan either way

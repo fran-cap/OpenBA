@@ -46,6 +46,7 @@
 #include "Component/InteractComponent.h"
 #include "Component/StorageComponent.h"
 #include "Entity/ComponentEntity.h"
+#include "ext/extra_flags/extra_flags.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
 #include "Action/PathSearch.h"   // RawArray (the drop-target lists)
 #include "Game/Map.h"
 #include "Object/factory_registration.h"           // ::Object::GetTypeIdByName
@@ -181,7 +182,20 @@ bool StorageComponent::AcceptsMaterial(const ComponentDescription* material) con
     if (Ext::StorageFilter::Refuses(this, found)) {
         return false;
     }
-    return (rawMaterialFlags & found->_flags) != 0;
+    if ((rawMaterialFlags & found->_flags) != 0) {
+        return true;
+    }
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): ext.extra_flags_limits (class C),
+    // the side masks of a mod's extra flags.
+    if (!Ext::ExtraFlags::g_on) {
+        return false;
+    }
+    const uint32_t wanted = Ext::ExtraFlags::MaterialExt(found);
+    if (wanted == 0) {
+        return false;
+    }
+    // a site also takes its cost materials' side flags
+    return (wanted & (Ext::ExtraFlags::StorageExt(this) | Ext::ExtraFlags::SiteExt(this))) != 0;
 }
 
 // ============================================================

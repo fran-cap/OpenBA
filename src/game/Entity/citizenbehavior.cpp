@@ -40,6 +40,7 @@
 #include "Action/PathAvl.h"         // PathCostTreeInsert (0x140025a10)
 #include "Component/exe_bodies.h"
 #include "diag/stress_harness.h"     // g_pfProfOn, the [Stress::pathgraph] drain line
+#include "ext/extra_limits/extra_limits.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
 #include "Game/exe_bodies.h"
 #include "Work/exe_bodies.h"        // WorkBase_TreeNodeFree
 #include "Game/EventLog.h"   // EventLog::AddEvent (0x140095580)
@@ -642,8 +643,12 @@ void CitizenBehavior::CountResources() {
     // --- Phase 0: Shift currentCount -> previousCount and zero currentCount ---
     // The profResources array is 21 entries of 0x20 bytes each (total 0x2A0).
     ProfessionResourceEntry* profRes = professionResources._data;
+    // EXT SEAM (ext.extra_flags_limits, class C, NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md):
+    // the ledger holds more than retail's 21 entries only while the row is ready; with it off this is 21 and
+    // every loop below is retail's.
+    const int ledgerN = Ext::ExtraLimits::g_ready ? professionResources._size : 21;
     if (profRes) {
-        for (int e = 0; e < 21; e++) {
+        for (int e = 0; e < ledgerN; e++) {
             profRes[e].previousCount = profRes[e].currentCount;
             profRes[e].currentCount = 0;
         }
@@ -752,6 +757,17 @@ void CitizenBehavior::CountResources() {
             profRes[entry].currentCount += itemCount;
         }
     };
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the stock of a material a mod lists
+    // is also counted in its extra category.
+    auto addExtra = [&](const RawMaterialDescription* rawMat, int32_t itemCount) {
+        if (!Ext::ExtraLimits::g_ready) {
+            return;
+        }
+        const int ordinal = Ext::ExtraLimits::OrdinalOfMaterial(rawMat);
+        if (ordinal >= 0 && ordinal < ledgerN && profRes) {
+            profRes[ordinal].currentCount += itemCount;
+        }
+    };
 
     // --- Phase 1: Iterate first entity array (+0x00/+0x08) ---
     // These entities have StorageComponent; their items are tallied for both
@@ -820,6 +836,8 @@ void CitizenBehavior::CountResources() {
 
             // Categorize by profession flag
             addToProfession(flags, itemEntry->_count);
+            // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md)
+            addExtra(rawMat, itemEntry->_count);
         }
 
         // Update notification worker counts from storage+0x38 (capacity/worker count)
@@ -1157,6 +1175,10 @@ void CitizenBehavior::CollectStats() {
     hist[6].SetSize(hist[6].GetSize() + 1, healthPct);
     hist[5].SetSize(hist[5].GetSize() + 1, educatedPct);
     hist[7].SetSize(hist[7].GetSize() + 1, workingPct);
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the extra categories' stock goes
+    // into the history beside retail's own samples (the Town Hall's Graphs tab plots it); a no-op while the
+    // row is not ready.
+    Ext::ExtraLimits::RecordStats(hist[0].GetSize() - 1);
 
     // -- Phase 4: Clear per-tick accumulators in profResources --
     // Clear +0x0C and +0x10 of each ProfessionResourceEntry

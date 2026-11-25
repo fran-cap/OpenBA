@@ -13,6 +13,7 @@
 
 #include "Component/tradecomponent_funcs.h"
 #include "Component/TradeDescription.h"
+#include "ext/extra_limits/extra_limits.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
 #include "Component/WorkComponent.h"
 #include "Component/WorkPlaceComponent.h"
 #include "Entity/ComponentEntity.h"   // ComponentEntity::FindComponent<T>
@@ -270,6 +271,28 @@ void TradeComponent::Setup() {
     for (int i = 0; i < itemCount; i++) {
         dst[i].rawMaterialFlags = src[i].rawMaterialFlags;
         dst[i].categoryIndex = i;
+    }
+}
+
+void TradeComponent::ExtSyncBuyOrders() {
+    if (!Ext::ExtraLimits::g_ready) {
+        return;
+    }
+    TradeDescription* desc = Object::IsDerivedFromNullSafe(_description, TradeDescription::TypeId())
+        ? static_cast<TradeDescription*>(_description) : nullptr;
+    if (desc == nullptr || desc->_pairs == nullptr) {
+        return;
+    }
+    const int have = buyOrders._size;
+    const int want = desc->_pairCount;
+    if (have >= want) {
+        return;
+    }
+    buyOrders.SetSize(want);
+    for (int i = have; i < want; ++i) {
+        buyOrders._data[i].rawMaterialFlags = desc->_pairs[i].rawMaterialFlags;
+        buyOrders._data[i].categoryIndex = i;
+        buyOrders._data[i].amount = 0;
     }
 }
 

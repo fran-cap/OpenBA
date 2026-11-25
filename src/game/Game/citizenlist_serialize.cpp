@@ -599,6 +599,12 @@ void CitizenBehavior::Serialize(IO::Stream& stream) {
         // it can be trusted, so we intentionally stop short of guessing here.
     } else {
         int32_t profCount = professionResources._size;
+        // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the ledger may hold more than
+        // retail's 21 entries while the row is active; the save keeps retail's 21 (the extra limits ride in
+        // the save tail), so a retail build reads it.
+        if (profCount > 0x15) {
+            profCount = 0x15;
+        }
         ser->Serialize(profCount, nullptr);
         bool loading = SerializerLoading(ser);
         if (loading) professionResources.SetSize(profCount);
@@ -616,7 +622,9 @@ void CitizenBehavior::Serialize(IO::Stream& stream) {
                 ++entry;
             }
         }
-        if (professionResources._size != 0x15) {
+        // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): `!= 0x15` in retail; a longer
+        // ledger (ext.extra_flags_limits) stays
+        if (professionResources._size < 0x15) {
             professionResources.SetSize(0x15);
         }
 

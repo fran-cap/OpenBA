@@ -46,7 +46,18 @@ recorded before the filter existed (a wire v1 save) are "other": they show under
 
 Resource pickers list the materials of the running game (the factory walk of RawMaterialDescription, as
 `ext.restricted_foods` does), grouped by the `_flags` categories, with each material's own sprite. A mod's
-material appears with no code; a mod's flag bits above the retail ones show as "Other".
+material appears with no code; a mod's flag bits above the retail ones show as "Other". With
+`ext.extra_flags_limits` on, its side flags (Custom10..30, kept outside `_flags`) get a category each: the
+trading-post group the extension appended for the flag (the UI mod's name and icon), else, for a flag some
+loaded good carries that no group names, one called by the flag ("Custom15"). A good matches a category when its
+`_flags` share a bit with the category's or its side mask (`ExtraFlags::MaterialExt`) holds the category's flag,
+in the pickers and in the Production, Consumption and Stock views alike. With the row off there are none.
+
+A good's icon in the pickers is the sprite of its template's `ValueDescription` (sprite sheet and name), the one the
+game's own lists draw (the Town Hall inventory, `UpdateProduction`), else the small sprite its `RawMaterialDescription`
+names (`_nameSmall`), else the full-size one. A mod may name only the full-size sprite on the raw material and the
+small one on the value (MegaMod's Agave: `_name` "TMAgave", 32 x 32; the value's `_spriteName` "TMAgaveSmall", 16 x 16);
+going by `_nameSmall` alone drew such a good large in the list.
 
 **The map's size.** Retail's map is a fixed 192-unit square (`Map.rsc`). The row is as tall as its tallest
 cell, so when the button column is taller (nine finger-sized buttons under `ext.phone_menu`) the map takes

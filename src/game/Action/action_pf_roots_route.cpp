@@ -70,6 +70,7 @@
 #include "Component/MapComponent.h"
 #include "Entity/ComponentEntity.h"
 #include "Entity/CitizenBehavior.h"   // CitizenBehavior::storageLocations / marketLocations (PickBestDropTarget)
+#include "ext/extra_flags/extra_flags.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
 #include "stress_harness.h"   // PFBENCH: PfMainTimer (ph_pathdistance_ms; stress harness only)
 #include "Component/find_components3.h"   // PERF: PickBestDropTarget's three component scans in one walk
 #include "Object/type_cache.h"   // PERF (TYPECACHE): Type() through the vptr cache
@@ -379,7 +380,10 @@ ComponentEntity** CitizenBehavior::PickBestDropTarget(ComponentEntity** best,
                         location->_entity->FindComponent<StorageComponent>();
                     accepts = ownerStorage->rawMaterialFlags;
                 }
-                if ((source->_flags & accepts) == 0) continue;
+                if ((source->_flags & accepts) == 0 &&
+                    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md)
+                    !(Ext::ExtraFlags::g_on && Ext::ExtraFlags::LocationAccepts(source, locDesc, location)))
+                    continue;
             }
             bool accepted = false;
             if (param_6 == '\0') {

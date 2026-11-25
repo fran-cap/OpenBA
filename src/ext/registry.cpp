@@ -681,6 +681,19 @@ const Entry kEntries[] = {
       "Adds views to the map window that show where goods are produced, consumed and stored, where services "
       "reach and where citizens walk. The last year's history is kept in the save.",
       2, [](State& s) -> bool& { return s.ext.map_overlays; } },
+    // EXTRAFLAGSLIMITS (docs/extensions/handins/EXTRAFLAGSLIMITS.md): 21 more
+    // storage flags and 21 more ResourceLimit categories, both Custom10..30, for the goods, storages,
+    // recipes and buildings a mod names them on in its own files (compiled with bacc's /extraflags). One
+    // row: a one-flag good needs both. On the Experimental tab: a first run of the whole process, and it only
+    // works with mods compiled by bacc. Class C: the limits are the town's own state, recorded in the
+    // save's tail (src/ext/extra_limits/save_state.cpp); play diverges, so it is locked for the game.
+    { "extra_flags_limits", Tier::Extension, Class::C, false,
+      "Extra flags and limits",
+      "Adds 21 more storage flags and 21 more storage limit categories (Custom10 to Custom30) for the goods, "
+      "storages and workshops a mod names them on. The limits show in the Limits window, Town Hall and "
+      "Status Bar. "
+      "Play diverges; the limits are recorded in the save.",
+      2, [](State& s) -> bool& { return s.ext.extra_flags_limits; } },
     // HITCH_PFBURST (docs/extensions/handins/HITCH_PFBURST.md): a per-frame budget of the cold
     // citizens' warm-house scans (one region path search per residence), so a cold spell at high
     // speed spreads its scans over a few frames instead of one 10-20 ms frame.
@@ -1640,7 +1653,8 @@ int PseudoModLoadStatus(const char* path, int32_t savedFormatVersion) {
 // The Extensions dialog's Experimental tab (registry.h Experimental).
 bool Experimental(const Entry& e) {
     static const char* const kExperimental[] = { "touch_mode", "touch_pointer", "phone_menu", "staggered_passes",
-                                                         "leaf_lod", "terrain_late", "render_pipe_replay" };
+                                                         "leaf_lod", "terrain_late", "render_pipe_replay",
+                                                         "extra_flags_limits" };
     for (const char* id : kExperimental)
         if (std::strcmp(e.id, id) == 0) return true;
     return false;

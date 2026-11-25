@@ -48,6 +48,7 @@
 #include "Component/exe_bodies.h"
 #include "Action/exe_bodies.h"
 #include "Work/exe_bodies.h"
+#include "ext/extra_flags/extra_flags.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
 
 namespace {
 
@@ -264,7 +265,12 @@ CitizenBehavior* CitizenBehavior::FindBestTarget(ComponentEntity** found, uint32
                         }
 
                         uint32_t radiusFlags = pvVar12->_flags;   // [rawMat+0x5c], no test
-                        if ((radiusFlags & mask) != 0) {
+                        if ((radiusFlags & mask) != 0 ||
+                            // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the side
+                            // masks
+                            (Ext::ExtraFlags::g_on &&
+                             Ext::ExtraFlags::LocationAccepts(pvVar12, derived,
+                             static_cast<StorageLocationComponent*>(lVarComp)))) {
                             float local_68[3] = {0.0f, 0.0f, 0.0f};
 
                             // the StorageLocationComponent find again (the COST source)

@@ -66,10 +66,14 @@
 #include "system/Filename.h"
 #include "system/MemoryAllocator.h"
 #include "Component/RawMaterialDescription.h"
+#include "Component/ComponentDescription.h"
+#include "Component/ValueDescription.h"
 #include "Component/TradeDescription.h"
 #include "Dialog/MapUI.h"
 #include "Component/FrustumOutlineElement.h"
 
+#include "ext/extra_flags/extra_flags.h"
+#include "ext/extra_limits/extra_limits.h"
 #include "ext/map_overlays/map_overlays.h"
 #include "ext/map_overlays/map_window.h"
 #include "ext/map_overlays/overlay_math.h"
@@ -85,6 +89,7 @@
 #include <cstdio>
 #include <new>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace Ext {
@@ -163,6 +168,7 @@ static_assert(sizeof(kNaturalKeys) / sizeof(kNaturalKeys[0]) == static_cast<size
 // What the window remembers per view while the game runs (a new town starts from the defaults).
 struct ViewMemory {
     uint32_t categoryFlags = 0;
+    uint32_t categorySide = 0;
     std::string resourcePath;
     uint8_t kind = 0;
     int months = kMonths;
@@ -260,10 +266,21 @@ struct Material {
     std::string path;      // its template path: what Selection::resourcePath names
     std::string display;   // the name the game shows, else the internal name in words
     uint32_t flags = 0;
+    uint32_t side = 0;     // ext.extra_flags_limits' side flags (Custom10..30; bit n = Custom<10+n)
 };
 
-// The material's icon: the small one the game's lists use, else the full-size one.
+// Each good's list icon: the sprite of its template's ValueDescription, which is the one the game's own lists
+// draw (the Town Hall inventory, UpdateProduction). A mod may name only the full-size sprite on the
+// RawMaterialDescription (MegaMod's Agave: _name "TMAgave", 32 x 32) and the small one here (_spriteName
+// "TMAgaveSmall", 16 x 16). Filled by CollectMaterials, once per window.
+std::unordered_map<const RawMaterialDescription*, UI::Sprite> g_valueIcons;
+
+// The material's icon: the one the game's lists draw (its ValueDescription's), else the small sprite its
+// RawMaterialDescription names, else the full-size one.
 UI::Sprite MaterialSprite(const RawMaterialDescription* m) {
+    if (const auto it = g_valueIcons.find(m); it != g_valueIcons.end()) {
+        return it->second;
+    }
     if (m == nullptr || m->_spriteSheet == nullptr) {
         return UI::Sprite();
     }
@@ -283,9 +300,30 @@ UI::Sprite MaterialSprite(const RawMaterialDescription* m) {
 // Every loaded RawMaterialDescription, once per template path (case-insensitive), by display name.
 std::vector<Material> CollectMaterials() {
     std::vector<Material> out;
+    g_valueIcons.clear();
     ::Object::ExternalFactory* factory = ::Object::ExternalFactory::_singleton;
     if (factory == nullptr) {
         return out;
+    }
+    {   // the templates: a ComponentDescription with a RawMaterialDescription and a ValueDescription
+        const uint32_t templateType = ComponentDescription::TypeId();
+        const ::Object::External* t = nullptr;
+        int guard = 0;
+        while ((t = factory->FindNext(templateType, t)) != nullptr && guard++ < 100000) {
+            if (!::Object::IsDerivedFromNullSafe(t, templateType)) {
+                continue;
+            }
+            const ComponentDescription* item = static_cast<const ComponentDescription*>(t);
+            const RawMaterialDescription* material = item->FindDescription<RawMaterialDescription>();
+            const ValueDescription* value = item->FindDescription<ValueDescription>();
+            if (material == nullptr || value == nullptr || value->_sprite == nullptr) {
+                continue;
+            }
+            UI::Sprite sprite(Object::ExternalPtr<UI::SpriteSheet>(value->_sprite), value->_name);
+            if (sprite.IsValid()) {
+                g_valueIcons.emplace(material, sprite);
+            }
+        }
     }
     const uint32_t tid = RawMaterialDescription::TypeId();
     std::vector<std::string> seen;
@@ -312,6 +350,7 @@ std::vector<Material> CollectMaterials() {
         }
         seen.push_back(key);
         entry.flags = m->_flags;
+        entry.side = ExtraFlags::MaterialExt(m);
         entry.display = TableText(m->_stringTable, m->_name);
         if (entry.display.empty()) {
             entry.display = PrettyWords(m->_name._data);
@@ -326,15 +365,16 @@ std::vector<Material> CollectMaterials() {
 
 // One category of the resource picker.
 struct Category {
-    uint32_t flags = 0;    // 0 = every material
+    uint32_t flags = 0;    // 0 (with side 0) = every material
+    uint32_t side = 0;     // one side flag (Custom10..30) of ext.extra_flags_limits; flags is 0 then
     System::String text;
     UI::Sprite sprite;
 };
 
 // The first material of `flags` (by name): the icon of a category that has none of its own.
-UI::Sprite FirstSprite(const std::vector<Material>& materials, uint32_t flags) {
+UI::Sprite FirstSprite(const std::vector<Material>& materials, uint32_t flags, uint32_t side = 0) {
     for (const Material& m : materials) {
-        if (flags != 0 && (m.flags & flags) == 0) {
+        if ((flags != 0 || side != 0) && (m.flags & flags) == 0 && (m.side & side) == 0) {
             continue;
         }
         UI::Sprite s = MaterialSprite(m.mat);
@@ -387,6 +427,7 @@ std::vector<Category> CollectCategories(const std::vector<Material>& materials) 
     out.push_back(fuel);
 
     uint32_t named = food.flags | fuel.flags;
+    uint32_t namedSide = 0;   // the side flags a trading-post group already names
     if (const TradeDescription* trade = FindTradeGroups()) {
         for (int32_t i = 0; i < trade->_pairCount; ++i) {
             const TradeGoodsCategory& group = trade->_pairs[i];
@@ -395,19 +436,45 @@ std::vector<Category> CollectCategories(const std::vector<Material>& materials) 
             }
             Category c;
             c.flags = group.rawMaterialFlags;
+            // A group ext.extra_flags_limits appended (marker | category, no real flags) is a side flag's
+            // category: it keeps the UI mod's name and icon and matches by the side flag.
+            if (ExtraLimits::IsExtraGroup(group.rawMaterialFlags)) {
+                c.flags = 0;
+                c.side = 1u << ExtraLimits::ExtraGroupCategory(group.rawMaterialFlags);
+                namedSide |= c.side;
+            }
             const std::string text = TableText(trade->_resourceStringTable, group.textName);
             c.text = System::String(text.empty() ? "?" : text.c_str());
             if (trade->_resourceSpriteSheet != nullptr && group.spriteName._data != nullptr) {
                 c.sprite = UI::Sprite(Object::ExternalPtr<UI::SpriteSheet>(trade->_resourceSpriteSheet), group.spriteName);
             }
             if (!c.sprite.IsValid()) {
-                c.sprite = FirstSprite(materials, c.flags);
+                c.sprite = FirstSprite(materials, c.flags, c.side);
             }
             named |= c.flags;
             out.push_back(c);
         }
     } else {
         std::fprintf(stderr, "[MapOverlays] no trading post resource groups: the picker shows All, Food, Fuel\n");
+    }
+
+    // ext.extra_flags_limits' Custom10..30 that no trading-post group names (the UI mod has no sprite or text
+    // for the slot): each one a loaded good carries is its own category, called by its flag name, with the
+    // icon of the first good that has it.
+    uint32_t sideBits = 0;
+    for (const Material& m : materials) {
+        sideBits |= m.side;
+    }
+    sideBits &= ~namedSide;
+    for (int bit = 0; bit < ExtraFlags::kFlags; ++bit) {
+        if ((sideBits & (1u << bit)) == 0) {
+            continue;
+        }
+        Category c;
+        c.side = 1u << bit;
+        c.text = System::String(ExtraFlags::FlagName(bit).c_str());
+        c.sprite = FirstSprite(materials, 0, c.side);
+        out.push_back(c);
     }
 
     // Other: the bits the running game's materials carry that no category above names (a mod's flags).
@@ -465,7 +532,8 @@ std::string FormatValue(float v) {
 }
 
 bool SameSelection(const Selection& a, const Selection& b) {
-    return a.view == b.view && a.categoryFlags == b.categoryFlags && a.resourcePath == b.resourcePath &&
+    return a.view == b.view && a.categoryFlags == b.categoryFlags && a.categorySide == b.categorySide &&
+           a.resourcePath == b.resourcePath &&
            a.kind == b.kind && a.months == b.months && a.scale == b.scale && a.onTerrain == b.onTerrain;
 }
 
@@ -549,7 +617,8 @@ public:
 
 private:
     void BuildPage(Page& page, int tab);
-    void FillResources(Page& page, uint32_t categoryFlags, const std::string& selectPath);
+    void FillResources(Page& page, uint32_t categoryFlags, uint32_t categorySide,
+                       const std::string& selectPath);
     void ShowTab(int tab);
     void PickTrip(Page& page, int trip);
     void ReadPage(Page& page, Selection& s);
@@ -634,14 +703,15 @@ void MapWindowController::BuildPage(Page& page, int tab) {
         for (size_t i = 0; i < _categories.size(); ++i) {
             const Category& c = _categories[i];
             page.category->AddItem(c.sprite, c.text, nullptr);
-            if (c.flags == memory.categoryFlags) {
+            if (c.flags == memory.categoryFlags && c.side == memory.categorySide) {
                 select = static_cast<int32_t>(i);
             }
         }
         page.category->SetCurrentItem(select);
         page.categoryItem = page.category->GetCurrentItem();
         const uint32_t flags = _categories.empty() ? 0 : _categories[static_cast<size_t>(select)].flags;
-        FillResources(page, flags, memory.resourcePath);
+        const uint32_t side = _categories.empty() ? 0 : _categories[static_cast<size_t>(select)].side;
+        FillResources(page, flags, side, memory.resourcePath);
     }
     if (page.kind != nullptr) {
         page.kind->SetElementId(ids + 3);
@@ -730,7 +800,8 @@ void MapWindowController::BuildPage(Page& page, int tab) {
 }
 
 // The item combo: "All of them", then the category's materials by name, each with its own icon.
-void MapWindowController::FillResources(Page& page, uint32_t categoryFlags, const std::string& selectPath) {
+void MapWindowController::FillResources(Page& page, uint32_t categoryFlags, uint32_t categorySide,
+                                        const std::string& selectPath) {
     if (page.resource == nullptr) {
         return;
     }
@@ -743,7 +814,8 @@ void MapWindowController::FillResources(Page& page, uint32_t categoryFlags, cons
     const std::string want = Toolbar::Lower(selectPath.c_str());
     for (size_t i = 0; i < _materials.size(); ++i) {
         const Material& m = _materials[i];
-        if (categoryFlags != 0 && (m.flags & categoryFlags) == 0) {
+        if ((categoryFlags != 0 || categorySide != 0) && (m.flags & categoryFlags) == 0 &&
+            (m.side & categorySide) == 0) {
             continue;
         }
         if (!want.empty() && Toolbar::Lower(m.path.c_str()) == want) {
@@ -802,8 +874,9 @@ void MapWindowController::ReadPage(Page& page, Selection& s) {
         if (item != page.categoryItem && item >= 0 && item < static_cast<int32_t>(_categories.size())) {
             page.categoryItem = item;
             memory.categoryFlags = _categories[static_cast<size_t>(item)].flags;
+            memory.categorySide = _categories[static_cast<size_t>(item)].side;
             memory.resourcePath.clear();
-            FillResources(page, memory.categoryFlags, memory.resourcePath);
+            FillResources(page, memory.categoryFlags, memory.categorySide, memory.resourcePath);
         }
     }
     if (page.resource != nullptr) {
@@ -826,6 +899,7 @@ void MapWindowController::ReadPage(Page& page, Selection& s) {
     }
     s.view = page.spec->view;
     s.categoryFlags = memory.categoryFlags;
+    s.categorySide = memory.categorySide;
     s.resourcePath = memory.resourcePath;
     s.kind = memory.kind;
     s.months = memory.months;

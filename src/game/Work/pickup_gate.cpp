@@ -38,6 +38,7 @@
 #include "Entity/CitizenBehavior.h"
 #include "Object/type_cache.h"   // PERF (TYPECACHE): the two walks' Type() through the vptr cache
 #include "stress_harness.h"      // PERF (GATECUT): g_verifyOn / StressHarness_Verify, the COMPPROF=4 shadow
+#include "ext/extra_flags/extra_flags.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
 
 namespace {
 
@@ -124,7 +125,19 @@ static uint64_t PickupGate_Accepts_12d990(StorageLocationComponent* slComp, Comp
 
     uint32_t resCat = rawDesc->_flags;
     uint32_t mask   = static_cast<uint32_t>(slComp->AcceptMask());
-    return ((resCat & mask) != 0) ? 1u : 0u;
+    if ((resCat & mask) != 0) {
+        return 1u;
+    }
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): ext.extra_flags_limits (class C),
+    // the side masks.
+    if (!Ext::ExtraFlags::g_on) {
+        return 0u;
+    }
+    Description* slDesc = slComp->_description;
+    const StorageLocationDescription* loc =
+        slDesc->IsDerivedFrom(StorageLocationDescription::TypeId())
+        ? static_cast<StorageLocationDescription*>(slDesc) : nullptr;
+    return Ext::ExtraFlags::LocationAccepts(rawDesc, loc, slComp) ? 1u : 0u;
 }
 
 // ============================================================
@@ -166,14 +179,30 @@ bool CitizenBehavior::HasStorageForFast(ComponentDescription* resource, int amou
     const int count = storageLocations._size;
     Object::InternalPtr<ComponentEntity>* arr = storageLocations._data;
     uint32_t resCat = 0;
+    RawMaterialDescription* rawDesc = nullptr;
     for (int i = 0; i < count; ++i) {
         ComponentEntity* ent = arr[i].Get();
         StorageLocationComponent* slComp = PG_FindComp<StorageLocationComponent>(ent);
         if (i == 0) {
-            resCat = PG_FindRawMaterialDesc(resource)->_flags;
+            rawDesc = PG_FindRawMaterialDesc(resource);
+            resCat = rawDesc->_flags;
         }
         const uint32_t mask = static_cast<uint32_t>(slComp->AcceptMask());
-        if ((resCat & mask) == 0) continue;
+        if ((resCat & mask) == 0) {
+            // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): ext.extra_flags_limits
+            // (class C), the side masks, as PickupGate_Accepts_12d990 does (this fast body must answer what
+            // the retail body above answers, the seam included).
+            if (!Ext::ExtraFlags::g_on) {
+                continue;
+            }
+            Description* slDesc = slComp->_description;
+            const StorageLocationDescription* loc =
+                slDesc->IsDerivedFrom(StorageLocationDescription::TypeId())
+                ? static_cast<StorageLocationDescription*>(slDesc) : nullptr;
+            if (!Ext::ExtraFlags::LocationAccepts(rawDesc, loc, slComp)) {
+                continue;
+            }
+        }
         StorageComponent* stComp = PG_FindComp<StorageComponent>(arr[i].Get());
         if (static_cast<char>(stComp->CanAdd(resource, amount)))   // 0x14012cd80; only AL is read
             return true;

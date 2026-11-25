@@ -91,7 +91,9 @@ enum class NaturalKind : uint8_t { Trees, Stone, Iron, Wildlife, Fish, Count };
 struct Selection {
     View view = View::Map;
     uint32_t categoryFlags = 0;        // RawMaterialDescription::_flags bits; 0 with resourcePath empty = all
-    std::string resourcePath;          // one resource (template path); wins over categoryFlags when set
+    uint32_t categorySide = 0;         // ext.extra_flags_limits' side flags (bit n = Custom<10+n>): a good
+                                       // with any of them matches too; 0 = none picked
+    std::string resourcePath;          // one resource (template path); wins over the two category masks
     uint8_t kind = 0;                  // ServiceKind / CitizenMeasure / NaturalKind / TrafficFilter
     int months = kMonths;              // history views: how many recent months to sum (1..kMonths)
     float scale = 0.5f;                // the slider: 0 = exact per tile .. 1 = coarsest blur (overlay_math.h)

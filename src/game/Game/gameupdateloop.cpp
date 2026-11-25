@@ -89,6 +89,8 @@
 #include "ext/building_finder/building_finder.h"
 // ext.music_controls (class A), Ext::MusicControls::BeginFrame
 #include "ext/music_controls/music_controls.h"
+#include "ext/extra_limits/extra_limits.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
+#include "ext/extra_flags/extra_flags.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
 #include "ext/drain_split/drain_split.h"       // EXT SEAM (NOT RETAIL, docs/extensions/handins/HITCH_DRAINSPLIT.md): ext.drain_split (class B), Ext::DrainSplit::BeginFrame
 #include "ext/winter_ice/winter_ice.h"         // EXT SEAM (NOT RETAIL, docs/extensions/handins/WINTERICE.md): ext.winter_ice (class A), Ext::WinterIce::BeginFrame
 #include "ext/better_clouds/better_clouds.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/BETTERCLOUDS.md): ext.better_clouds (class A), Advance / BeginFrame / Forget
@@ -694,6 +696,11 @@ bool GameUpdateLoop::Update(const System::Time& timeRef) {
     // EXT SEAM (NOT RETAIL, docs/extensions/handins/BETTERCLOUDS.md): ext.better_clouds (A) points the sky
     // material's passes at the cloud programs while the row is on, publishes the frame's cloud constants
     Ext::BetterClouds::BeginFrame();
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the row and the sidecar, once per
+    // frame
+    Ext::ExtraFlags::BeginFrame();
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the ledger, the sidecar, the limits
+    Ext::ExtraLimits::BeginFrame();
     Ext::DrainSplit::BeginFrame();           // EXT SEAM (NOT RETAIL, docs/extensions/handins/HITCH_DRAINSPLIT.md): ext.drain_split (B) read once per frame, the owed half's frame count
 
     // [EVENTS] RETIRED: the BANISHED_LIVE_EVENTS resource-shortage scanner used to
