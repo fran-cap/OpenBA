@@ -613,9 +613,6 @@ static struct StartTownDiagTally {
     int familyKids = 0;
     int familiesHoused = 0;     // families rostered into a house
     int housesFull = 0;         // ... whose house is at its occupant cap (no children)
-    int foodSeedSufficient = 0; // houses whose seeded food meets the threshold
-    int foodClamped = 0;
-    int fuelClamped = 0;
 } g_stDiag;
 
 // ComponentEntity_impl_09e0 (0x1400a09e0): the simplest spawn pass. For each
@@ -4416,206 +4413,6 @@ extern "C" void StartTown_ApplyPendingOccupiedVisuals(int frameNum) {
     fflush(stderr);
 }
 
-// ---- Founding-house household food inventory -----------------------------------------------
-// Seed edible food into each founding WoodHouse's plain StorageComponent (c7e78), using
-// AddItem FUN_14012d000 (append/increment a storage slot at comp+0x28; no Scene op,
-// build-time safe). MUST run AFTER MapGenerator::SeedStartingResources so the town raw-material
-// TEMPLATE pool (townMgr+0x110) — the same edible templates the barn seeder uses — is
-// populated.
-//
-// The StorageComponent is the ONE household container (exe-faithful): the eat loop,
-// Storage_GetResourceCount (0x14012a9d0 — walks owner→c7e78 via finder 0x140006270),
-// the residence heat tick's firewood burn, and CitizenComp_HasSufficientResources
-// (0x1401156e0, whose GetResourceCount sums the EDIBLE units here) all read it.
-// HasSufficientResources compares `occupiedRows * residentsInSlot * (int)(CitizenDesc+0xc4)`
-// against that sum, so we seed `residents * factor` + margin per house — otherwise it
-// returns "insufficient" and spams GatherResources(id6).
-//
-// [MISPORT FIX 2026-07-19] This used to ALSO AddItem into the ResidenceComponent's +0x28
-// ("home-food reserve") — a misreading: the exe residence has NO own storage; +0x28 is its
-// controller STATE NODE. That write only "worked" while the node was absent (inert
-// factory); with the real residence state table wired (heat-tick bring-up) AddItem would
-// grow/free the node vtable as if it were a slot array → Runtime FreeLocked crash.
-static void StartTown_SeedHouseInventory(int unitsPerHouse) {
-    if (g_foundingHouseIBPs.empty()) return;
-    CitizenBehavior* townMgr = nullptr;
-    if (GameUpdateLoop::_singleton != nullptr)
-        townMgr = GameUpdateLoop::_singleton->m_citizenList;
-    if (!townMgr) return;
-
-    // AddItem: StorageAdd (0x14012d000), called by name.
-
-    // Pick an edible raw-material template (RawMaterialDescription+0x5c & 0x20 = edible)
-    // from the town template pool (townMgr+0x110 base / +0x118 count).
-    uint32_t tidRawMat = RawMaterialDescription::TypeId();
-    int tmplCount = townMgr->knownRawMaterials._size;
-    ComponentDescription** tmplArr = townMgr->knownRawMaterials._data;
-    ComponentDescription* foodTmpl = nullptr;
-    uint32_t foodFlags = 0;
-    // [STAND-IN, NOT THE FIX] Firewood. The residence heat tick (0x140129970) pins the
-    // warmth need (+0x48) at 0 while the outdoor temperature is above desc+0xF4 and lets
-    // it climb once winter arrives, killing at 20 — and it can only hold it down by
-    // BURNING fuel out of the house's own StorageComponent. Standalone has no producer of
-    // any kind, so every soak ends the same way: the whole population dies within ~2000
-    // frames of the first winter (~frame 16000 at FORCE_SPEED=10, seed 12345), which caps
-    // every measurable rate at one pre-winter season. Seeding fuel next to the food seed
-    // buys the soak time to measure birth/marriage rates; it is NOT the winter fixed. The
-    // real fix is a woodcutter producing fuel plus the haul into house storage — the same
-    // "missing woodcutter economy" already noted against residence heating.
-    ComponentDescription* fuelTmpl = nullptr;
-    uint32_t fuelFlags = 0;
-    // Per-unit VOLUME of each material (RawMaterialDescription+0x48). A house's
-    // StorageComponent capacity (+0x38) is a single volume budget shared by every
-    // material, so the seeds below have to be measured in volume, not units — see the
-    // capacity clamp in the per-house loop.
-    int foodVol = 1, fuelVol = 1;
-    for (int t = 0; t < tmplCount && (foodTmpl == nullptr || fuelTmpl == nullptr); ++t) {
-        ComponentDescription* tmpl = tmplArr ? tmplArr[t] : nullptr;
-        const RawMaterialDescription* desc =
-            tmpl ? FindDescriptionOnTemplate<RawMaterialDescription>(tmpl, tidRawMat) : nullptr;
-        if (!desc) continue;
-        uint32_t flags = desc->_flags;
-        if (foodTmpl == nullptr && (flags & RawMaterialFlags::Edible)) { foodTmpl = tmpl; foodFlags = flags; foodVol = desc->_weight; }   // edible  (bit 5)
-        if (fuelTmpl == nullptr && (flags & RawMaterialFlags::Fuel)) { fuelTmpl = tmpl; fuelFlags = flags; fuelVol = desc->_weight; }   // fuel    (bit 6)
-    }
-    if (foodTmpl == nullptr) {
-        fprintf(stderr, "[startTown::housing] no edible raw-material template (templates=%d) — no house food\n", tmplCount);
-        fflush(stderr); return;
-    }
-
-    uint32_t tidStorage = StorageComponent::TypeId();                 // 0x1401c7e78
-    uint32_t tidResidence = ResidenceComponent::TypeId();             // 0x1401c7cf0
-    // Storage_GetResourceCount (0x14012a9d0, CitizenComp_Storage_GetResourceCount) — for
-    // the home-food read-back verification.
-    // Firewood stand-in size. Deliberately generous: the point is to take the first
-    // winter OUT of the measurement, not to model a fuel economy.
-    const int kSeedFuelPerHouse = 400;
-    int seeded = 0, fuelSeeded = 0;
-    for (ComponentEntity* houseIBP : g_foundingHouseIBPs) {
-        if (!houseIBP) continue;
-
-        // Per-house need: `residents * (int)(CitizenDescription+0xc4)` + margin — the
-        // HasSufficientResources threshold. Resident slots at rescomp+0x50/+0x58 (the
-        // state node at +0x28 is NOT touched).
-        ResidenceComponent* rescomp = FindComponentOnEntity<ResidenceComponent>(houseIBP, tidResidence);
-        int residents = 0, reqInt = 0;
-        if (rescomp) {
-            const ResidenceComponent::Family* slotArr = rescomp->residentSlots._data;
-            residents = slotArr ? slotArr[0]._size : 0;   // slot[0].count
-            if (slotArr) {
-                const Object::InternalPtr<CitizenComponent>* slot0data = slotArr[0]._data;   // slot[0].data
-                const CitizenComponent* resident = slot0data ? slot0data[0].Get() : nullptr;      // data[0]
-                const CitizenDescription* cd = resident ? resident->description : nullptr;   // CitizenDescription
-                if (cd) reqInt = (int)cd->foodLevel;
-            }
-        }
-        int threshold = residents * reqInt;
-        int seedN = threshold + (residents > 0 ? residents : 0);  // strictly exceed the threshold
-        if (seedN < unitsPerHouse) seedN = unitsPerHouse;
-        if (seedN < 8) seedN = 8;                                 // minimum visible reserve
-        // [SOAK KNOB] The default seed is deliberately "just above the HasSufficientResources
-        // threshold" so the citizens do not spam GatherResources(id6) — which is the right
-        // default, but it is also only ~130 units and a long run eats it. Once the firewood
-        // stand-in stopped the cold death, STARVATION became the new wall: a 2026-07-26 soak
-        // (seed 12345, FORCE_SPEED=40) held warmth at ~0 and still went 24 -> 3 citizens
-        // between frames 6000 and 9000 on hunger alone. Raise this floor to push the food
-        // economy out of the measurement window the same way the firewood stand-in does
-        // for fuel. Neither is a fix; both are missing producers.
-        if (seedN > 20000) seedN = 20000;                         // sanity clamp
-
-        // Seed the ONE household container (StorageComponent c7e78). Faithful accept gate
-        // (StorageComponent_helper_c560): the storage flag mask (+0x3c) must intersect the
-        // material's flags (+0x5c).
-        StorageComponent* sc = FindComponentOnEntity<StorageComponent>(houseIBP, tidStorage);
-        if (!sc) continue;
-        uint32_t mask = sc->rawMaterialFlags;
-        if ((mask & foodFlags) == 0) {
-            fprintf(stderr, "[startTown::housing] house storage=%p mask=0x%x rejects edible "
-                    "0x%x — no food seed\n", sc, mask, foodFlags);
-            fflush(stderr);
-            continue;
-        }
-        // ── Capacity clamp (2026-07-26) ────────────────────────────────────────────
-        // A house's StorageComponent has ONE volume budget (+0x38, 1000 on the start
-        // house) shared by every material, and AddItem does NOT enforce it — it only
-        // checks the accept mask. So a generous stand-in seed silently overfills the
-        // house, and then StorageComponent::CanAdd (0x14012cd80) refuses EVERY later
-        // delivery, because its test is `unitVol*qty + QueryCount <= capacity`.
-        //
-        // That is not a hypothetical: BANISHED_SEED_FOOD=8000 put 8000 volume into a
-        // 1000-volume house, so every firewood haul was refused at the door and bounced
-        // back to the barn it came from — a closed loop that looked exactly like "the
-        // haul never runs". Clamp the seed to the real budget, keep one carry-load of
-        // headroom free so a delivery can always land, and say so when we clamp.
-        const int cap = sc->capacity;
-        const int carryLoad = 100;   // Gather2's per-trip budget (townCap/citCap = 100)
-        // FOOD FIRST (verified 2026-07-31: food lands at the default fuel settings, zero
-        // CLAMPED lines, house packs 998/1000).
-        //
-        // Reservation-ordering defect (found 2026-07-31): this budget reserves the full
-        // REQUESTED fuel volume (kSeedFuelPerHouse * fuelVol = 400*4 = 1600), but the fuel
-        // clamp below then runs SECOND and reduces fuel to whatever food left. So food
-        // reserves against ~700 volume of fuel that never lands, and with the default fuel
-        // seed `cap - fuelVolume - carryLoad` goes negative => maxFoodUnits == 0. Every
-        // house starts with ZERO food, on pure defaults, and the town starves.
-        //
-        //
-        // Since the fuel clamp already takes the remainder, dropping the fuel-volume
-        // subtraction IS the fix.
-        int foodBudget = cap - carryLoad;
-        if (foodBudget < 0) foodBudget = 0;
-        const int maxFoodUnits = foodBudget / (foodVol > 0 ? foodVol : 1);
-        // [WGPAR] the per-house budget / clamp lines are folded into the summary.
-        if (seedN > maxFoodUnits) {
-            ++g_stDiag.foodClamped;
-            seedN = maxFoodUnits;
-        }
-
-        if (seedN > 0) sc->AddItem(foodTmpl, seedN);   // 0x14012d000
-        ++seeded;
-
-        // Firewood stand-in (see the note at the template pick). The heat tick burns one
-        // unit per burn interval per house, so this is a season count, not a per-resident
-        // one; the same storage accept gate applies (mask +0x3c vs material flags +0x5c).
-        if (fuelTmpl != nullptr && (mask & fuelFlags) != 0) {
-            // Same volume budget as the food seed above — clamp against what is left.
-            int fuelUnits = kSeedFuelPerHouse;
-            const int freeVol = cap - seedN * (foodVol > 0 ? foodVol : 1) - carryLoad;
-            const int maxFuelUnits = (freeVol > 0 ? freeVol : 0) / (fuelVol > 0 ? fuelVol : 1);
-            if (fuelUnits > maxFuelUnits) {
-                ++g_stDiag.fuelClamped;   // [WGPAR] folded into the summary line
-                fuelUnits = maxFuelUnits;
-            }
-            if (fuelUnits > 0) {
-                sc->AddItem(fuelTmpl, fuelUnits);   // 0x14012d000
-                ++fuelSeeded;
-            }
-        }
-        // Verify through the exe-faithful read path: GetResourceCount(rescomp) walks
-        // owner→StorageComponent and sums the edible units we just added.
-        int have = rescomp ? rescomp->GetFoodCount() : -1;
-        // [WGPAR] the per-house line prints only on the anomaly; the rest is tallied.
-        if (have >= threshold) {
-            ++g_stDiag.foodSeedSufficient;
-        } else {
-            fprintf(stderr, "[startTown::housing] house food(c7e78): storage=%p residents=%d "
-                    "reqPerResident=%d threshold=%d seeded=%d -> GetResourceCount(res)=%d "
-                    "(WARN: still insufficient)\n",
-                    sc, residents, reqInt, threshold, seedN, have);
-        }
-    }
-    fprintf(stderr, "[startTown::housing] seeded food into %d/%zu houses (%d units each, "
-            "edibleTmpl=%p flags=0x%x)\n",
-            seeded, g_foundingHouseIBPs.size(), unitsPerHouse,
-            static_cast<void*>(foodTmpl), foodFlags);
-    fprintf(stderr, "[startTown::housing] seeded FIREWOOD STAND-IN into %d/%zu houses "
-            "(%d units each, fuelTmpl=%p flags=0x%x)%s\n",
-            fuelSeeded, g_foundingHouseIBPs.size(), kSeedFuelPerHouse,
-            static_cast<void*>(fuelTmpl), fuelFlags,
-            fuelTmpl == nullptr ? "  <-- NO fuel raw-material template found (bit 6)" : "");
-    fflush(stderr);
-}
-
 // CitizenComponent_impl_0dd0 — spawn the founding families. `game` (Game+0x0 =
 // map dim) and the start-town spawn tile (spawnX, spawnY) give the town-centre
 // world position the colonists are jittered around (citizen Foundation-F).
@@ -5972,25 +5769,16 @@ extern "C" void StartTown_SpawnEntities(MapGenerator* startConfig, GameUpdateLoo
         sc->SeedStartingResources();
         if (foodMult > 1)
             for (int k = 0; k < 7; ++k) sc->*kStock[k] = savedStock[k];
-
-
-
-        // Founding-house household inventory: now that the town
-        // raw-material TEMPLATE pool (townMgr+0x110) is populated, seed a small edible-food
-        // stock into each founding WoodHouse's StorageComponent so a clicked house shows a
-        // non-empty inventory. Must run here (post-seed), not in the housing pass (which runs
-        // before the template pool exists).
-        StartTown_SeedHouseInventory(8);
-
+        // Retail seeds the start stock into the storage locations only (0x140091944 is
+        // the one start-town caller of AddItem 0x14012d000): the founding houses start
+        // empty, and the families carry food and firewood home from the barn and yard.
     }
 
     // [WGPAR] the one summary of the folded per-entity lines (see StartTownDiagTally).
     fprintf(stderr, "[startTown::summary] houses captured=%d | structures placed=%d model=%d "
-            "instantOk=%d | families=%d kids=%d housed=%d full=%d | house food sufficient=%d "
-            "foodClamped=%d fuelClamped=%d\n",
+            "instantOk=%d | families=%d kids=%d housed=%d full=%d\n",
             g_stDiag.housesCaptured, g_stDiag.structPlaced, g_stDiag.structModel,
             g_stDiag.structInstantOk, g_stDiag.families, g_stDiag.familyKids,
-            g_stDiag.familiesHoused, g_stDiag.housesFull, g_stDiag.foodSeedSufficient,
-            g_stDiag.foodClamped, g_stDiag.fuelClamped);
+            g_stDiag.familiesHoused, g_stDiag.housesFull);
     g_stDiag = StartTownDiagTally{};
 }

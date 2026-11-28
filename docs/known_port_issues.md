@@ -1375,3 +1375,23 @@ The faithful profile never makes the copy and was not affected. A restart of the
 factory's states) and the next draw makes it again in the same storage. Verified on the dual exe with
 `BANISHED_RENDER_SWITCH` and `BANISHED_PANEL_HOLD=StorageComponent`, settings profile: both directions
 draw the selected barn and everything around it as a run with no switch does, and the crash is gone.
+
+## 20. A new game started with food and firewood already in the founding houses — FIXED
+
+**Where.** `src/game/Game/starttown.cpp`, the start-town spawn (retail `0x1400a3300`), after
+`MapGenerator::SeedStartingResources` (`0x1400a1f00`).
+
+**What.** `StartTown_SeedHouseInventory` put edible food (enough for the house's residents, at least
+8) and up to 400 firewood into the `StorageComponent` of every founding house. It was a stand-in from
+before the port had working producers and haulers, added so long soaks lived past the first winter.
+It ran on every new game with houses (an Easy start), in every profile, so a player saw a full house
+on day one.
+
+**Retail.** The start stock goes to the storage locations only: `0x140091944`, inside
+`Game_SpawnResources` (`0x140091660`), is the one start-town call of `StorageComponent::AddItem`
+(`0x14012d000`). Its other callers are trade, haul drop-offs and pickups, resource absorption and
+`StorageComponent::OnAdded`; none of them stocks a house at the start. A house is not a
+storage location, so the founding houses start empty and the families carry food and firewood home
+from the barn and the stockpile.
+
+**Fix.** The stand-in is removed, along with its three counters in the start-town summary line.
