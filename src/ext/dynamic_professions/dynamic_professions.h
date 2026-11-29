@@ -24,5 +24,9 @@ bool Handles(const UIDescription* ui);
 // retail's own.
 UI::DialogInstance* Toggle(UI::UserInterface* ui, bool& declined);
 
+// Reopens the window when the town was saved with it open, at the place saved (the host record
+// `professions`, window_state.h). Called from PlayerToolManager::Startup, beside Ext::Toolbar::RestoreWindow.
+void RestoreWindow(UI::UserInterface* ui);
+
 }  // namespace DynamicProfessions
 }  // namespace Ext
