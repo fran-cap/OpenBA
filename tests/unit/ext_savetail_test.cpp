@@ -12,8 +12,10 @@
 #include "unit.h"
 #include "ext/registry.h"
 #include "ext/savetail.h"
+#include "ext/dynamic_professions/window_state.h"   // the Professions window's host record
 #include "ext/toolbar/window_state.h"   // the first host record (EXTHOSTS)
 
+#include <cstdint>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -104,9 +106,11 @@ UNIT_TEST(ext_savetail_zero_bytes_when_empty) {
     std::vector<Record> back;
     const std::vector<uint8_t> bytes = Ext::SaveTail::EncodeActive();
     CHECK(Ext::SaveTail::Decode(bytes.data(), bytes.size(), back) == Status::Ok);
-    CHECK_EQ(static_cast<int>(back.size()), 3);   // the two extension records, then the toolbar host's
+    CHECK_EQ(static_cast<int>(back.size()), 4);   // the two extension records, then the two hosts'
     CHECK_EQ(back[2].kind, Ext::SaveTail::kKindHost);
     CHECK_STREQ(back[2].id.c_str(), "toolbar");
+    CHECK_EQ(back[3].kind, Ext::SaveTail::kKindHost);
+    CHECK_STREQ(back[3].id.c_str(), "professions");
 
     Ext::Install(With({}), Ext::Profile::PerEntry, false);
 }
@@ -355,6 +359,71 @@ UNIT_TEST(ext_savetail_toolbar_window_round_trip) {
 
     Ext::SaveTail::ResetAllState();
     Ext::Install(With({}), Ext::Profile::PerEntry, false);
+}
+
+UNIT_TEST(ext_savetail_professions_window_round_trip) {
+    Ext::Install(With({"unit_b"}), Ext::Profile::PerEntry, false);
+    Ext::SaveTail::ResetAllState();
+    Ext::DynamicProfessions::WindowState& w = Ext::DynamicProfessions::SavedWindow();
+    // A new town: closed, at the defaults (a real place, never (0, 0)).
+    CHECK(!w.open);
+    CHECK_EQ(w.x, 80);
+    CHECK_EQ(w.y, 120);
+    w.open = true;
+    w.x = 412;
+    w.y = 33;
+    const std::vector<uint8_t> bytes = Ext::SaveTail::EncodeActive();
+
+    Ext::SaveTail::ResetAllState();
+    CHECK(!w.open);
+    CHECK_EQ(w.x, 80);
+
+    std::vector<Record> all;
+    std::vector<Record> ext;
+    std::vector<Record> hosts;
+    CHECK(Ext::SaveTail::Decode(bytes.data(), bytes.size(), all) == Status::Ok);
+    CHECK(Ext::SaveTail::SplitKinds(all, ext, hosts, nullptr, nullptr) == Status::Ok);
+    std::vector<std::string> notes;
+    Ext::SaveTail::ApplyHostState(hosts, &notes);
+    CHECK(notes.empty());
+    CHECK(w.open);
+    CHECK_EQ(w.x, 412);
+    CHECK_EQ(w.y, 33);
+
+    // The record is presentation only: the lock set is the extension record alone.
+    CHECK_EQ(static_cast<int>(ext.size()), 1);
+    CHECK(Ext::SaveTail::Validate(ext, nullptr) == Status::Ok);
+
+    Ext::SaveTail::ResetAllState();
+    Ext::Install(With({}), Ext::Profile::PerEntry, false);
+}
+
+UNIT_TEST(ext_savetail_professions_window_codec_refuses) {
+    Ext::SaveTail::ResetAllState();
+    const Ext::SaveTail::HostCodec& c = Ext::DynamicProfessions::WindowCodec();
+    std::vector<uint8_t> ok;
+    c.encode(ok);
+    CHECK(c.decode(ok.data(), ok.size(), 1));
+    CHECK(!c.decode(ok.data(), ok.size(), 2));            // an unknown version
+    std::vector<uint8_t> extra = ok;
+    extra.push_back(0);
+    CHECK(!c.decode(extra.data(), extra.size(), 1));      // bytes left over
+    CHECK(!c.decode(ok.data(), ok.size() - 1, 1));        // cut short
+    std::vector<uint8_t> badOpen = ok;
+    badOpen[0] = 2;                                       // an open byte that is neither 0 nor 1
+    CHECK(!c.decode(badOpen.data(), badOpen.size(), 1));
+
+    // A position that would overflow SetUpperLeft's clamp is refused, and nothing is applied.
+    std::vector<uint8_t> hostile;
+    Ext::SaveTail::Writer w(hostile);
+    const uint8_t open = 1;
+    w.Bytes(&open, 1);
+    w.I32(INT32_MAX);
+    w.I32(5);
+    CHECK(!c.decode(hostile.data(), hostile.size(), 1));
+    CHECK(!Ext::DynamicProfessions::SavedWindow().open);
+    CHECK_EQ(Ext::DynamicProfessions::SavedWindow().y, 120);
+    Ext::SaveTail::ResetAllState();
 }
 
 UNIT_TEST(ext_savetail_no_host_record_without_an_extension_record) {

@@ -58,6 +58,7 @@
 
 #include "ext/dynamic_professions/dynamic_professions.h"
 #include "ext/dynamic_professions/professions_math.h"
+#include "ext/dynamic_professions/window_state.h"   // SavedWindow(): open / where, the host record
 #include "ext/registry.h"
 #include "ext/toolbar/toolbar.h"
 
@@ -115,8 +116,6 @@ bool RowIsRetails(const UI::ElementDescription* rowDesc, const UI::Dialog* dialo
 
 class ProfessionsWindow;
 ProfessionsWindow* g_open = nullptr;   // the one open window (null when closed)
-int g_x = 80;                          // where it was left (this session)
-int g_y = 120;
 int g_boxHeight = 300;                 // the list's height: as the player dragged it, or the most it grows to
 // the player has set the height (else the list fits its rows, up to g_boxHeight)
 bool g_manual = false;
@@ -248,6 +247,7 @@ public:
         } else if (msg == UI::EventId::Activated && id == kCloseId) {
             Object::InternalPtr<UI::DialogInstance> self(this);
             _ui->CloseDialog(&self);
+            SavedWindow().open = false;   // closed by hand: a save no longer reopens it
             return;
         } else if (msg == UI::EventId::Activated && (id == kOneColumnId || id == kTwoColumnsId)) {
             pendingColumns_ = id == kOneColumnId ? 1 : 2;   // applied on the next tick, not inside the event
@@ -277,8 +277,8 @@ public:
         if (x < 0) x = 0;
         if (y < 0) y = 0;
         SetUpperLeft(x, y, false);
-        g_x = x;
-        g_y = y;
+        SavedWindow().x = x;
+        SavedWindow().y = y;
         if (keyMap->GetValue(0, ToUnderlying(GameKey::MouseLeft)) == 0) _dragging = false;
     }
 
@@ -758,6 +758,7 @@ UI::DialogInstance* Toggle(UI::UserInterface* ui, bool& declined) {
     if (ui == nullptr) return nullptr;
     if (g_open != nullptr) {
         g_open->CloseSelf();
+        SavedWindow().open = false;
         return nullptr;
     }
     const UI::Dialog* rsc = LoadDialog();
@@ -765,7 +766,7 @@ UI::DialogInstance* Toggle(UI::UserInterface* ui, bool& declined) {
     void* mem = System::MemoryAllocator::MemAlloc(sizeof(ProfessionsWindow), 8);
     if (mem == nullptr) return nullptr;
     ProfessionsWindow* dlg = ::new (mem) ProfessionsWindow(ui, rsc);
-    dlg->SetUpperLeft(g_x, g_y, false);
+    dlg->SetUpperLeft(SavedWindow().x, SavedWindow().y, false);
     Object::InternalPtr<UI::DialogInstance> ref(dlg);
     ui->AddDialog(&ref);   // dispatches OnOpened
     if (dlg->declined_) {
@@ -773,7 +774,18 @@ UI::DialogInstance* Toggle(UI::UserInterface* ui, bool& declined) {
         declined = true;
         return nullptr;
     }
+    SavedWindow().open = true;
     return dlg;
+}
+
+void RestoreWindow(UI::UserInterface* ui) {
+    // A save made with the window open reopens it, as PlayerToolManager::Startup reopens retail's pinned
+    // utility windows; only while the extension is on (a reload that turned it off opens nothing).
+    if (ui == nullptr || g_open != nullptr || !SavedWindow().open || !::Ext::Ext().dynamic_professions) {
+        return;
+    }
+    bool declined = false;
+    Toggle(ui, declined);
 }
 
 }  // namespace DynamicProfessions

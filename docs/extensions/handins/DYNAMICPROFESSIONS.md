@@ -28,12 +28,13 @@ An event is only written down while its element dispatches it; `OnUpdate` applie
 * **A mod that rebuilds `Profession.rsc`.** The window's rows are retail's `professionRow`. At every open, one throwaway row is checked for the shape the code relies on (child 0 a label, child 1 holding a number edit, child 3 a number element, five children in all). If a mod changed it, the window closes itself, `Toggle` reports `declined`, and the seam goes on into retail's own window. The check is not cached: applying a mod change reloads the game's resources without leaving the run (`ModDialog::Apply`), so the next open checks the new row.
 
 ## 5. The seam
-One call in `PlayerToolManager::ToggleUtilityDialog` (`toolbardialog.cpp`), which the toolbar's utility button, the entity panels and the tutorial all go through: after the utility's `UIDescription` is found, `Ext::DynamicProfessions::Handles` is true when the extension is on and one of the description's controllers is `ProfessionUI` with retail's own layout (section 4); the call then returns `Ext::DynamicProfessions::Toggle` (open the window, or close it when it is open) instead of building retail's dialog. With the extension off nothing changes. The window keeps its place during the session; it does not use the tool manager's pinned-position set.
+One call in `PlayerToolManager::ToggleUtilityDialog` (`toolbardialog.cpp`), which the toolbar's utility button, the entity panels and the tutorial all go through: after the utility's `UIDescription` is found, `Ext::DynamicProfessions::Handles` is true when the extension is on and one of the description's controllers is `ProfessionUI` with retail's own layout (section 4); the call then returns `Ext::DynamicProfessions::Toggle` (open the window, or close it when it is open) instead of building retail's dialog. With the extension off nothing changes. The window's open flag and place are kept in the save tail as the host record `professions` (`window_state.{h,cpp}`, wire v1: `u8 open, i32 x, i32 y`, registered in `host_codecs.cpp`), as the extension window's are (`docs/extensions/handins/EXTHOSTS.md`); the tool manager's pinned set (+0x50), which is in retail's part of the save, is not touched. `Toggle` sets the record when it opens the window, a drag writes the place, the window's close button and the toolbar press clear the open flag, and `RestoreWindow`, called from the EXT SEAM in `PlayerToolManager::Startup` beside `Ext::Toolbar::RestoreWindow`, reopens it where it was left. Closing with the game (a reload, quitting) does not clear the flag: that is how the save still has it. A new town starts closed, at a real place (80, 120). A host record is written only beside at least one extension record, so a town with only class A rows on gets no save tail and the window does not reopen there, as the extension window does not.
 
 | file | role |
 |---|---|
 | `src/ext/dynamic_professions/professions_math.h` | which professions are listed and in what order (pure, unit tested) |
-| `src/ext/dynamic_professions/dynamic_professions.h` | `Handles`, `Toggle` |
+| `src/ext/dynamic_professions/dynamic_professions.h` | `Handles`, `Toggle`, `RestoreWindow` |
+| `src/ext/dynamic_professions/window_state.{h,cpp}` | the host record `professions`: open flag and place |
 | `src/ext/dynamic_professions/professions_window.cpp` | the window: rows, counts, the spinner and goto |
 | `src/ext/ui/Dialog/ProfessionsWindow.rsc` | the window (title bar with the columns button, a scrolling table of retail's row, the resize strip) |
 | `src/ext/resources/text_reader.cpp` | names the container's two shrink flags (`_allowShrinkWidth`, `_allowShrinkHeight`) |
@@ -42,12 +43,12 @@ One call in `PlayerToolManager::ToggleUtilityDialog` (`toolbardialog.cpp`), whic
 
 The registration is the usual one: `registry.cpp/.h` (the row), `resources.cpp` and `CMakeLists.txt` (the embedded `.rsc`), four strings in `ExtensionsStringTable.rsc` (the title, the two button tips, the strip's dots) and three sprites (the row icon and the two column glyphs, programmer art drawn by `tools/ext_icons/`). The rows use the game's own.
 
-Class A: the game keeps nothing, nothing in the simulation reads the flag, and the spinner makes the same changes retail's does. Off by default because it replaces a window the player knows. Rule 7: no game content; the rows are the loaded game's own.
+Class A: the row stays class A, since nothing in the simulation reads the flag and the spinner makes the same changes retail's does. The game keeps only the window's open flag and place, presentation only, in the save tail (section 5). Off by default because it replaces a window the player knows. Rule 7: no game content; the rows are the loaded game's own.
 
 ## 6. Not done / not looked at
 * **Looked at in a game by the author** (Windows, DX11, release build): the list and its growth as workplaces are built, the spinner and goto arrow, both layouts, the resize strip, and MegaMod's sized variants, which keep their own windows. Not looked at: Vulkan, Metal, Linux, Android, macOS, a touch screen.
 * The registry test (`ext_registry_test.cpp`) has a per-name exception for this row, for the shared class A rule "live rows are on by default": this row is class A (nothing is saved) but replaces a window the player knows, so it is off by default (the question for the maintainer: is a per-name exception right, or a registry field).
 * The window does not scroll with the touch pointer yet: `ext/phone_menu/touch_scroll.cpp` registers retail's `professionTable` by name; this window's table is `tableProfessions`.
-* The window's position is not remembered between sessions, and it is not part of the tool manager's pinned-dialog set.
+* The window's place is kept in the save (the host record, section 5); it is not remembered between sessions outside a save, and in a town with only class A rows on there is no save tail, so the window does not reopen there.
 * A retail Professions window that is open when the extension is switched on is closed by the next button press (the seam finds it first), not replaced.
 * The Windows gate and the resave check (the maintainer's).

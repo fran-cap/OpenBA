@@ -115,6 +115,7 @@ set(UNIT_TREE_SRCS
   ${CMAKE_SOURCE_DIR}/src/ext/state_codecs.cpp                       # savetail.cpp's FindCodec (the class C codec table)
   ${CMAKE_SOURCE_DIR}/src/ext/host_codecs.cpp                        # savetail.cpp's FindHostCodec (the host codec table, EXTHOSTS)
   ${CMAKE_SOURCE_DIR}/src/ext/toolbar/window_state.cpp               #   the toolbar window's host record
+  ${CMAKE_SOURCE_DIR}/src/ext/dynamic_professions/window_state.cpp     #   the Professions window's host record
   ${CMAKE_SOURCE_DIR}/src/ext/spread_warmth/spread_warmth.cpp     # ext_spread_warmth_test.cpp (HITCH_PFBURST)
   ${CMAKE_SOURCE_DIR}/src/ext/family_tree/family_tree.cpp          # ext_family_tree_test.cpp (FAMILYTREE)
   ${CMAKE_SOURCE_DIR}/src/ext/family_tree/tree_layout.cpp           # ext_family_tree_test.cpp (the drawn tree)

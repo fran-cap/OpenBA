@@ -69,6 +69,7 @@
 #include "Game/GameSettings.h"          // g_gameSettings->autoPause (Update)
 #include "showroom.h"                   // HARNESS: Showroom_Enabled (Update, the paused arm)
 #include "options.h"                    // HARNESS: Opt().cameraPin (Update, the paused arm)
+#include "ext/dynamic_professions/dynamic_professions.h"   // EXT SEAM (handins/DYNAMICPROFESSIONS.md)
 #include "ext/toolbar/toolbar.h"         // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTHOSTS.md): RestoreWindow
 #include "ext/registry.h"                // Ext::Ext().touch_pointer (the Update seam below)
 #include "ext/touch_pointer/touch_pointer.h"   // EXT SEAM (NOT RETAIL, docs/android/P11B_POINTER.md): HoldToolAim
@@ -814,6 +815,8 @@ void PlayerToolManager::Startup() {
     // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTHOSTS.md): the extension window reopens with the save,
     // as the pinned utility windows above do.
     Ext::Toolbar::RestoreWindow(GameUpdateLoop::_singleton->m_userInterface);
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/DYNAMICPROFESSIONS.md): so does the Professions window.
+    Ext::DynamicProfessions::RestoreWindow(GameUpdateLoop::_singleton->m_userInterface);
 
     // The pinned entity panels: one EntityUI dialog per tracked entity whose
     // description carries a UIDescription, placed where it was, its pin box

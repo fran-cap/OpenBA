@@ -7,6 +7,7 @@
 
 #include "ext/savetail.h"
 
+#include "ext/dynamic_professions/window_state.h"   // DynamicProfessions::WindowCodec()
 #include "ext/toolbar/window_state.h"   // Toolbar::WindowCodec()
 
 #include <cstring>
@@ -16,7 +17,7 @@ namespace SaveTail {
 namespace {
 
 const HostCodec* const* Hosts(int& n) {
-    static const HostCodec* const kHosts[] = { &Toolbar::WindowCodec() };
+    static const HostCodec* const kHosts[] = { &Toolbar::WindowCodec(), &DynamicProfessions::WindowCodec() };
     n = static_cast<int>(sizeof(kHosts) / sizeof(kHosts[0]));
     return kHosts;
 }
