@@ -51,6 +51,7 @@
 #include "Entity/ComponentEntity.h"
 #include "Component/CitizenComponent.h"
 #include "Component/CitizenDescription.h"
+#include "Component/ComponentDescription.h"   // FindDescription<UIDescription> (RestoreWindow)
 #include "Component/UIDescription.h"
 #include "Component/WorkComponent.h"
 #include "Component/WorkPlaceComponent.h"
@@ -782,6 +783,19 @@ void RestoreWindow(UI::UserInterface* ui) {
     // A save made with the window open reopens it, as PlayerToolManager::Startup reopens retail's pinned
     // utility windows; only while the extension is on (a reload that turned it off opens nothing).
     if (ui == nullptr || g_open != nullptr || !SavedWindow().open || !::Ext::Ext().dynamic_professions) {
+        return;
+    }
+    // Only while the toolbar's Professions utility still takes this window (Handles, as the seam in
+    // ToggleUtilityDialog asks): a mod enabled since the save that gives that utility another layout keeps
+    // its own window, and this one stays shut. The template is the toolbar's own (cached: the load returns
+    // the object the toolbar holds, whichever of the two asks first).
+    ::Object::ExternalFactory* factory = ::Object::ExternalFactory::_singleton;
+    if (factory == nullptr) {
+        return;
+    }
+    const ComponentDescription* utility =
+        factory->FindOrLoadAs<ComponentDescription>(System::Filename("Template\\UtilityProfessions.rsc"));
+    if (utility == nullptr || !Handles(utility->FindDescription<UIDescription>())) {
         return;
     }
     bool declined = false;

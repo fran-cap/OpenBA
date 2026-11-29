@@ -143,8 +143,10 @@ state its extension owns, never a UI object, and that state is not written durin
 record, told apart by a kind byte, with a must-understand flag beside it. *Extension records* are the
 above: one per active B / C extension, always must-understand, and they ARE the lock set (an unknown id
 or a newer `formatVersion` is fatal). *Host records* are the per-town state of a shared surface (the
-toolbar window: open, where, which page; the Professions window: open, where), PRESENTATION ONLY: anything a reload must restore for the
-town to play on as saved is an extension record. A host record is never in the lock set; an unknown
+toolbar window: open, where, which page), or of a window one class A extension puts in place of
+a retail window that retail keeps in its pinned set (the Professions window of
+`ext.dynamic_professions`: open, where). They are PRESENTATION ONLY: anything a reload must restore
+for the town to play on as saved is an extension record. A host record is never in the lock set; an unknown
 host, a newer host version or a payload its codec refuses is dropped with a log line and the host keeps
 its defaults. Host records are written only beside at least one extension record, so a town with only
 class A (or no) extensions still writes zero bytes and its window does not reopen. Retail's equivalent
@@ -353,7 +355,7 @@ underscores dropped (`MYLIST`).
 | Enhanced tab rows | `src/ext/<id>/enhanced_entry.cpp`, accessor `Ext::EnhancedTab::<Id>Entry()` declared in `enhanced_tab.h` |
 | toolbar page | `src/ext/<id>/toolbar_page.cpp`, accessor `Ext::Toolbar::<Id>Page()` declared in `src/ext/toolbar/toolbar.h` |
 | class C codec | `src/ext/<id>/save_state.cpp`, accessor `Ext::<Id>::Codec()` declared in `<id>.h`; the struct `Ext::SaveTail::StateCodec` in `savetail.h`; the table `kCodecs` + `Ext::SaveTail::FindCodec(id)` in `src/ext/state_codecs.cpp` (linked into the unit build too, so a codec stays standard C++ with no engine headers) |
-| host codec | a shared host's `Ext::SaveTail::HostCodec` (`id`, its own `formatVersion`, `encode` / `decode` / `reset`) in the host's own directory (`src/ext/toolbar/window_state.cpp`: `Toolbar::WindowCodec()`, host id `toolbar`; `src/ext/dynamic_professions/window_state.cpp`: host id `professions`); the table `Ext::SaveTail::FindHostCodec(id)` in `src/ext/host_codecs.cpp` (linked into the unit build too) |
+| host codec | a shared host's `Ext::SaveTail::HostCodec` (`id`, its own `formatVersion`, `encode` / `decode` / `reset`) in the host's own directory (`src/ext/toolbar/window_state.cpp`: `Toolbar::WindowCodec()`, host id `toolbar`; `src/ext/dynamic_professions/window_state.cpp`: host id `professions`); the table `Ext::SaveTail::FindHostCodec(id)` in `src/ext/host_codecs.cpp` (linked into the unit build too), only for the hosts of the Surfaces table and the replaced retail windows of "Host records" |
 | byte helpers | `Ext::SaveTail::Writer` (`U32`, `I32`, `String`, `Bytes`) and `Ext::SaveTail::Reader` (`U32`, `I32`, `String`, `Bytes`, `AtEnd`), promoted from `savetail.cpp` to `savetail.h` by the first codec; no per-extension copies |
 | codec callbacks | `encode` / `decode` / `reset`; the wire format is documented at the top of `save_state.cpp` ("Wire format v<n>") |
 | load and reset arms | `Ext::SaveTail::ApplyState(records, &offending)` hands each record's payload to its codec, once, after the manifest's lock on both load routes; `Ext::SaveTail::ResetAllState()` runs every codec's `reset` (new game, and inside `Ext::UnlockForGame` for the lock's owner only) |
