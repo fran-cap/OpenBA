@@ -26,5 +26,10 @@ bool ApplyToHeightfield(TerrainHeightfield* hf);
 unsigned BuildSize(unsigned rowSize);
 unsigned LoadedSize(unsigned rowSize);
 
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPPREVIEW.md): while on for the calling thread,
+// ApplyToHeightfield applies the picked map the same way but leaves the pending and active slots and the
+// coverage start as they are, so the New Game preview does not use up the pick the real game is built from.
+void SetPreviewApply(bool on);
+
 }  // namespace CustomMaps
 }  // namespace Ext

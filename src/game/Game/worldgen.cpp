@@ -35,6 +35,8 @@
 #include <new>
 #include "Component/still_terrain.h"   // STILLTERRAIN: StillTerrain::Bump (the terrain epoch)
 #include "system/String.h"
+#include <vector>
+#include "ext/map_preview/map_preview_gen.h"
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
 #include "system/MemoryAllocator.h"   // System::MemoryAllocator::MemAlloc / MemFree
 #include "Game/GameUpdateLoop.h"   // caller batch CB6: the world's named fields
@@ -186,7 +188,12 @@ static void wg_BaseHeightmap_e5d0(TerrainHeightfield* hf) {
 // writes are what makes the "(Uplifting mountains)" flavor text start cycling.
 // Null-checked only because our standalone can run worldgen from harnesses
 // before Load sets the singleton; retail's write is unguarded.
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPPREVIEW.md): set while the New Game preview runs the
+// heightmap stages alone, so the preview never writes the loading screen's progress.
+static bool g_wgPreviewRun = false;
+
 static void wg_PublishLoadProgress(int stage) {
+    if (g_wgPreviewRun) return;
     if (GameUpdateLoop::_singleton != nullptr)
         GameUpdateLoop::_singleton->_loadProgress = stage;   // +0x24
 }
@@ -675,6 +682,55 @@ void WorldGeometry::BuildTerrain(TerrainGenerator* gen, int sizeIdx, uint32_t se
             static_cast<void*>(_waterMaterialA), static_cast<void*>(_waterMaterialB),
             _waterVertexBuffer.size, _contourRangesA.size, _contourRangesB.size);
     fflush(stderr);
+}
+
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPPREVIEW.md): the height stages of BuildTerrain on
+// their own, for the New Game dialog's preview. The same record set-up, the same size row (a picked custom
+// map brings its own size) and the same wg_HeightmapPipeline_f390 as BuildTerrain; none of the mesh,
+// texture or GPU work, and no write to the loading screen's progress. On success `out` holds
+// (2*mapSize+1)^2 heights, row-major, and `edge` the row length. Must run on the main thread, never while
+// a world is being built.
+bool Ext::MapPreview::GenerateHeights(TerrainGenerator* gen, int sizeIdx, uint32_t seed,
+                                      std::vector<float>& out, int& edge) {
+    out.clear();
+    edge = 0;
+    if (gen == nullptr || sizeIdx < 0) return false;
+    TerrainSizeRow* sizeTable = gen->sizeRows._data;
+    if (sizeTable == nullptr || sizeIdx >= gen->sizeRows._size) return false;
+    TerrainSizeRow* sizeRow = &sizeTable[sizeIdx];
+    TerrainSizeRow customRow;
+    const unsigned mapDim = Ext::CustomMaps::BuildSize(static_cast<unsigned>(sizeRow->mapSize));
+    if (mapDim != static_cast<unsigned>(sizeRow->mapSize)) {
+        customRow = *sizeRow;
+        customRow.mapSize = static_cast<int>(mapDim);
+        sizeRow = &customRow;
+    }
+    if (sizeRow->mapSize <= 0) return false;
+    TerrainHeightfield* hf =
+        static_cast<TerrainHeightfield*>(System::MemoryAllocator::MemAlloc(kHeightfieldAlloc, 8));
+    if (hf == nullptr) return false;
+    memset(static_cast<void*>(hf), 0, kHeightfieldAlloc);
+    ::new (&hf->random) System::Random(seed);
+    hf->generator = gen;
+    hf->sizeRow = sizeRow;
+    g_wgPreviewRun = true;
+    Ext::CustomMaps::SetPreviewApply(true);   // a picked map is applied without using up the pick
+    wg_HeightmapPipeline_f390(hf);
+    Ext::CustomMaps::SetPreviewApply(false);
+    g_wgPreviewRun = false;
+    const int n = hf->gridSize + 1;
+    const float* fmap = hf->heightmap.data;
+    if (fmap != nullptr && n > 1) {
+        out.assign(fmap, fmap + static_cast<size_t>(n) * static_cast<size_t>(n));
+        edge = n;
+    }
+    wg_FreeScalarList(&hf->waterFeatures);
+    wg_FreeScalarList(&hf->basinStamps);
+    wg_FreeScalarList(&hf->riverPoints);
+    wg_FreePatchList (&hf->paths);
+    wg_FreeScalarList(&hf->heightmap);
+    System::MemoryAllocator::MemFree(hf);
+    return edge > 0;
 }
 
 // The one caller is gameupdateloop_load.cpp (GameUpdateLoop's m_worldGeometry /
