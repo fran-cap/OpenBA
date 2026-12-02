@@ -49,6 +49,8 @@
 #include "ui/Dialog.h"   // ENDGAME B.3.6 UI callers (K2)
 #include <new>   // ENDGAME B.3.6 UI callers (K2)
 #include "Dialog/SaveLoadDialog.h"
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/LOADTOWNS.md)
+#include "ext/load_towns/load_towns_dialog.h"
 #include "Game/GameUpdateLoop.h"       // ENDGAME B.3.9 EXA: the real loop classes
 #include "Game/GameLoadDialogLoopT.h"
 #include "Game/GameLoaderLoop.h"
@@ -134,6 +136,9 @@ static T* FindChildElem(UI::Element* parentElem, const char* name) {
 // port does not (LEFT, unchanged).
 
 void SaveLoadDialog::PopulateFileList() {
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/LOADTOWNS.md): ext.load_towns works out the
+    // towns and which saves the table shows (every save when the extension is off).
+    ::Ext::LoadTowns::Refresh(this);
     // --- Phase 1: Destroy old entries (cleanup MaterialInstance/SpriteSheet objects) ---
     int oldEntryCount = entries._size;
 
@@ -162,7 +167,9 @@ void SaveLoadDialog::PopulateFileList() {
     entries._capacity = 0;
 
     // --- Phase 2: Calculate table dimensions ---
-    int saveCountNow = saveCount;
+    // EXT SEAM (NOT RETAIL, LOADTOWNS.md): the rows built are the saves shown (saveCount when the
+    // extension is off).
+    int saveCountNow = ::Ext::LoadTowns::ShownCount(this);
     int minSlots = (saveCountNow < 6) ? 6 : saveCountNow;
     int totalSlots = minSlots + 2;
     // Round DOWN to a multiple of 3: 0x1400b6d9c `IMUL 0x55555556; SHR 0x1f; ADD` is a
@@ -178,7 +185,10 @@ void SaveLoadDialog::PopulateFileList() {
 
     // --- Phase 3: Populate save file entries ---
     for (int i = 0; i < saveCountNow; i++) {
-        const Save::SaveLoad::SaveInfo& saveInfo = saveLoad->GetSaveInfo(i);
+        // EXT SEAM (NOT RETAIL, LOADTOWNS.md): row i shows save SaveAt(i) (i itself when the
+        // extension is off).
+        const int saveAt = ::Ext::LoadTowns::SaveAt(this, i);
+        const Save::SaveLoad::SaveInfo& saveInfo = saveLoad->GetSaveInfo(saveAt);
 
         // Clone template element from dialog
         Object::ExternalPtr<UI::ElementDescription> templateObj = _dialog->GetTemplate(0);
@@ -208,7 +218,8 @@ void SaveLoadDialog::PopulateFileList() {
         entry.imageSaveIcon->SetFlagsOnOff(UI::kElementFlagRaisesEvents, 0);
 
         // Set imageSaveIcon element ID for selection tracking (ID = i + 4)
-        entry.imageSaveIcon->SetElementId(i + 4);
+        // EXT SEAM (LOADTOWNS.md): the save index, not the row.
+        entry.imageSaveIcon->SetElementId(saveAt + 4);
 
         // Check if SaveInfo has a valid Sprite (thumbnail)
         bool hasSpriteThumb = saveInfo.thumbnail.IsValid();
@@ -411,6 +422,9 @@ void SaveLoadDialog::OnOpened() {
     textPleaseWait = FindDialogElem<UI::Element>(this, "textPleaseWait");
     loadingImage   = FindDialogElem<UI::ImageElement>(this, "loadingImage");
     tableSaveList  = FindDialogElem<UI::TableElement>(this, "tableSaveList");
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/LOADTOWNS.md): ext.load_towns adds its page
+    // (a town list and its own table of saves) and points tableSaveList at that table.
+    ::Ext::LoadTowns::Opened(this);
 
     // --- Set button element IDs ---
     buttonSave->SetElementId(1);
@@ -481,7 +495,8 @@ void SaveLoadDialog::OnUpdateLayout() {
 
     if (operation == Save::SaveLoad::kOpNone && !anyFlagsSet) {
         // --- IDLE STATE: show main page, update buttons and entry list ---
-        if (mainPage) mainPage->SetActivePage(1);
+        // EXT SEAM (LOADTOWNS.md): page 1, or the town page.
+        if (mainPage) mainPage->SetActivePage(::Ext::LoadTowns::SelectPage(this));
 
         // Enable/disable buttonLoad based on selected save validity
         int selectedIdx = selectedIndex;
@@ -521,11 +536,13 @@ void SaveLoadDialog::OnUpdateLayout() {
         }
 
         // --- Iterate save entries: show/hide selection highlighting ---
-        if (saveCountNow < 1) return;
+        // EXT SEAM (NOT RETAIL, LOADTOWNS.md): the rows are the saves shown; row i is save SaveAt(i).
+        const int shownNow = ::Ext::LoadTowns::ShownCount(this);
+        if (shownNow < 1) return;
 
-        for (int i = 0; i < saveCountNow; i++) {
+        for (int i = 0; i < shownNow && i < entries._size; i++) {
             SaveLoadEntry& entry = entries[i];
-            bool notSelected = (i != selectedIdx);
+            bool notSelected = (::Ext::LoadTowns::SaveAt(this, i) != selectedIdx);
 
             // selectSave — shown when selected, hidden otherwise
             UI::Element* selectElem = entry.selectSave;
@@ -1130,6 +1147,11 @@ void SaveLoadDialog::OnElementEvent(Object::InternalPtr<UI::Element>* element, U
     }
 
     if (eventType == UI::EventId::Activated) {
+        // EXT SEAM (NOT RETAIL, docs/extensions/handins/LOADTOWNS.md): a town button on the Load screen.
+        if (::Ext::LoadTowns::Button(this, eventData)) {
+            PopulateFileList();
+            return;
+        }
         if (eventData == 0) {
             // buttonCancel: close dialog
             Object::InternalPtr<UI::DialogInstance> self(this);
