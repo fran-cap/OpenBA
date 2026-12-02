@@ -42,6 +42,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace Ext {
@@ -269,8 +270,9 @@ void TownHallClosed(const TownHallUI* hall) {
 namespace {
 
 // The buildings whose Town Hall window closed on an added tab, by their settings buffer (the building's
-// UIComponent data, the one thing a window has of its building that outlives the window). Session only.
-std::unordered_set<const void*> g_closedOnAddedTab;
+// UIComponent data, the one thing a window has of its building that outlives the window): the tab showing
+// (its index) and the window's number of tabs then. Session only.
+std::unordered_map<const void*, std::pair<int32_t, int32_t>> g_closedOnAddedTab;
 
 const void* BuildingKey(const TownHallUI* hall) {
     return hall->_dialog != nullptr ? hall->_dialog->_userData : nullptr;
@@ -278,31 +280,31 @@ const void* BuildingKey(const TownHallUI* hall) {
 
 }  // namespace
 
-void TownHallSettings(const TownHallUI* hall, bool reading) {
-    if (g_tabs.empty() && g_closedOnAddedTab.empty()) {
+void TownHallSettings(const TownHallUI* hall, bool reading, UI::TabElement* tabs, bool onAddedTab) {
+    if (tabs == nullptr || (!onAddedTab && g_closedOnAddedTab.empty())) {
         return;
     }
     const void* key = BuildingKey(hall);
     if (key == nullptr) {
         return;
     }
-    const auto found = g_tabs.find(hall);
     if (!reading) {
-        if (found != g_tabs.end() && found->second.tabs->GetActiveTab() >= found->second.index) {
-            g_closedOnAddedTab.insert(key);
+        if (onAddedTab) {
+            g_closedOnAddedTab[key] = std::make_pair(static_cast<int32_t>(tabs->_activeTab),
+                static_cast<int32_t>(tabs->_tabCount));
         } else {
             g_closedOnAddedTab.erase(key);
         }
         return;
     }
-    if (g_closedOnAddedTab.count(key) == 0 || found == g_tabs.end()) {
-        return;   // not noted, or the window has no added tab now (the row is off): the game's own tab stays
+    const auto noted = g_closedOnAddedTab.find(key);
+    if (noted == g_closedOnAddedTab.end()) {
+        return;   // not noted: the game's own tab stays
     }
-    UI::TabElement* tabs = found->second.tabs;
-    const int32_t last = tabs->_tabCount - 1;
-    if (last >= found->second.index) {
-        tabs->SetActiveTab(last);
-    }
+    const int32_t index = noted->second.first;
+    if (noted->second.second == tabs->_tabCount && index >= 0 && index < tabs->_tabCount) {
+        tabs->SetActiveTab(index);   // the very tab it closed on
+    }   // else the window has other tabs now (a row was turned on or off): the game's own tab stays
 }
 
 int32_t SavedTab(const TownHallUI* hall, int32_t tab) {
