@@ -164,9 +164,12 @@ buildings whose template carries a description, so a list for the showroom can n
 The game writes the active tab into the window's settings record, which is in the save, and reads it back into
 `SetActiveTab` unchecked; `TabElement` indexes its children with it in three places. An index for the added tab
 would be read out of range by retail and by a run with the row off, so the record gets tab 0 for it
-(`SavedTab`). That the window closed on an added tab is kept in memory instead, per building (keyed by the
+(`SavedTab`). Which added tab the window closed on is kept in memory instead, per building (keyed by the
 building's settings buffer), for the session: `TownHallSettings` at the end of `OnSerializeSettings` notes it on
-write and shows the last added tab on read, when there is one. After a load, or with the row turned off, the
+write (the tab's index and the window's tab count, whenever the index the record got differs from the one showing,
+so any extension's added tab is covered, not only this one's) and shows that very tab on read when the tab count is
+the same (a window with other tabs, because a row was turned on or off, opens on the game's own tab). It used to
+note only "an added tab" and reopen on the last tab, which is right only while there is one added tab. After a load, or with the row turned off, the
 window opens on Overview.
 
 Open for a later ruling (not decided here): where an extension keeps state in the save. Read so far: a record

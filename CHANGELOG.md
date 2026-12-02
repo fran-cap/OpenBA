@@ -18,6 +18,7 @@ Headings are `## vX.Y.Z (YYYY-MM-DD)`; the version is the CMake `VERSION` in `CM
 4. After changing the renderer in Options during play, clicking a building no longer breaks the picture (smoke, animals and icons drawn as large white or coloured sheets), and a change from DirectX 11 to Vulkan no longer crashes. Restarting the game was the way out before (`ext.terrain_late`, `ext.show_grid`, `ext.map_overlays`).
 5. Custom maps on Linux, macOS and Android: New Game now has the Load custom map button there too. It lists the maps in the Maps folder beside your saves (`~/.local/share/Banished/Maps` on Linux, `~/Documents/Banished/Maps` on macOS), and Browse opens the system's file picker on every platform (on Android, the phone's own file picker; the chosen map is copied into the game's Maps folder). The game no longer stops while the file picker is open. A Linux desktop with no file picker (neither the desktop portal nor zenity) gets a message naming the Maps folder instead (`ext.custom_maps`).
 6. Dynamic professions: the Professions window is reopened where it was left when a save is loaded, as the Status Bar and the Event Log are. The open flag and place are kept in the save tail, so a town with only extensions that keep no state does not reopen it (`ext.dynamic_professions`).
+7. Town Hall window: it reopens on the tab it was closed on for any tab an extension adds, not only the last one (`ext.storage_metrics`).
 ## v1.0.4 (2026-11-22)
 
 **Major Changes:**

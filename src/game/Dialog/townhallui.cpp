@@ -1754,7 +1754,8 @@ void TownHallUI::OnSerializeSettings(IO::Stream& stream) {
 
     // EXT SEAM (NOT RETAIL, docs/extensions/handins/STORAGEMETRICS.md): ext.storage_metrics (class A), its
     // Storage tab is recorded as a tab retail has
-    int tabIndex = Ext::StorageMetrics::SavedTab(this, tabElement->_activeTab);
+    const int activeTab = tabElement->_activeTab;
+    int tabIndex = Ext::StorageMetrics::SavedTab(this, activeTab);
     int combo1 = productionCombo->_currentItem;
     int combo2 = inventoryCombo->_currentItem;
     int combo3 = sortCombo->_currentItem;
@@ -1763,6 +1764,8 @@ void TownHallUI::OnSerializeSettings(IO::Stream& stream) {
 
     IO::Serializer serializer(stream, 1);
 
+    // the tab retail has: it differs from the one showing when that is an added tab
+    const int tabIndexWritten = tabIndex;
     serializer.Serialize(tabIndex, nullptr);
     serializer.Serialize(combo1, nullptr);
     serializer.Serialize(combo2, nullptr);
@@ -1785,7 +1788,8 @@ void TownHallUI::OnSerializeSettings(IO::Stream& stream) {
     }
     // EXT SEAM (NOT RETAIL, docs/extensions/handins/STORAGEMETRICS.md): ext.storage_metrics (class A) notes,
     // for this session only, that the window closed on an added tab, and goes back to it on reopening
-    Ext::StorageMetrics::TownHallSettings(this, serializer.GetDirection() == IO::kReading);
+    Ext::StorageMetrics::TownHallSettings(this, serializer.GetDirection() == IO::kReading, tabElement,
+        tabIndexWritten != activeTab);
 }
 
 // ============================================================
