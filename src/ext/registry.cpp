@@ -994,6 +994,17 @@ const Entry kEntries[] = {
       "A new game can start on a map file made in a map editor instead of a generated map. Takes effect at "
       "the next new game.",
       0, [](State& s) -> bool& { return s.ext.custom_maps; } },
+    // FARMINGINFO (docs/extensions/handins/FARMINGINFO.md): a Farming tab in the Town Hall window listing
+    // every crop, orchard tree and livestock: owned or not, fields in use, the tiles they cover (the animals,
+    // for pastures), and a Go button to the next field of that kind. Class A: it only reads the town, nothing
+    // saved, live. OFF by default as the Storage tab is: it adds a tab to the Town Hall window, the player's
+    // call.
+    { "farming_info", Tier::Extension, Class::A, false,
+      "Farming info",
+      "Adds a Farming tab to the Town Hall window: every crop, orchard tree and animal, whether you own it, "
+      "how many fields use it and how much ground they cover, with a button that moves the view to the next "
+      "field.",
+      0, [](State& s) -> bool& { return s.ext.farming_info; } },
     // RENAMEDMODS (docs/extensions/handins/RENAMEDMODS.md): the game finds a mod's content list by the
     // name of its .pkm file, so a renamed file's new content never appears. With the row on, a mod
     // whose list is not found by that name is loaded by the list its package holds. Class B: no

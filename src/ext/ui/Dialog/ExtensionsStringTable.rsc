@@ -86,6 +86,28 @@ StringTable resource
 		{ String _name = "StorageMetricsBarns";			String _text = "Storage barns"; }
 		{ String _name = "StorageMetricsTradingPosts";		String _text = "Trading posts"; }
 		{ String _name = "StorageMetricsParam";			String _text = "@0"; }
+		// ext.farming_info's tab in the Town Hall window (Dialog/FarmingInfoTab.rsc)
+		{ String _name = "FarmingTab";				String _text = "Farming"; }
+		{ String _name = "FarmingTitle";			String _text = "Farming"; }
+		{ String _name = "FarmingHeaderName";			String _text = "Crop, tree or animal"; }
+		{ String _name = "FarmingHeaderOwned";			String _text = "Owned"; }
+		{ String _name = "FarmingHeaderInUse";			String _text = "In use"; }
+		{ String _name = "FarmingHeaderTiles";			String _text = "Tiles"; }
+		{ String _name = "FarmingHeaderItems";			String _text = "Count"; }
+		{ String _name = "FarmingOnlyOwned";			String _text = "Only types in my town"; }
+		{ String _name = "FarmingTipOnlyOwned";			String _text = "Checked: list only the types your town has, or is using. Unchecked: every type the game knows."; }
+		{ String _name = "FarmingTipOwned";			String _text = "Yes when your town can plant or raise this: its seed or animal is available."; }
+		{ String _name = "FarmingTipInUse";			String _text = "How many fields (crop fields, orchards or pastures) are set to this type."; }
+		{ String _name = "FarmingTipTiles";			String _text = "The squares of ground those fields take up."; }
+		{ String _name = "FarmingTipCount";			String _text = "What stands on them: plants in crop fields, trees in orchards, animals in pastures."; }
+		{ String _name = "FarmingTipFold";			String _text = "Show or hide this section."; }
+		{ String _name = "FarmingCrops";			String _text = "Crops"; }
+		{ String _name = "FarmingOrchards";			String _text = "Orchards"; }
+		{ String _name = "FarmingPastures";			String _text = "Pastures"; }
+		{ String _name = "FarmingYes";				String _text = "Yes"; }
+		{ String _name = "FarmingNo";				String _text = "-"; }
+		{ String _name = "FarmingGo";				String _text = "Go"; }
+		{ String _name = "FarmingParam";			String _text = "@0"; }
 		{ String _name = "FpsCounterTab";			String _text = "FPS"; }
 		{ String _name = "FpsCounterCurrentLabel";			String _text = "Current"; }
 		{ String _name = "FpsCounterAverageLabel";			String _text = "Average"; }
