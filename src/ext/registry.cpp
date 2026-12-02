@@ -994,6 +994,15 @@ const Entry kEntries[] = {
       "A new game can start on a map file made in a map editor instead of a generated map. Takes effect at "
       "the next new game.",
       0, [](State& s) -> bool& { return s.ext.custom_maps; } },
+    // LOADTOWNS (docs/extensions/handins/LOADTOWNS.md): the Load screen gets a list of towns on
+    // its left and shows only the saves of the chosen town (saves with the same name). Class A:
+    // nothing is stored, no save is touched, the Save screen is unchanged, and it can be turned
+    // off at any time. ON by default as Custom maps is.
+    { "load_towns", Tier::Extension, Class::A, true,
+      "Load screen towns",
+      "The Load screen shows a list of your towns on the left and only the saves of the town you pick on the "
+      "right.",
+      0, [](State& s) -> bool& { return s.ext.load_towns; } },
     // RENAMEDMODS (docs/extensions/handins/RENAMEDMODS.md): the game finds a mod's content list by the
     // name of its .pkm file, so a renamed file's new content never appears. With the row on, a mod
     // whose list is not found by that name is loaded by the list its package holds. Class B: no
