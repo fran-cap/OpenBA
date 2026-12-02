@@ -994,6 +994,16 @@ const Entry kEntries[] = {
       "A new game can start on a map file made in a map editor instead of a generated map. Takes effect at "
       "the next new game.",
       0, [](State& s) -> bool& { return s.ext.custom_maps; } },
+    // MAPPREVIEW (docs/extensions/handins/MAPPREVIEW.md): the New Game dialog gets a panel with a picture of
+    // the terrain the chosen terrain type, size and seed would build (the game's own height stages, run
+    // alone, on a second thread, kept for the session), and Previous / Next seed buttons. Class A: nothing is
+    // stored, the game played is not changed, and it can be turned off at any time. ON by default as Custom
+    // maps is: the dialog's own boxes are not touched.
+    { "map_preview", Tier::Extension, Class::A, true,
+      "Map preview",
+      "The New Game screen shows a picture of the map the chosen terrain, size and seed would make, with "
+      "buttons for the previous and next seed. It follows the choices on its own.",
+      0, [](State& s) -> bool& { return s.ext.map_preview; } },
     // RENAMEDMODS (docs/extensions/handins/RENAMEDMODS.md): the game finds a mod's content list by the
     // name of its .pkm file, so a renamed file's new content never appears. With the row on, a mod
     // whose list is not found by that name is loaded by the list its package holds. Class B: no

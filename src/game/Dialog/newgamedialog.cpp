@@ -20,6 +20,8 @@
 #include "ui/String.h"   // ENDGAME B.3.6 UI callers (K2)
 #include "ui/StringTable.h"   // ENDGAME B.3.6 UI callers (K2)
 #include "Dialog/NewGameDialog.h"
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPPREVIEW.md)
+#include "ext/map_preview/map_preview_dialog.h"
 #include "ext/custom_maps/new_game_map.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/CUSTOMMAPS.md)
 #include "Dialog/MainMenuDialog.h"
 #include "Dialog/ui_dialogs.h"
@@ -478,6 +480,9 @@ void NewGameDialog::OnOpened() {
     // EXT SEAM (NOT RETAIL, docs/extensions/handins/CUSTOMMAPS.md): the Custom map row, when our
     // dialog is open.
     ::Ext::CustomMaps::NewGameMapOpened(this);
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPPREVIEW.md): the map preview panel, when
+    // ext.map_preview is on.
+    ::Ext::MapPreview::NewGamePreviewOpened(this);
 
     // --- Update description text from selected map generator ---
     UpdateDescription();
@@ -744,6 +749,8 @@ void NewGameDialog::OnElementEvent(Object::InternalPtr<UI::Element>* /*element*/
     if (eventType == UI::EventId::Activated) {
         // EXT SEAM (NOT RETAIL, docs/extensions/handins/CUSTOMMAPS.md): the Custom map row's buttons.
         if (::Ext::CustomMaps::NewGameMapButton(this, eventData)) return;
+        // EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPPREVIEW.md): the preview panel's buttons.
+        if (::Ext::MapPreview::NewGamePreviewButton(this, eventData)) return;
         // Button click
         if (eventData == 2) {
             // buttonOk: start game
@@ -777,6 +784,14 @@ void NewGameDialog::OnElementEvent(Object::InternalPtr<UI::Element>* /*element*/
 // ============================================================
 // No-op shutdown; nothing to clean up.
 void NewGameDialog::OnClosed() {}
+
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPPREVIEW.md): slot 7 is DialogInstance::OnUpdate in retail;
+// the preview panel's per-frame step (the picture when it is ready, the next one when the choices change)
+// runs after it.
+void NewGameDialog::OnUpdate(const System::Time& time) {
+    UI::DialogInstance::OnUpdate(time);
+    ::Ext::MapPreview::NewGamePreviewUpdate(this);
+}
 
 // ============================================================
 // OnUpdateLayout (0x140070650): sync OK button enabled state

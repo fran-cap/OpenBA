@@ -79,7 +79,7 @@ StringTable customMapStrings
 	Entry _strings
 	[
 		{ String _name = "CustomMap";		String _text = "Custom map";		}
-		{ String _name = "LoadMap";			String _text = "Load custom map";	}
+		{ String _name = "LoadMap";			String _text = "Load";	}
 		{ String _name = "ClearMap";		String _text = "Clear";				}
 		{ String _name = "MapName";			String _text = "@0";				}
 	]

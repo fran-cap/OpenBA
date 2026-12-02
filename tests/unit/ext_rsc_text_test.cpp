@@ -39,7 +39,7 @@ bool ParseEmbedded(const char* path, File& f) {
 }  // namespace
 
 UNIT_TEST(ext_rsc_text_embedded_files) {
-    CHECK(kEmbeddedCount == 27);
+    CHECK(kEmbeddedCount == 28);
     CHECK(Embedded("Dialog/Extensions.rsc") != nullptr);
     CHECK(Embedded("Dialog/EnhancedOptions.rsc") != nullptr);
     CHECK(Embedded("Dialog/ExtensionsStringTable.rsc") != nullptr);
@@ -230,8 +230,9 @@ UNIT_TEST(ext_rsc_text_parse_enhanced_and_strings) {
     // ext.storage_metrics' Town Hall tab, + 2 for ext.road_upgrade's button (its tooltip's title and text),
     // + 5 for ext.trader_request's Orders tab row (label, tip, any trader, the two modes), + 6 for the map
     // window's Traffic filter buttons (three captions, three tips), + 5 for ext.storage_filter's Accepts tab
-    // (caption, hint, the item's "@0", the box's tip, the number's tip)
-    CHECK(strings && strings->blocks.size() == 142 + 18 + 52 + 4 + 1 + 3 + 5 + 10 + 2 + 5 + 6 + 5);
+    // (caption, hint, the item's "@0", the box's tip, the number's tip), + 7 for ext.map_preview's caption
+    // lines (the "@0" text, seed, generating, not available, water, mountains, flat land)
+    CHECK(strings && strings->blocks.size() == 142 + 18 + 52 + 4 + 1 + 3 + 5 + 10 + 2 + 5 + 6 + 5 + 7);
     if (strings) {
         // The Extensions dialog's three tab captions.
         int tabKeys = 0;
