@@ -30,9 +30,20 @@ unsigned LoadedSize(unsigned rowSize) {
     return (Ext().custom_maps && map != nullptr) ? static_cast<unsigned>(map->mapSize) : rowSize;
 }
 
+namespace {
+thread_local bool t_previewApply = false;   // the New Game preview's calls (MAPPREVIEW.md)
+}
+
+void SetPreviewApply(bool on) {
+    t_previewApply = on;
+}
+
 bool ApplyToHeightfield(TerrainHeightfield* hf) {
-    SetCoverageStart(-1);
-    ClearActive();   // a new game never inherits the last one's map
+    const bool preview = t_previewApply;
+    if (!preview) {
+        SetCoverageStart(-1);
+        ClearActive();   // a new game never inherits the last one's map
+    }
     const Map* map = Pending();
     if (hf == nullptr || map == nullptr || !Ext().custom_maps) {
         return false;
@@ -77,7 +88,7 @@ bool ApplyToHeightfield(TerrainHeightfield* hf) {
     }
 
     const std::vector<Feature> features = CoverageFeatures(*map);
-    SetCoverageStart(hf->waterFeatures._size);
+    if (!preview) SetCoverageStart(hf->waterFeatures._size);
     for (const Feature& f : features) {
         TerrainStamp stamp;
         stamp.x      = f.x;
@@ -92,7 +103,7 @@ bool ApplyToHeightfield(TerrainHeightfield* hf) {
                  map->name.c_str(), map->author.c_str(), static_cast<unsigned>(map->mapSize),
                  map->paths.size(), features.size());
     std::fflush(stderr);
-    ActivatePending();
+    if (!preview) ActivatePending();
     return true;
 }
 
