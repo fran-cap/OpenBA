@@ -44,7 +44,7 @@ namespace Ext {
 namespace Toolbar {
 
 constexpr int32_t kPageIdSpan = 10000;  // the element ids one page owns
-constexpr int kMaxPages = 8;            // pages the window shows; more are logged and left out
+constexpr int kMaxPages = 9;            // pages the window shows; more are logged and left out
 
 // The first element id of the page shown at `pageIndex` (0-based); the window's own ids sit below it.
 constexpr int32_t IdBaseFor(int pageIndex) {
@@ -79,6 +79,7 @@ const Contribution& FamilyTreePage();
 const Contribution& ShowGridPage();
 const Contribution& FpsCounterPage();
 const Contribution& BuildingFinderPage();
+const Contribution& MusicControlsPage();
 
 // The list, and the ones whose row is active for this game (into `out`; returns how many there are,
 // which may exceed `capacity`).

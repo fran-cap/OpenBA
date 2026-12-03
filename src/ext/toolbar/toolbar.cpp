@@ -14,7 +14,8 @@ const Contribution* const* All(int* n) {
                                                 &TerrainEditPage(), &TownScreenshotPage(),
                                                 &FamilyTreePage(), &ShowGridPage(),
                                                 &FpsCounterPage(),
-                                                &BuildingFinderPage() };
+                                                &BuildingFinderPage(),
+                                                &MusicControlsPage() };
     *n = static_cast<int>(sizeof(list) / sizeof(list[0]));
     return list;
 }
