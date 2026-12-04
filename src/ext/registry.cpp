@@ -888,6 +888,16 @@ const Entry kEntries[] = {
       "Adds a Find Buildings page to the extension window: search every building by name, and keep a list of "
       "favorites you can start placing with one click.",
       0, [](State& s) -> bool& { return s.ext.building_finder; } },
+    // MUSICCONTROLS (docs/extensions/handins/MUSICCONTROLS.md): a Music page in the extension window for the
+    // game's own background music: the track playing, Previous and Next through the game's track list, Random
+    // (the game picks the next one itself) and a pause check box. Class A: it only drives the game's music
+    // player and audio scene, nothing is saved and nothing in the simulation reads it. OFF by default: it
+    // adds a tab to the extension window.
+    { "music_controls", Tier::Extension, Class::A, false,
+      "Music controls",
+      "Adds a Music page to the extension window: see which track is playing, go to the previous or next "
+      "track, let the game pick one at random, and pause the music.",
+      0, [](State& s) -> bool& { return s.ext.music_controls; } },
     // STORAGEMETRICS (docs/extensions/handins/STORAGEMETRICS.md): a Storage tab in the Town Hall window with
     // the used and total space of the town's stockpiles, storage barns and trading posts, in figures and in
     // percent, by building type too where a kind has several (a mod's stores). Class A: it only reads the

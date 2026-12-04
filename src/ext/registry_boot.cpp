@@ -30,6 +30,7 @@
 #include "ext/fps_cap/fps_cap.h"                     // ext.fps_cap: the frame limiter's settings cap
 #include "ext/staggered_passes/staggered_passes.h"   // ext.staggered_passes: the shadow / reflection hold seams
 #include "ext/fps_counter/fps_counter.h"             // ext.fps_counter: the frame limiter's game-frame seam
+#include "ext/music_controls/music_controls.h"       // ext.music_controls: lifts its pause with the row off
 #include "ext/touch_pointer/touch_pointer.h"         // ext.touch_pointer: the Input::Device::_extAfterUpdate seam
 #include "ext/decode_ahead/decode_ahead.h"       // ext.decode_ahead: the CompressedStream decode seam
 #include "ext/async_gpu_create/async_gpu_create.h"   // ext.async_gpu_create: the backend's request follows the toggle
@@ -276,6 +277,8 @@ void InitFromSettings() {
     Ext::StaggeredPasses::Sync();
     // ext.fps_counter (class A, live): FrameLimiter::g_extGameFrame (src/app/frame_limiter.h).
     Ext::FpsCounter::Sync();
+    // ext.music_controls (class A, live): a pause made by its page is lifted while the row is off.
+    Ext::MusicControls::Sync();
     // ext.touch_pointer (class A, live): the Input::Device::_extAfterUpdate seam (P11_TOUCH_POINTER.md).
     Ext::TouchPointer::Sync();
     // ext.ambient_occlusion (class A, live): the main depth's format + the per-frame arm.
@@ -420,6 +423,7 @@ bool SetAndRecord(const Entry& e, bool on) {
     Ext::AsyncGpuCreate::Sync();     // on / off: from the next load the loader opens
     Ext::FpsCap::Sync();             // on / off: the frame limiter's ceiling from the next frame
     Ext::FpsCounter::Sync();         // on: counting from the next game frame (sums reset); off: the seam cleared
+    Ext::MusicControls::Sync();      // off: a pause made by its page is lifted
     Ext::StaggeredPasses::Sync();    // on / off: the hold seams set or cleared, every held target renders next frame
     // ext.max_shadow_res: the sun map is rebuilt through Device::settingsChanged, raised HERE (main thread,
     // between frames) so render_pipe runs the resize sequentially; see SunLight.h (FAA-MENU).

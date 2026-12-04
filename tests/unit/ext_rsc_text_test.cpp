@@ -39,7 +39,7 @@ bool ParseEmbedded(const char* path, File& f) {
 }  // namespace
 
 UNIT_TEST(ext_rsc_text_embedded_files) {
-    CHECK(kEmbeddedCount == 27);
+    CHECK(kEmbeddedCount == 29);
     CHECK(Embedded("Dialog/Extensions.rsc") != nullptr);
     CHECK(Embedded("Dialog/EnhancedOptions.rsc") != nullptr);
     CHECK(Embedded("Dialog/ExtensionsStringTable.rsc") != nullptr);
@@ -64,6 +64,8 @@ UNIT_TEST(ext_rsc_text_embedded_files) {
     CHECK(Embedded("Dialog/StorageMetricsTab.rsc") != nullptr);
     CHECK(Embedded("Dialog/BuildingFinderPage.rsc") != nullptr);
     CHECK(Embedded("Dialog/FavoritesWindow.rsc") != nullptr);
+    CHECK(Embedded("Dialog/MusicControlsPage.rsc") != nullptr);
+    CHECK(Embedded("Dialog/MusicWindow.rsc") != nullptr);
     CHECK(Embedded("Dialog/FullscreenMode.rsc") != nullptr);
     CHECK(Embedded("Dialog/MapOverlays.rsc") != nullptr);
     CHECK(Embedded("Dialog/ProfessionsWindow.rsc") != nullptr);
@@ -230,8 +232,9 @@ UNIT_TEST(ext_rsc_text_parse_enhanced_and_strings) {
     // ext.storage_metrics' Town Hall tab, + 2 for ext.road_upgrade's button (its tooltip's title and text),
     // + 5 for ext.trader_request's Orders tab row (label, tip, any trader, the two modes), + 6 for the map
     // window's Traffic filter buttons (three captions, three tips), + 5 for ext.storage_filter's Accepts tab
-    // (caption, hint, the item's "@0", the box's tip, the number's tip)
-    CHECK(strings && strings->blocks.size() == 142 + 18 + 52 + 4 + 1 + 3 + 5 + 10 + 2 + 5 + 6 + 5);
+    // (caption, hint, the item's "@0", the box's tip, the number's tip), + 25 for ext.music_controls' page,
+    // its clock and its player window
+    CHECK(strings && strings->blocks.size() == 142 + 18 + 52 + 4 + 1 + 3 + 5 + 10 + 2 + 5 + 6 + 5 + 25);
     if (strings) {
         // The Extensions dialog's three tab captions.
         int tabKeys = 0;
@@ -269,6 +272,7 @@ void CheckKnownTypes(const File& f, const char* file) {
                            o.type == "ButtonDescription" || o.type == "TableDescription" ||
                            o.type == "ContainerDescription" || o.type == "CheckDescription" ||
                            o.type == "ImageDescription" || o.type == "SliderDescription" ||
+                           o.type == "ProgressDescription" ||
                            o.type == "ComboDescription" || o.type == "EditDescription" ||
                            o.type == "LayoutDescription" || o.type == "StringTable";
         CHECK(known);
@@ -538,6 +542,54 @@ UNIT_TEST(ext_rsc_text_parse_building_finder_page) {
     CHECK(f.Find("buttonFinderKey") && f.Find("textFinderKey"));
     CHECK(f.Find("buttonFinderPick") && f.Find("buttonFinderStar") && f.Find("buttonFinderClear"));
     CheckKnownTypes(f, "BuildingFinderPage.rsc");
+}
+
+UNIT_TEST(ext_rsc_text_parse_music_controls_page) {
+    File f;
+    CHECK(ParseEmbedded("Dialog/MusicControlsPage.rsc", f));
+    CHECK(f.Find("resource") == nullptr);   // a page, not a dialog: the root object is pageMusicControls
+    const Object* page = f.Find("pageMusicControls");
+    CHECK(page && page->type == "RibbonDescription");
+    const char* const texts[] = {
+        "textMusicTrack", "textMusicState", "textMusicTime", "textMusicKey", "textMusicMessage"
+    };
+    for (const char* name : texts) {
+        const Object* t = f.Find(name);
+        CHECK(t && t->type == "TextDescription");
+    }
+    const char* const buttons[] = {
+        "buttonMusicPrevious", "buttonMusicPlayPause", "buttonMusicNext", "buttonMusicRandom",
+        "buttonMusicWindow", "buttonMusicKey"
+    };
+    for (const char* name : buttons) {
+        const Object* b = f.Find(name);
+        CHECK(b && b->type == "ButtonDescription");
+    }
+    const Object* bar = f.Find("progressMusic");
+    CHECK(bar && bar->type == "GroupDescription");
+    const Object* fill = f.Find("imageMusicFill");
+    CHECK(fill && fill->type == "ImageDescription");
+    // the pictures: the controller puts the Speed menu's sprites on the first three by the names it looks up
+    const char* const images[] = {
+        "imageMusicPrevious", "imageMusicPlayPause", "imageMusicNext", "imageMusicRandom"
+    };
+    for (const char* name : images) {
+        const Object* i = f.Find(name);
+        CHECK(i && i->type == "ImageDescription");
+    }
+    CheckKnownTypes(f, "MusicControlsPage.rsc");
+}
+
+// ext.music_controls' player window: a dialog whose rows are the page's own (so the two cannot differ).
+UNIT_TEST(ext_rsc_text_parse_music_window) {
+    File f;
+    CHECK(ParseEmbedded("Dialog/MusicWindow.rsc", f));
+    const Object* dlg = f.Find("resource");
+    CHECK(dlg && dlg->type == "Dialog");
+    CHECK(f.Find("dialogRoot") && f.Find("dialogBody"));
+    const Object* buttons = f.Find("windowMusicButtons");   // the page's button row, centered
+    CHECK(buttons && buttons->type == "RibbonDescription");
+    CheckKnownTypes(f, "MusicWindow.rsc");
 }
 
 UNIT_TEST(ext_rsc_text_parse_favorites_window) {

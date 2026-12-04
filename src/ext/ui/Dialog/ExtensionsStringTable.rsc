@@ -95,6 +95,31 @@ StringTable resource
 		{ String _name = "FpsCounterValue";			String _text = "@0"; }
 		{ String _name = "FpsCounterReset";			String _text = "Reset"; }
 		{ String _name = "FpsCounterResetTip";			String _text = "Starts the count over."; }
+		{ String _name = "MusicTab";			String _text = "Music"; }
+		{ String _name = "MusicTrackLabel";			String _text = "Now playing"; }
+		{ String _name = "MusicStateLabel";			String _text = "Status"; }
+		{ String _name = "MusicTrackNumber";			String _text = "Track @0 of @1"; }
+		{ String _name = "MusicStateNone";			String _text = "No music in this game"; }
+		{ String _name = "MusicStateBetween";			String _text = "Between tracks"; }
+		{ String _name = "MusicStatePlaying";			String _text = "Playing"; }
+		{ String _name = "MusicStatePaused";			String _text = "Paused"; }
+		{ String _name = "MusicPrevious";			String _text = "Previous"; }
+		{ String _name = "MusicPreviousTip";			String _text = "Plays the track before this one in the game's list."; }
+		{ String _name = "MusicNext";			String _text = "Next"; }
+		{ String _name = "MusicNextTip";			String _text = "Plays the next track in the game's list."; }
+		{ String _name = "MusicRandom";			String _text = "Random"; }
+		{ String _name = "MusicRandomTip";			String _text = "Ends this track. The game picks the next one itself."; }
+		{ String _name = "MusicPaused";			String _text = "Paused"; }
+		{ String _name = "MusicPausedTip";			String _text = "Pauses and resumes the game's music."; }
+		{ String _name = "MusicTimeLabel";			String _text = "Time"; }
+		{ String _name = "MusicTimeValue";			String _text = "@0 / @1"; }
+		{ String _name = "MusicWindowTitle";			String _text = "Music"; }
+		{ String _name = "MusicWindowOpen";			String _text = "Open Player Window"; }
+		{ String _name = "MusicWindowOpenTip";			String _text = "Opens the player in a small window of its own, with the same buttons, that stays on the map while the extension window is closed."; }
+		{ String _name = "MusicKeyTip";			String _text = "Change the key that opens or closes the player window on the map. Press this button, then the new key; Esc cancels. The key is kept in settings.cfg."; }
+		{ String _name = "MusicParam";			String _text = "@0"; }
+		{ String _name = "MusicHint";			String _text = "Previous and Next follow the order of the game's tracks."; }
+		{ String _name = "MusicHint2";			String _text = "Random lets the game choose by the town's mood."; }
 		{ String _name = "TerrainEditTab";				String _text = "Terrain"; }
 		{ String _name = "TerrainEditHint";				String _text = "Pick a brush, then hold the left mouse button over the map."; }
 		{ String _name = "TerrainEditHint2";			String _text = "Lower digs lakes; Flatten levels ground to build on; Mountain raises peaks."; }
