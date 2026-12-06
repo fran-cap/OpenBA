@@ -330,5 +330,13 @@ StringTable resource
 		{ String _name = "LoadTownsAll";	String _text = "All saves"; }
 		{ String _name = "LoadTownsNoName";	String _text = "(no name)"; }
 		{ String _name = "LoadTownsMarker";	String _text = ">"; }
+		// ext.map_preview's caption under the picture in the New Game dialog (Dialog/MapPreview.rsc;
+		// map_preview_dialog.cpp sets the key and its @0)
+		{ String _name = "MapPreviewParam";		String _text = "@0"; }
+		{ String _name = "MapPreviewSeed";		String _text = "Seed"; }
+		{ String _name = "MapPreviewMap";		String _text = "Map"; }
+		{ String _name = "MapPreviewWater";		String _text = "Water"; }
+		{ String _name = "MapPreviewMountains";		String _text = "Mountains"; }
+		{ String _name = "MapPreviewFlat";		String _text = "Flat land"; }
 	]
 }

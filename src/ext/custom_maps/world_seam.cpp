@@ -20,8 +20,24 @@
 namespace Ext {
 namespace CustomMaps {
 
+namespace {
+// The New Game preview's calls (MAPPREVIEW.md): while on for the calling thread, the map applied is the
+// preview's own copy (null: none picked), never the pending slot, which the dialog's thread may change.
+thread_local bool t_previewApply = false;
+thread_local const Map* t_previewMap = nullptr;
+
+const Map* SourceMap() {
+    return t_previewApply ? t_previewMap : Pending();
+}
+}  // namespace
+
+void SetPreviewApply(bool on, const Map* map) {
+    t_previewApply = on;
+    t_previewMap = on ? map : nullptr;
+}
+
 unsigned BuildSize(unsigned rowSize) {
-    const Map* map = Pending();
+    const Map* map = SourceMap();
     return (Ext().custom_maps && map != nullptr) ? static_cast<unsigned>(map->mapSize) : rowSize;
 }
 
@@ -31,9 +47,12 @@ unsigned LoadedSize(unsigned rowSize) {
 }
 
 bool ApplyToHeightfield(TerrainHeightfield* hf) {
-    SetCoverageStart(-1);
-    ClearActive();   // a new game never inherits the last one's map
-    const Map* map = Pending();
+    const bool preview = t_previewApply;
+    if (!preview) {
+        SetCoverageStart(-1);
+        ClearActive();   // a new game never inherits the last one's map
+    }
+    const Map* map = SourceMap();
     if (hf == nullptr || map == nullptr || !Ext().custom_maps) {
         return false;
     }
@@ -77,7 +96,7 @@ bool ApplyToHeightfield(TerrainHeightfield* hf) {
     }
 
     const std::vector<Feature> features = CoverageFeatures(*map);
-    SetCoverageStart(hf->waterFeatures._size);
+    if (!preview) SetCoverageStart(hf->waterFeatures._size);
     for (const Feature& f : features) {
         TerrainStamp stamp;
         stamp.x      = f.x;
@@ -92,7 +111,7 @@ bool ApplyToHeightfield(TerrainHeightfield* hf) {
                  map->name.c_str(), map->author.c_str(), static_cast<unsigned>(map->mapSize),
                  map->paths.size(), features.size());
     std::fflush(stderr);
-    ActivatePending();
+    if (!preview) ActivatePending();
     return true;
 }
 

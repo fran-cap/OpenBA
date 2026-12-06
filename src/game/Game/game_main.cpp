@@ -81,6 +81,7 @@ extern "C" void BootState_MarkQuitting();
 #include "ext/registry.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTSCAFFOLD.md): Ext::InitFromSettings
 #include "ext/load_progress/load_progress.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/LOADPROGRESS.md): BootBegin
 #include "ext/render_backend/render_backend.h"   // EXT SEAM (NOT RETAIL): Ext::RenderBackend::SaveFallback
+#include "ext/map_preview/map_preview_gen.h"   // EXT SEAM (NOT RETAIL, MAPPREVIEW.md): WaitForWorker
 #include "load_time.h"   // [LoadTime] stamps (NOT RETAIL, print-only; block LOADSTAMP)
 
 // ============================================================
@@ -691,6 +692,11 @@ int RunGameMain(void* platformHandle, const char* cmdLine) {
                             BootState_MarkQuitting();
                             printf("[GameMain] MainLoop::Run returned "
                                    "(top loop destroyed by Run)\n");
+                            // EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPPREVIEW.md): a New Game
+                            // preview picture still being made is in the engine's allocator and the loaded
+                            // resources; the teardown below starts after it is done (at most one picture's
+                            // time, inside the QUITTING budget above).
+                            Ext::MapPreview::WaitForWorker();
                         }
                     }
                 }

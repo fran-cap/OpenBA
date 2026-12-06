@@ -272,6 +272,7 @@ void InitText() {
     Register("Dialog/CustomMapLoad", &ProvideText, nullptr);
     Register("Dialog/LoadTowns", &ProvideText, nullptr);
     Register("Dialog/FarmingInfoTab", &ProvideText, nullptr);
+    Register("Dialog/MapPreview", &ProvideText, nullptr);
 }
 
 int TextObjectCount() {

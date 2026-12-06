@@ -39,7 +39,7 @@ bool ParseEmbedded(const char* path, File& f) {
 }  // namespace
 
 UNIT_TEST(ext_rsc_text_embedded_files) {
-    CHECK(kEmbeddedCount == 29);
+    CHECK(kEmbeddedCount == 30);
     CHECK(Embedded("Dialog/Extensions.rsc") != nullptr);
     CHECK(Embedded("Dialog/EnhancedOptions.rsc") != nullptr);
     CHECK(Embedded("Dialog/ExtensionsStringTable.rsc") != nullptr);
@@ -233,7 +233,8 @@ UNIT_TEST(ext_rsc_text_parse_enhanced_and_strings) {
     // (caption, hint, the item's "@0", the box's tip, the number's tip), + 3 for ext.load_towns' list
     // (All saves, no name, the chosen town's marker)
     // + 24 for the Farming tab (FarmingInfoTab.rsc texts, and the colored sprite of a pasture animal)
-    CHECK(strings && strings->blocks.size() == 142 + 18 + 52 + 4 + 1 + 3 + 5 + 10 + 2 + 5 + 6 + 5 + 3 + 24);
+    // + 6 for ext.map_preview's caption (the value's "@0", seed, map, water, mountains, flat land)
+    CHECK(strings && strings->blocks.size() == 142 + 18 + 52 + 4 + 1 + 3 + 5 + 10 + 2 + 5 + 6 + 5 + 3 + 24 + 6);
     if (strings) {
         // The Extensions dialog's three tab captions.
         int tabKeys = 0;
