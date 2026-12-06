@@ -118,6 +118,7 @@ struct Extensions {
     bool radius_all = false;
     bool tool_names = false;   // class C: src/ext/tool_names/ (docs/extensions/handins/TOOLNAMES.md)
     bool load_towns = false;   // class A: src/ext/load_towns/ (docs/extensions/handins/LOADTOWNS.md)
+    bool farming_info = false; // class A: src/ext/farming_info/ (docs/extensions/handins/FARMINGINFO.md)
     bool map_preview = false;  // class A: src/ext/map_preview/ (docs/extensions/handins/MAPPREVIEW.md)
     bool custom_maps = false;  // class A: src/ext/custom_maps/ (docs/extensions/handins/CUSTOMMAPS.md)
     bool better_camera = false; // class B: src/ext/better_camera/ (docs/extensions/handins/BETTERCAM.md): zoom range 6 .. 200 ("Wider zoom")

@@ -174,6 +174,7 @@ SpriteSheet resource
 		{ String _name = "ExtensionsEntry_render_backend";	String _source = "Sprite/Extensions/Entry_render_backend.png"; }
 		{ String _name = "ExtensionsEntry_update_check";	String _source = "Sprite/Extensions/Entry_update_check.png"; }
 		{ String _name = "ExtensionsEntry_load_towns";	String _source = "Sprite/Extensions/Entry_load_towns.png"; }
+		{ String _name = "ExtensionsEntry_farming_info";	String _source = "Sprite/Extensions/Entry_farming_info.png"; }
 		{ String _name = "ExtensionsEntry_map_preview";	String _source = "Sprite/Extensions/Entry_map_preview.png"; }
 	]
 }

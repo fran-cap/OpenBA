@@ -116,6 +116,15 @@ public:
     Object::InternalPtr<Element> AddTab(Object::ExternalPtr<ElementDescription> button,
                                         Object::ExternalPtr<ElementDescription> content);
     int32_t GetActiveTab() const { return _activeTab; }           // 0x18004c880 MOV EAX,[RCX+0xf8]
+    // NOT RETAIL (an addition of this port, no retail address): a tab's button and its page, in the order
+    // AddTab made them; null for an index outside 0 .. _tabCount - 1. They are the children GetButtonIndex /
+    // GetContainerIndex name, so a caller needs no index rule of its own.
+    Element* GetTabButton(int32_t tab) {
+        return tab >= 0 && tab < _tabCount ? _children.GetData()[GetButtonIndex(tab)] : nullptr;
+    }
+    Element* GetTabPage(int32_t tab) {
+        return tab >= 0 && tab < _tabCount ? _children.GetData()[GetContainerIndex(tab)] : nullptr;
+    }
     // Body in widgets_layout.cpp.
     void SetActiveTab(int32_t tab);                               // 0x18004c890
 

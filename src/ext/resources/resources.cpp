@@ -271,6 +271,7 @@ void InitText() {
     Register("Dialog/NewGameMap", &ProvideText, nullptr);
     Register("Dialog/CustomMapLoad", &ProvideText, nullptr);
     Register("Dialog/LoadTowns", &ProvideText, nullptr);
+    Register("Dialog/FarmingInfoTab", &ProvideText, nullptr);
     Register("Dialog/MapPreview", &ProvideText, nullptr);
 }
 

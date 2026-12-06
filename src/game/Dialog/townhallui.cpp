@@ -73,6 +73,8 @@
 #include "Component/AttendanceComponent.h"   // B4 S4 RT2: InternalPtr<AttendanceComponent>::Get() needs the class complete
 // EXT SEAM (NOT RETAIL, docs/extensions/handins/STORAGEMETRICS.md): ext.storage_metrics (class A), the Storage tab
 #include "ext/storage_metrics/storage_metrics.h"
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/FARMINGINFO.md)
+#include "ext/farming_info/farming_info_tab.h"
 
 // ============================================================
 // Helpers
@@ -1743,6 +1745,9 @@ void TownHallUI::OnCreated() {
     // EXT SEAM (NOT RETAIL, docs/extensions/handins/STORAGEMETRICS.md): ext.storage_metrics (class A) adds
     // its Storage tab after the game's own
     Ext::StorageMetrics::TownHallCreated(this, tabElement);
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/FARMINGINFO.md): ext.farming_info (class A) adds its
+    // Farming tab
+    Ext::FarmingInfo::TownHallCreated(this, tabElement);
 }
 
 // ============================================================
@@ -1755,6 +1760,8 @@ void TownHallUI::OnSerializeSettings(IO::Stream& stream) {
     // EXT SEAM (NOT RETAIL, docs/extensions/handins/STORAGEMETRICS.md): ext.storage_metrics (class A), its
     // Storage tab is recorded as a tab retail has
     int tabIndex = Ext::StorageMetrics::SavedTab(this, tabElement->_activeTab);
+    // EXT SEAM (FARMINGINFO.md): its tab is recorded as a tab retail has
+    tabIndex = Ext::FarmingInfo::SavedTab(this, tabIndex);
     int combo1 = productionCombo->_currentItem;
     int combo2 = inventoryCombo->_currentItem;
     int combo3 = sortCombo->_currentItem;
@@ -1831,6 +1838,7 @@ void TownHallUI::OnUpdate(const System::Time& /*time*/) {
     // EXT SEAM (NOT RETAIL, docs/extensions/handins/STORAGEMETRICS.md): ext.storage_metrics (class A) keeps
     // its Storage tab's figures current while it shows
     Ext::StorageMetrics::TownHallUpdate(this);
+    Ext::FarmingInfo::TownHallUpdate(this);   // EXT SEAM (NOT RETAIL, FARMINGINFO.md)
 }
 
 // ============================================================
@@ -1843,6 +1851,8 @@ void TownHallUI::OnElementEvent(Object::InternalPtr<UI::Element>* /*element*/, U
     int profCount = GameUpdateLoop::_singleton->m_professionList->professions.GetSize();
 
     if (msg == UI::EventId::Activated) {
+        // EXT SEAM (NOT RETAIL, docs/extensions/handins/FARMINGINFO.md): a Go button of the Farming tab
+        if (Ext::FarmingInfo::Button(this, id)) return;
         if (id > 0x1998 && id <= 0x1999 + profCount)
             OnProfessionButton(id - 0x1999);
     } else if (msg == UI::EventId::SelectionChanged) {
@@ -1904,6 +1914,7 @@ TownHallUI::~TownHallUI() {
     // EXT SEAM (NOT RETAIL, docs/extensions/handins/STORAGEMETRICS.md): ext.storage_metrics (class A) forgets
     // the window's Storage tab
     Ext::StorageMetrics::TownHallClosed(this);
+    Ext::FarmingInfo::TownHallClosed(this);   // EXT SEAM (NOT RETAIL, FARMINGINFO.md)
 }
 
 
