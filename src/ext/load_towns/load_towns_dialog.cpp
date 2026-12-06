@@ -161,7 +161,13 @@ void RebuildTownButtons(SaveLoadDialog* dialog, int totalSaves) {
             continue;
         }
         UI::Element* raw = button.Get();
-        if (width > 0) raw->_minWidth = width;
+        // The width goes on the button's content row, not on the button: a button is as wide as its
+        // content, and ext.phone_menu leaves alone a button whose own minimum is not its description's
+        // (touch_size.cpp FitButton), so these would stay too small for a finger.
+        UI::Element* const row = raw->FindElement(System::String("rowLoadTown")).Get();
+        if (width > 0 && row != nullptr) {
+            row->_minWidth = width;
+        }
         const int group = r == 0 ? -1 : g.towns[static_cast<size_t>(r - 1)].group;
         raw->SetElementId(kTownButtonBase + 1 + group);
         g.townTable->SetChild(&button, r);
