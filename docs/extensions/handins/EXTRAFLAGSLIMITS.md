@@ -101,8 +101,8 @@ start town's stores and goods are sorted by the changed flags and not by the com
 
 ## 4. The limits in the game's windows
 
-A mod ships the standard UI file set (`OpenBAExtraLimitsUI`: its Town Hall, Limits window and Status Bar files, names, icons and string
-tables); the extension does not draw them. It maps each row by its config's name (`...:resourceLimitConfigCustom12` is category 3),
+A mod ships the standard UI file set (MegaMod does; `OpenBAExtraLimitsUI` is the standalone example: Town Hall, Limits window and Status
+Bar files, names, icons and string tables); the extension does not draw them. It maps each row by its config's name (`...:resourceLimitConfigCustom12` is category 3),
 which `RowIndex` turns into a ledger row, and fills in what a file cannot:
 
 * **The Town Hall.** `AddTownHallRows` appends the extra rows to a Town Hall template that does not list them; `CollectStats` records
