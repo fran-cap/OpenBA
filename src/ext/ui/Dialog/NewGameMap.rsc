@@ -36,6 +36,7 @@ RibbonDescription cellCustomMapName
 {
 	bool _vertical = true;
 	int _cellPad = 4;
+	int _leftPad = 8;	// the name starts where the text inside the boxes and buttons above it does
 
 	ElementDescription _elements
 	[
