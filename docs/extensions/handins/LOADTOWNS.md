@@ -29,7 +29,7 @@ With the row off, or in the Save screen, or when the resource does not load, eac
 
 ## 4. Not known
 
-- **The dialog's width:** the page is about 740 wide against the game's 572 minimum; how it looks at the phone-menu scale is not known.
+- **The dialog's width:** the page is about 750 wide against the game's 572 minimum; how it looks at the phone-menu scale is not known.
 - **Names are exact:** two saves of a town renamed apart (a space, a case) are two towns. A name the game can show empty is listed as "(no name)".
 - **Thumbnail cost:** choosing a town rebuilds the thumbnails of its saves (the game's own routine), so a town with very many saves takes a moment.
 - Saves from a town the player renamed in game keep the name they were saved under.

@@ -18,7 +18,7 @@ RibbonDescription pageSelectTowns
 	]
 }
 
-// The town column: a scrolling table of one column, as wide as the longest town name up to 170.
+// The town column: a scrolling table of one column, 180 wide with its scroll bar.
 ContainerDescription groupTowns
 {
 	int _leftPad = 4;
@@ -26,7 +26,7 @@ ContainerDescription groupTowns
 	int _rightPad = 4;
 	int _bottomPad = 8;
 
-	int _width = 170;
+	int _width = 180;
 	int _height = 344;
 	int _scrollSpacing = 4;
 
@@ -86,14 +86,15 @@ RibbonDescription rowLoadTown
 }
 
 // The mark of the chosen town: shown on its button, transparent on the others (the code sets the color).
+// No _minWidth: its box is the glyph, and the left pad puts the glyph midway between the button's edge and
+// the name (the row's _cellPad is the space on its right).
 TextDescription textTownMarker
 {
 	Alignment _alignment = MidLeft;
 	Font _font = "Font\FontSmall.rsc";
 	StringTable _stringTable = "ExtensionsStringTable.rsc";
 	String _text = "LoadTownsMarker";
-	int _minWidth = 10;
-	int _leftPad = 4;
+	int _leftPad = 10;
 }
 
 TextDescription textTownName
@@ -102,18 +103,19 @@ TextDescription textTownName
 	Font _font = "Font\FontSmall.rsc";
 	StringTable _stringTable = "StringTable.rsc:general";
 	String _text = "Parameter";
-	int _minWidth = 100;
+	int _minWidth = 110;
 	bool _wordWrap = true;
 	int _wordWrapSize = 110;
 }
 
+// The number of saves, right-justified: the row's last cell runs to the row's right edge (the row is
+// ExpandWidth), and this box is only as wide as its digits (no _minWidth, no ExpandWidth), so MidRight puts
+// every count's last digit on the same line.
 TextDescription textTownCount
 {
 	Alignment _alignment = MidRight;
 	Font _font = "Font\FontSmall.rsc";
 	StringTable _stringTable = "StringTable.rsc:general";
 	String _text = "Parameter";
-	int _minWidth = 28;
-	int _rightPad = 4;
-	Flags _flags = ExpandWidth;
+	int _rightPad = 6;
 }
