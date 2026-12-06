@@ -191,12 +191,31 @@ std::vector<Entry> WorkshopEntries(Object::Base* source, bool followsCombo) {
     return out;
 }
 
-const HerbalistDescription* GathererOf(Object::Base* source) {
+// The description of the panel entity's `Component` (a gatherer's HerbalistComponent, a forester's
+// ForesterComponent) when it is a `Desc`; null otherwise.
+template <class Component, class Desc>
+const Desc* WorkDescriptionOf(Object::Base* source) {
     if (!::Object::IsDerivedFromNullSafe(source, ComponentEntity::TypeId())) return nullptr;
-    const HerbalistComponent* gatherer = static_cast<ComponentEntity*>(source)->FindComponent<HerbalistComponent>();
-    Description* desc = gatherer != nullptr ? gatherer->_description : nullptr;
-    if (!::Object::IsDerivedFromNullSafe(desc, HerbalistDescription::TypeId())) return nullptr;
-    return static_cast<const HerbalistDescription*>(desc);
+    const Component* component = static_cast<ComponentEntity*>(source)->FindComponent<Component>();
+    Description* desc = component != nullptr ? component->_description : nullptr;
+    if (!::Object::IsDerivedFromNullSafe(desc, Desc::TypeId())) return nullptr;
+    return static_cast<const Desc*>(desc);
+}
+
+const HerbalistDescription* GathererOf(Object::Base* source) {
+    return WorkDescriptionOf<HerbalistComponent, HerbalistDescription>(source);
+}
+
+// The entry of one item's row (a gatherer's plant, a forester's tree): the item, named by its
+// RawMaterialDescription, in its category.
+Entry ItemEntry(const ComponentDescription* item) {
+    const RawMaterialDescription* material = item->FindDescription<RawMaterialDescription>();
+    Entry e;
+    e.product = item;
+    e.label = System::String(UI::String(Object::ExternalPtr<UI::StringTable>(material->_stringTable),
+                                        material->_name));
+    e.category = ResourceCategory(item);
+    return e;
 }
 
 // A gatherer panel's entries: the item of each plant of its list, once per item (wild and planted sunflowers
@@ -210,14 +229,7 @@ std::vector<Entry> GathererEntries(Object::Base* source) {
         items.push_back(PanelRows::AsItem(HerbItem(desc->_herbs[i])));
     }
     for (int32_t i : FirstOfEach(items, items.size())) {
-        const ComponentDescription* item = static_cast<const ComponentDescription*>(items[static_cast<size_t>(i)]);
-        const RawMaterialDescription* material = item->FindDescription<RawMaterialDescription>();
-        Entry e;
-        e.product = item;
-        e.label = System::String(UI::String(Object::ExternalPtr<UI::StringTable>(material->_stringTable),
-                                            material->_name));
-        e.category = ResourceCategory(item);
-        out.push_back(e);
+        out.push_back(ItemEntry(static_cast<const ComponentDescription*>(items[static_cast<size_t>(i)])));
     }
     if (static_cast<int>(out.size()) > kMaxRows) {
         // The picker lists them by name.
@@ -227,11 +239,7 @@ std::vector<Entry> GathererEntries(Object::Base* source) {
 }
 
 const ForesterDescription* ForesterOf(Object::Base* source) {
-    if (!::Object::IsDerivedFromNullSafe(source, ComponentEntity::TypeId())) return nullptr;
-    const ForesterComponent* forester = static_cast<ComponentEntity*>(source)->FindComponent<ForesterComponent>();
-    Description* desc = forester != nullptr ? forester->_description : nullptr;
-    if (!::Object::IsDerivedFromNullSafe(desc, ForesterDescription::TypeId())) return nullptr;
-    return static_cast<const ForesterDescription*>(desc);
+    return WorkDescriptionOf<ForesterComponent, ForesterDescription>(source);
 }
 
 // A forester panel's entry: the item of the tree it plants (logs; a mod's hardwood forester, hardwood), named
@@ -241,13 +249,7 @@ std::vector<Entry> ForesterEntries(Object::Base* source) {
     const ComponentDescription* item =
         static_cast<const ComponentDescription*>(PanelRows::AsItem(ForesterItem(ForesterOf(source))));
     if (item == nullptr) return out;
-    const RawMaterialDescription* material = item->FindDescription<RawMaterialDescription>();
-    Entry e;
-    e.product = item;
-    e.label = System::String(UI::String(Object::ExternalPtr<UI::StringTable>(material->_stringTable),
-                                        material->_name));
-    e.category = ResourceCategory(item);
-    out.push_back(e);
+    out.push_back(ItemEntry(item));
     return out;
 }
 
