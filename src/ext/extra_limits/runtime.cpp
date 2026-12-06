@@ -1263,6 +1263,20 @@ static bool EndsWith(const std::string& s, const std::string& tail) {
     return s.size() >= tail.size() && s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
 }
 
+// Resource paths come back in the case the package stored them: a mod compiled by the retail tool keeps the source's case
+// ("Dialog/StatusBar.rsc:tableSmall"), MegaMod's are all lower case ("dialog\statusbar.rsc:tablesmall"). A name that is looked
+// for in a path is compared without regard to case.
+static std::string LowerCase(std::string s) {
+    for (char& c : s) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return s;
+}
+
+static bool EndsWithNoCase(const std::string& s, const std::string& tail) {
+    return EndsWith(LowerCase(s), LowerCase(tail));
+}
+
 static void RestoreTownHallTables() {
     std::unordered_set<const void*> live;
     if (!s_tablePatches.empty()) {
@@ -1341,7 +1355,7 @@ static bool ExtendSmallStatusTable(UI::TableDescription* table, ::Object::Extern
     }
     for (int32_t i = 0; i < table->_cells._size; ++i) {
         const UI::TableDescription::Cell& cell = table->_cells._data[i];
-        if (cell.desc != nullptr && PathOf(cell.desc) == prefix + "groupExtraLimit1") {
+        if (cell.desc != nullptr && LowerCase(PathOf(cell.desc)) == LowerCase(prefix + "groupExtraLimit1")) {
             return false;   // already holds them
         }
     }
@@ -1402,9 +1416,12 @@ static void ExtendTownHallTables() {
         }
         {
             const std::string tp = PathOf(table);
-            if (EndsWith(tp, ":tableSmall")) {
+            if (EndsWithNoCase(tp, ":tableSmall")) {
                 if (ExtendSmallStatusTable(table, factory, tp.substr(0, tp.size() - 10))) {
-                    ++patched;
+                    XLOG("[ExtraLimits] %s: %d extra number(s) added to the small Status Bar\n", tp.c_str(), kCategories);
+                } else {
+                    XLOG("[ExtraLimits] %s: the small Status Bar's table was not extended (%d column(s), %d cell(s))\n",
+                         tp.c_str(), static_cast<int>(table->_columnCount), static_cast<int>(table->_cells._size));
                 }
                 continue;
             }
