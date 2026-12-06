@@ -28,8 +28,8 @@ retail game plays the same mod as plain vanilla.
 * Enable the UI mod **OpenBAExtraLimitsUI**. It supplies the names, icons and rows for the new categories. The new limits then show in
   the **Limits window**, the **Town Hall** (including its Graphs tab) and the **Status Bar**, and each can be set like the existing ones.
   A trading post that the mod prepares also lists the new goods categories on its Purchase tab.
-* In the retail game everything behaves like vanilla. With the extension off the goods and buildings do too, but the UI mod still shows
-  the new limit rows, and they do nothing: switch the UI mod off as well.
+* With the extension off, the UI mod shows only the retail rows, with the names and icons of the mod it is built on (MegaMod's), and
+  the game behaves like vanilla. In the retail game the UI mod's extra rows would do nothing: use it with OpenBA.
 * A good that only a new flag admits is not a fuel and counts in no retail status number. The goods a game creates at the start (its
   starting stock) are counted by their real flags, so such a good has no starting stock.
 
@@ -85,6 +85,21 @@ Hall (Production tab and Graphs tab), the Status Bar and a small status bar, wit
 draw them; it fills in what a file cannot (the stock of each row, the rows a Town Hall template leaves out, a workshop's own limit row,
 the Purchase tab's rows). A mod's goods and storages carry their flags themselves; the UI mod carries none.
 
+### Two sets, one mod
+
+The mod's files describe the **standard** layout: the retail rows only. What the extension adds when it is on:
+
+* **Names and icons.** `Dialog/NewLimitStringTable.rsc` and `Dialog/NewLimitSpriteSheet.rsc` are the standard set. Next to each sits a
+  twin named `<File>Extra.rsc` (`NewLimitStringTableExtra.rsc`, `NewLimitSpriteSheetExtra.rsc`): the new names and icons. With the
+  extension on, the texts of a string table are replaced by those of its twin, by key, and the contents of a sprite sheet are traded with
+  its twin's. With it off, a twin is never read. Requirements, checked at load (a failure is written to the log and the swap is skipped):
+  every key of an Extra table exists in the standard one, and the two sheets list the same sprite names in the same order.
+* **Rows.** The extra rows are not in the standard windows. They are pieces the mod ships (listed in its manifest so the compiler keeps
+  them) and the extension finds by name: the groups `limit21` to `limit41` and the rows `resourceLimitExtraLimitN` /
+  `resourceLimitConfigCustomN` (Town Hall and Limits window), `groupExtraLimitN` in `tableSmall` (small Status Bar) and `tableExtraStats`
+  (full Status Bar). With the extension on it appends them to the window's tables; with it off the table is hidden or never extended.
+  A UI mod that wants the extra rows follows these names.
+
 ---
 
 ## 5. If something does not work
@@ -104,7 +119,8 @@ OpenBA's log (`standalone_error.log`) says what the extension read:
 | Nothing changes | The extension is off, or the mod was compiled without `/extraflags`. |
 | A good never leaves where it is made | A holder on the route, usually the citizens, lacks the flag. |
 | The new rows have no names or icons | The UI mod is off. |
-| The new limits show but do nothing | The extension is off while the UI mod is on. |
+| The new rows or names do not show | The extension is off (the UI mod shows only the retail rows then). |
+| `[ExtraLimits] ... Extra set` lines name a problem | A twin file breaks the two requirements above; the standard set stays. |
 | A store still holds the good | Goods already stored stay when the rules change; only new goods follow them. |
 
 ---
@@ -120,6 +136,9 @@ OpenBA's log (`standalone_error.log`) says what the extension read:
 | One recipe of several gated by its own limit | Seen applied in the log only |
 | A boat selling and buying new-flag goods, a market stocking them | Seen working |
 | The same mod in the retail game | Seen working: plain vanilla |
-| A forester's, hunter's, fishing dock's, crop field's, livestock pen's and orchard's own limit, and a forester's, fishing dock's and herbalist's following their goods | Built, not looked at in a game |
+| A forester's limit, and a forester following its goods | Seen working |
+| A hunter's, fishing dock's, crop field's, livestock pen's and orchard's own limit, and a fishing dock's and herbalist's following their goods | Built, not looked at in a game: no mod object uses a new flag in these |
+| A building whose cost is a good that has only a new flag | Seen working |
 | The limits you set, through a save and reload | Seen working |
-| A save with goods stored under the new flags, reloaded | Not looked at |
+| A save with goods stored under the new flags, reloaded in OpenBA | Seen working |
+| The same save in the retail game | Not looked at |

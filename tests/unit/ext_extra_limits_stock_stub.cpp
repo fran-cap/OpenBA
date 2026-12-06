@@ -8,5 +8,7 @@ namespace ExtraLimits {
 int32_t StockOf(int) {
     return 0;
 }
+void StatusBarExtras(UI::DialogController*, bool) {
+}
 }  // namespace ExtraLimits
 }  // namespace Ext

@@ -28,8 +28,8 @@
 // that only a side flag admitted would otherwise change behaviour with the file. With the row off or the
 // faithful profile every seam is retail's test, one load and a not-taken branch.
 //
-// NOT COVERED. The happiness goods mask and the start-town counts (they are per real flag). A construction
-// site takes a cost material that has only a side flag (SiteExt).
+// NOT COVERED. The happiness goods mask and the start-town counts (they are per real flag). (A construction
+// site takes a cost material that has only a side flag: SiteExt, seen working in a game.)
 //
 // Standard C++ only here: tests/unit/ext_extra_flags_test.cpp links extra_flags.cpp on its own. The game glue
 // (the lookup of loaded resources, the location test) is runtime.cpp (exe only).

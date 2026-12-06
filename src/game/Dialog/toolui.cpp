@@ -38,6 +38,7 @@
 #include "ui/StringTable.h"  // ENDGAME B.3.6 UI callers (K3)
 #include "ui/TabElement.h"  // ENDGAME B.3.6 UI callers (K3)
 #include "ui/ElementDescription.h"  // ENDGAME B.3.6 UI callers (K3)
+#include "ext/extra_limits/extra_limits.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
 #include "object/External.h"  // ENDGAME B.3.6 UI callers (K3)
 #include <new>  // ENDGAME B.3.6 UI callers (K3)
 #include "ui/TextElement.h"  // ENDGAME B.3.6 UI callers round 2 (K3)
@@ -165,6 +166,9 @@ void UIDescription::AddControllers(UI::DialogInstance* const* dialog, Object::Ba
             Object::ExternalPtr<UI::DialogControllerConfig>(entry.config),       // controllerConfig
             Object::InternalPtr<UI::Element>(tabPage.Get()));                   // tab page element
     }
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the extra limit rows of the toolbar's Limits
+    // window, when its template has their groups and the extra limit categories are on
+    Ext::ExtraLimits::AddLimitsWindowRows(*dialog, dataSource);
 }
 
 // ---- ToolUI: PROMOTED to the real Slot4 reimpl (map-render bring-up) ----------

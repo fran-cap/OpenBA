@@ -175,8 +175,8 @@ compiled category.
   patched within about ten seconds. Goods are looked up by path when first counted.
 * The happiness goods mask is a separate `u32` test (`happinesscomponent.cpp`); a side flag does not reach it.
 * Retail's per-category pickers (`ef40`'s five category bits) are untouched: the side flags are storage categories, not item categories.
-* A construction site takes a cost material that has only a side flag (`SiteExt`); a build whose cost is such a good has not been tried
-  in a game.
+* A construction site takes a cost material that has only a side flag (`SiteExt`). Seen in a running game on Windows (2026-10-26, 2026-11-28):
+  a barn built with a good that has only a side flag as its cost, and a building whose cost is a good flagged `Custom30`.
 * **Map Data Views.** `ext.map_overlays`' resource pickers and its Production, Consumption and Stock views match a good by its side
   mask too (`MaterialExt`), with one category per side flag a loaded good carries (`Custom10`..`Custom30`).
 
@@ -195,8 +195,11 @@ compiled category.
   (masks and real changes, a path that is added twice), the entry text helpers; the limit names and ledger rows, the town's limits
   (clamped, reset), the save-tail codec (round trip, defaults, damaged payloads, history), the state travelling in the tail. The
   engine glue (`runtime.cpp` and the seams) is not unit tested.
-* NOT VERIFIED in a running game: a save and reload with the row on for the flag side (the goods stored and carried as before), retail
-  loading a save written with the row on, a long game with a real flag removed from a fuel, a build whose cost is a good with only a
-  side flag, and the foresters', hunters', fishing docks', crop fields', livestock pens' and orchards' own limit patch (the herbalist's
-  is the same code).
+* Seen in a running game on Windows (2026-11-28): goods stored under the new flags and the limit values survive a save and reload; a forester
+  with no entry follows its goods' category (its limit spinner shows it, it gates, and it is the same after a reload) and a vanilla forester
+  keeps its own limit.
+* NOT VERIFIED in a running game: retail loading a save written with the row on, a long game with a real flag removed from a fuel, and the
+  own-limit patch of a fishing dock, a herbalist (by its goods), a hunter, a crop field, a livestock pen and an orchard. MegaMod has no
+  object of those kinds that uses a flag the retail game lacks, so there is nothing to try them with (a forester and a herbalist's spinner are
+  the ones it has).
 * NOT RUN: the Windows gate, the resave gate (and no resave golden for this class C row yet), the stress town (hook rule 6).

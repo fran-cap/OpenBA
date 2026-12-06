@@ -38,6 +38,7 @@
 #include "Component/Description.h"
 #include "Component/RawMaterialDescription.h"
 #include <cstring>
+#include <utility>
 #include "Component/TradeDescription.h"
 #include "Component/MarketDescription.h"
 #include "system/MemoryAllocator.h"
@@ -825,6 +826,195 @@ void BindMarkets() {
     }
 }
 
+// ---- the string table sets (SPIKE) ------------------------------------------------------------------------
+// A mod ships a string table twice: `<dir>/<File>.rsc:<name>`, which the dialogs name and the game reads, and
+// `<dir>/<File>Extra.rsc:<name>`, the set for the extension. While the row is on, the texts of the second
+// replace the texts of the first, entry by entry (by name), so every dialog that names the first shows the
+// second; the originals are put back when the row goes off or the game ends. A table that has no twin, and an
+// entry the twin lacks, is left as it is. Both files must be loaded when the game starts (the mod's manifest).
+struct TextSwap {
+    UI::StringTable* table;
+    int32_t          index;
+    System::String   original;
+};
+// The originals are engine strings (reference counted through the engine's allocator), which is gone when the
+// process's exit handlers run: a static vector of them would release them then and crash. So the list lives on
+// the heap and is never destroyed.
+static std::vector<TextSwap>& TextSwaps() {
+    static std::vector<TextSwap>* list = new std::vector<TextSwap>();
+    return *list;
+}
+static std::unordered_set<const void*> s_swappedTables;
+
+static void ApplyStringSets() {
+    ::Object::ExternalFactory* factory = ::Object::ExternalFactory::_singleton;
+    if (factory == nullptr) {
+        return;
+    }
+    const uint32_t tid = UI::StringTable::TypeId();
+    const ::Object::External* prev = nullptr;
+    int guard = 0;
+    int tables = 0;
+    int texts = 0;
+    while ((prev = factory->FindNext(tid, prev)) != nullptr && guard++ < 50000) {
+        if (!::Object::IsDerivedFromNullSafe(prev, tid)) {
+            continue;
+        }
+        const std::string path = PathOf(prev);
+        const size_t colon = path.find(':');
+        static const char kTail[] = "extra.rsc";
+        const size_t n = sizeof(kTail) - 1;
+        if (colon == std::string::npos || colon < n || path.compare(colon - n, n, kTail) != 0) {
+            continue;
+        }
+        // "dialog\newlimitstringtableextra.rsc:gamedialogs" -> "dialog/newlimitstringtable.rsc:gamedialogs"
+        std::string basePath = path.substr(0, colon - n) + ".rsc" + path.substr(colon);
+        for (char& c : basePath) {
+            if (c == '\\') {
+                c = '/';
+            }
+        }
+        const ::Object::External* found = factory->FindOrLoad(System::Filename(basePath.c_str()));
+        if (!::Object::IsDerivedFromNullSafe(found, tid) || found == prev ||
+                s_swappedTables.count(found) != 0) {
+            continue;
+        }
+        UI::StringTable* base = const_cast<UI::StringTable*>(static_cast<const UI::StringTable*>(found));
+        const UI::StringTable* twin = static_cast<const UI::StringTable*>(prev);
+        s_swappedTables.insert(found);
+        ++tables;
+        for (int32_t i = 0; i < twin->GetCount(); ++i) {
+            const UI::StringTable::TextEntry& entry = twin->_entries._data[i];
+            const int32_t at = base->GetIndexFromName(entry.name);
+            if (at < 0 || at >= base->GetCount()) {
+                continue;
+            }
+            TextSwaps().push_back({ base, at, base->_entries._data[at].text });
+            base->_entries._data[at].text = entry.text;
+            ++texts;
+        }
+    }
+    if (tables > 0) {
+        XLOG("[ExtraLimits] %d string table(s) read their Extra set (%d text(s))\n", tables, texts);
+    }
+}
+
+static void RestoreStringSets() {
+    std::vector<TextSwap>& swaps = TextSwaps();
+    if (swaps.empty()) {
+        s_swappedTables.clear();
+        return;
+    }
+    const std::unordered_set<const void*> live = LiveOfType(UI::StringTable::TypeId());
+    for (size_t i = swaps.size(); i-- > 0;) {
+        const TextSwap& t = swaps[i];
+        if (live.count(t.table) != 0 && t.index < t.table->GetCount()) {
+            t.table->_entries._data[t.index].text = t.original;
+        }
+    }
+    swaps.clear();
+    s_swappedTables.clear();
+}
+
+// ---- the sprite sheet sets (SPIKE) ------------------------------------------------------------------------
+// As the string tables: a mod ships `<dir>/<File>.rsc` (a sprite sheet the dialogs name) and
+// `<dir>/<File>Extra.rsc`. While the row is on, the two sheets trade contents (the sprite table, the material,
+// the texture's name and size), so every dialog that names the first draws the second's art; they trade back
+// when the row goes off or the game ends. A sprite is looked up by name when an element is made and the index
+// kept, so this must be done before the windows are made, and the two sheets must list the same names in the
+// same order: a pair that does not is left alone (and said).
+static std::vector<std::pair<UI::SpriteSheet*, UI::SpriteSheet*>> s_sheetSwaps;
+static std::unordered_set<const void*> s_swappedSheets;
+
+static void SwapSheetContents(UI::SpriteSheet* a, UI::SpriteSheet* b) {
+    unsigned char tmp[sizeof(a->m_sprites)];
+    std::memcpy(tmp, &a->m_sprites, sizeof(tmp));
+    std::memcpy(&a->m_sprites, &b->m_sprites, sizeof(tmp));
+    std::memcpy(&b->m_sprites, tmp, sizeof(tmp));
+    std::swap(a->m_materialInstance, b->m_materialInstance);
+    std::swap(a->m_textureName, b->m_textureName);
+    std::swap(a->m_groupName, b->m_groupName);
+    std::swap(a->m_imageWidth, b->m_imageWidth);
+    std::swap(a->m_imageHeight, b->m_imageHeight);
+    std::swap(a->m_padForFiltering, b->m_padForFiltering);
+}
+
+static bool SameSpriteNames(const UI::SpriteSheet* a, const UI::SpriteSheet* b) {
+    if (a->GetSpriteCount() != b->GetSpriteCount()) {
+        return false;
+    }
+    for (int32_t i = 0; i < a->GetSpriteCount(); ++i) {
+        if (!(a->m_sprites._data[i].name == b->m_sprites._data[i].name)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void ApplySheetSets() {
+    ::Object::ExternalFactory* factory = ::Object::ExternalFactory::_singleton;
+    if (factory == nullptr) {
+        return;
+    }
+    const uint32_t tid = UI::SpriteSheet::TypeId();
+    const ::Object::External* prev = nullptr;
+    int guard = 0;
+    int swapped = 0;
+    while ((prev = factory->FindNext(tid, prev)) != nullptr && guard++ < 50000) {
+        if (!::Object::IsDerivedFromNullSafe(prev, tid)) {
+            continue;
+        }
+        const std::string path = PathOf(prev);
+        const size_t colon = path.find(':');
+        const std::string file = colon == std::string::npos ? path : path.substr(0, colon);
+        static const char kTail[] = "extra.rsc";
+        const size_t n = sizeof(kTail) - 1;
+        if (file.size() < n || file.compare(file.size() - n, n, kTail) != 0) {
+            continue;
+        }
+        std::string basePath = file.substr(0, file.size() - n) + ".rsc" +
+            (colon == std::string::npos ? std::string() : path.substr(colon));
+        for (char& c : basePath) {
+            if (c == '\\') {
+                c = '/';
+            }
+        }
+        const ::Object::External* found = factory->FindOrLoad(System::Filename(basePath.c_str()));
+        if (!::Object::IsDerivedFromNullSafe(found, tid) || found == prev || s_swappedSheets.count(found) != 0 ||
+                s_swappedSheets.count(prev) != 0) {
+            continue;
+        }
+        UI::SpriteSheet* base = const_cast<UI::SpriteSheet*>(static_cast<const UI::SpriteSheet*>(found));
+        UI::SpriteSheet* twin = const_cast<UI::SpriteSheet*>(static_cast<const UI::SpriteSheet*>(prev));
+        s_swappedSheets.insert(found);
+        s_swappedSheets.insert(prev);
+        if (!SameSpriteNames(base, twin)) {
+            XLOG("[ExtraLimits] %s and its Extra sheet do not list the same sprites: left as it is\n",
+                basePath.c_str());
+            continue;
+        }
+        SwapSheetContents(base, twin);
+        s_sheetSwaps.emplace_back(base, twin);
+        ++swapped;
+    }
+    if (swapped > 0) {
+        XLOG("[ExtraLimits] %d sprite sheet(s) read their Extra set\n", swapped);
+    }
+}
+
+static void RestoreSheetSets() {
+    if (!s_sheetSwaps.empty()) {
+        const std::unordered_set<const void*> live = LiveOfType(UI::SpriteSheet::TypeId());
+        for (const auto& pair : s_sheetSwaps) {
+            if (live.count(pair.first) != 0 && live.count(pair.second) != 0) {
+                SwapSheetContents(pair.first, pair.second);
+            }
+        }
+    }
+    s_sheetSwaps.clear();
+    s_swappedSheets.clear();
+}
+
 void ApplyNames() {
     ::Object::ExternalFactory* factory = ::Object::ExternalFactory::_singleton;
     if (factory == nullptr) {
@@ -1088,6 +1278,96 @@ static void RestoreTownHallTables() {
     s_tablePatches.clear();
 }
 
+// The Limits window's table (the UI mod's Template/UtilityLimits.rsc:limitTable) has two columns: the groups limit0 .. limit20
+// each once, as cells with a row and a column of 0 or 1. The extra groups limit21 .. limit41 of the same file go after them,
+// in the order the UI mod lays them out: group limit<11+i> is cell i, cell 0 is (column 1, row 5) and cell i >= 1 is
+// column (i-1)%2, row 6+(i-1)/2. True when the table was extended.
+static bool ExtendTwoColumnTable(UI::TableDescription* table, ::Object::ExternalFactory* factory, const std::string& prefix) {
+    if (table->_columnCount != 2) {
+        return false;
+    }
+    bool seen[kFirstOrdinal] = {};
+    for (int32_t i = 0; i < table->_cells._size; ++i) {
+        const UI::TableDescription::Cell& cell = table->_cells._data[i];
+        if (cell.desc == nullptr || cell.column < 0 || cell.column > 1 || cell.row < 0) {
+            return false;
+        }
+        const std::string p = PathOf(cell.desc);
+        if (p.compare(0, prefix.size() + 5, prefix + "limit") != 0) {
+            return false;
+        }
+        const int k = std::atoi(p.c_str() + prefix.size() + 5);
+        if (k < 0 || k >= kFirstOrdinal || seen[k] || p != prefix + "limit" + std::to_string(k)) {
+            return false;   // a group beyond limit20 (already extended), or a repeat
+        }
+        seen[k] = true;
+    }
+    for (int k = 0; k < kFirstOrdinal; ++k) {
+        if (!seen[k]) {
+            return false;
+        }
+    }
+    UI::ElementDescription* extra[kCategories];
+    for (int c = 0; c < kCategories; ++c) {
+        const std::string path = prefix + "limit" + std::to_string(kFirstOrdinal + c);
+        const ::Object::External* e = factory->FindOrLoad(System::Filename(path.c_str()));
+        if (!::Object::IsDerivedFromNullSafe(e, UI::ElementDescription::TypeId())) {
+            return false;   // this file has no extra groups
+        }
+        extra[c] = const_cast<UI::ElementDescription*>(static_cast<const UI::ElementDescription*>(e));
+    }
+    const int cells = table->_cells._size;
+    const int rows = table->_rowCount;
+    ::rtcoll::RtColl_ArraySetSize_1800799a0(&table->_cells, cells + kCategories);
+    int height = rows;
+    for (int c = 0; c < kCategories; ++c) {
+        const int i = (kFirstOrdinal - kFirstRealOrdinal) + c;
+        UI::TableDescription::Cell& cell = table->_cells._data[cells + c];
+        cell.column = i == 0 ? 1 : (i - 1) % 2;
+        cell.row = i == 0 ? 5 : 6 + (i - 1) / 2;
+        cell.desc = extra[c];
+        height = std::max<int>(height, cell.row + 1);
+    }
+    table->_rowCount = height;
+    s_tablePatches.push_back({ table, cells, rows });
+    return true;
+}
+
+// The small Status Bar's table (the UI mod's Dialog/StatusBar.rsc:tableSmall, three columns) lists the retail and Custom
+// numbers; the extra numbers are the groups groupExtraLimit1 .. 21 of the same file, three to a row, below its last row.
+static bool ExtendSmallStatusTable(UI::TableDescription* table, ::Object::ExternalFactory* factory, const std::string& prefix) {
+    if (table->_columnCount != 3) {
+        return false;
+    }
+    for (int32_t i = 0; i < table->_cells._size; ++i) {
+        const UI::TableDescription::Cell& cell = table->_cells._data[i];
+        if (cell.desc != nullptr && PathOf(cell.desc) == prefix + "groupExtraLimit1") {
+            return false;   // already holds them
+        }
+    }
+    UI::ElementDescription* extra[kCategories];
+    for (int c = 0; c < kCategories; ++c) {
+        const std::string path = prefix + "groupExtraLimit" + std::to_string(c + 1);
+        const ::Object::External* e = factory->FindOrLoad(System::Filename(path.c_str()));
+        if (!::Object::IsDerivedFromNullSafe(e, UI::ElementDescription::TypeId())) {
+            return false;
+        }
+        extra[c] = const_cast<UI::ElementDescription*>(static_cast<const UI::ElementDescription*>(e));
+    }
+    const int cells = table->_cells._size;
+    const int rows = table->_rowCount;
+    ::rtcoll::RtColl_ArraySetSize_1800799a0(&table->_cells, cells + kCategories);
+    for (int c = 0; c < kCategories; ++c) {
+        UI::TableDescription::Cell& cell = table->_cells._data[cells + c];
+        cell.column = c % 3;
+        cell.row = rows + c / 3;
+        cell.desc = extra[c];
+    }
+    table->_rowCount = rows + (kCategories + 2) / 3;
+    s_tablePatches.push_back({ table, cells, rows });
+    return true;
+}
+
 static void ExtendTownHallTables() {
     ::Object::ExternalFactory* factory = ::Object::ExternalFactory::_singleton;
     if (factory == nullptr) {
@@ -1120,6 +1400,15 @@ static void ExtendTownHallTables() {
         if (done) {
             continue;
         }
+        {
+            const std::string tp = PathOf(table);
+            if (EndsWith(tp, ":tableSmall")) {
+                if (ExtendSmallStatusTable(table, factory, tp.substr(0, tp.size() - 10))) {
+                    ++patched;
+                }
+                continue;
+            }
+        }
         bool looksLimits = false;   // a table that holds a group limit0 is a town hall Limits table
         for (int32_t i = 0; i < table->_cells._size && !looksLimits; ++i)
             looksLimits = table->_cells._data[i].desc != nullptr
@@ -1131,6 +1420,19 @@ static void ExtendTownHallTables() {
         // in a reduced window) and, for the number columns, cells with row -1 (they repeat down every row); a
         // table whose height is under N hides the last groups. Any other cell, or no limit group, means
         // another layout. The extra groups go in the rows after the N.
+        for (int32_t i = 0; i < table->_cells._size; ++i) {
+            const std::string p = table->_cells._data[i].desc != nullptr ? PathOf(table->_cells._data[i].desc) : std::string();
+            if (EndsWith(p, ":limit0")) {
+                if (ExtendTwoColumnTable(table, factory, p.substr(0, p.size() - 6))) {
+                    ++patched;
+                    looksLimits = false;
+                }
+                break;
+            }
+        }
+        if (!looksLimits) {
+            continue;
+        }
         bool layout = table->_rowCount >= 1 && table->_rowCount <= kFirstOrdinal;
         bool seen[kFirstOrdinal] = {};
         int limitCells = 0;
@@ -1250,6 +1552,62 @@ void AddTownHallRows(UI::DialogController* owner) {
     }
 }
 
+// The same for a window the game builds from a UIDescription (the toolbar's Limits window): called at the end of
+// UIDescription::AddControllers. A window without the group limit<kFirstOrdinal> is no Limits window and gets nothing.
+void AddLimitsWindowRows(UI::DialogInstance* dialog, ::Object::Base* dataSource) {
+    if (!g_ready || dialog == nullptr) {
+        return;
+    }
+    ::Object::ExternalFactory* factory = ::Object::ExternalFactory::_singleton;
+    if (factory == nullptr || dialog->FindElement(System::String(("limit" + std::to_string(kFirstOrdinal)).c_str())).Get() == nullptr) {
+        return;
+    }
+    int added = 0;
+    for (int n = 1; n <= kCategories; ++n) {
+        const std::string row = "Dialog/TownHall.rsc:resourceLimitExtraLimit" + std::to_string(n);
+        const std::string config = "Dialog/TownHall.rsc:resourceLimitConfigCustom" + std::to_string(n + 9);
+        const ::Object::External* element = factory->FindOrLoad(System::Filename(row.c_str()));
+        const ::Object::External* cfg = factory->FindOrLoad(System::Filename(config.c_str()));
+        if (!::Object::IsDerivedFromNullSafe(element, UI::ElementDescription::TypeId()) ||
+            !::Object::IsDerivedFromNullSafe(cfg, UI::DialogControllerConfig::TypeId())) {
+            continue;
+        }
+        bool present = false;
+        for (int32_t i = 0; i < dialog->_controllers._size && !present; ++i) {
+            UI::DialogController* have = dialog->_controllers._data[i];
+            present = have != nullptr && have->_config.Get() == cfg;
+        }
+        if (present) {
+            continue;
+        }
+        const std::string group = "limit" + std::to_string(kFirstOrdinal + n - 1);
+        UI::Element* slot = dialog->FindElement(System::String(group.c_str())).Get();
+        if (!::Object::IsDerivedFromNullSafe(slot, UI::GroupElement::TypeId())) {
+            continue;
+        }
+        dialog->AddController(ResourceLimitUI::TypeId(), dataSource,
+                              ::Object::ExternalPtr<UI::DialogControllerConfig>(const_cast<UI::DialogControllerConfig*>(
+                                  static_cast<const UI::DialogControllerConfig*>(cfg))),
+                              ::Object::ExternalPtr<UI::ElementDescription>(const_cast<UI::ElementDescription*>(
+                                  static_cast<const UI::ElementDescription*>(element))),
+                              System::String(group.c_str()));
+        ++added;
+    }
+    if (added > 0) {
+        XLOG("[ExtraLimits] %d extra limit row(s) added to a Limits window\n", added);
+    }
+}
+
+void StatusBarExtras(UI::DialogController* owner, bool hasExtraNumbers) {
+    if (!hasExtraNumbers || owner == nullptr || owner->_container == nullptr) {
+        return;
+    }
+    UI::Element* extras = owner->_container->FindElement(System::String("tableExtraStats")).Get();
+    if (extras != nullptr) {
+        extras->Hide(!Ext::Ext().extra_flags_limits);
+    }
+}
+
 void StyleWorkshopRow(UI::Element* row, int category) {
     if (row == nullptr || category < 0 || category >= kCategories) {
         return;
@@ -1343,6 +1701,8 @@ void BeginFrame() {
         RestoreLimitFields();
         RestoreTradeGroups();
         RestoreTownHallTables();
+        RestoreStringSets();
+        RestoreSheetSets();
         s_merchantSide.clear();
         s_marketExtras.clear();
         s_material.clear();
@@ -1361,6 +1721,8 @@ void BeginFrame() {
         RestoreLimitFields();
         RestoreTradeGroups();
         RestoreTownHallTables();
+        RestoreStringSets();
+        RestoreSheetSets();
         s_merchantSide.clear();
         s_marketExtras.clear();
         return;
@@ -1377,6 +1739,8 @@ void BeginFrame() {
             s_material.clear();   // the flags are read as the resources load: look at each good again
             PatchRecipes();
             PatchLimitFields();
+            ApplyStringSets();
+            ApplySheetSets();
             ApplyNames();
             ExtendTradeGroups();
             ExtendTownHallTables();

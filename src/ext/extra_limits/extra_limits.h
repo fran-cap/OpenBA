@@ -42,6 +42,7 @@
 
 namespace Object {
     class External;
+    class Base;
 }
 class RawMaterialDescription;
 struct TradeMerchant;
@@ -49,6 +50,7 @@ class MarketDescription;
 namespace UI {
     class Element;
     class DialogController;
+    class DialogInstance;
 }
 
 namespace Ext { namespace SaveTail {
@@ -166,6 +168,14 @@ int32_t StockOf(int category);
 // TownHallUI::OnCreated, once the window is built: adds the 21 extra limit rows to a town hall whose own
 // template does not list them. runtime.cpp.
 void AddTownHallRows(UI::DialogController* owner);
+
+// UIDescription::AddControllers, after the window's own controllers: the extra rows for a window built from a
+// UIDescription (the toolbar's Limits window, Template/UtilityLimits.rsc). A window without the extra groups gets none.
+void AddLimitsWindowRows(UI::DialogInstance* dialog, ::Object::Base* dataSource);
+
+// StatusBarUI::OnOpened: a Status Bar whose file holds the extra numbers (numberCustom10..) lists them in one table, the
+// element "tableExtraStats". It is shown with the extra categories on and hidden with them off. runtime.cpp.
+void StatusBarExtras(UI::DialogController* owner, bool hasExtraNumbers);
 
 // CitizenBehavior::CollectStats, after retail pushed its own samples: record the extra categories' stock as
 // sample `sample` (the index of the sample just pushed). No-op while the row is not ready. runtime.cpp.

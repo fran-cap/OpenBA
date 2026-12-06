@@ -68,8 +68,21 @@ static constexpr float kFtoC_Den        = 9.0f;    // DAT_1401721ac
 // most of its finds: DialogInstance::FindElement and the result taken as it is
 // (`MOV RAX,[RAX]; MOV [R15+x],RAX`, no IsDerivedFrom).
 // ============================================================
+//
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the controller's own container is searched
+// first. A dialog can hold two status bars (a mod puts a small one on the minimized page); both name their
+// elements alike, and a dialog-wide search would hand the second bar the first bar's elements, so its own
+// would never be updated. Names the container does not hold (the status icons and the title live in the title
+// bar, outside it) are found dialog-wide as before. With one status bar the result is the same as retail's: no
+// retail name occurs twice.
 template <class T>
 static T* FindNamed(StatusBarUI* self, const System::String& name) {
+    if (self->_container != nullptr) {
+        UI::Element* inside = self->_container->FindElement(name).Get();
+        if (inside != nullptr) {
+            return static_cast<T*>(inside);
+        }
+    }
     return static_cast<T*>(self->_dialog->FindElement(name).Get());
 }
 template <class T>
@@ -82,20 +95,9 @@ static T* FindNamed(StatusBarUI* self, const char* name) {
 // Element initialization — finds all named UI elements
 // ============================================================
 
-// EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): for the extension's own names only
-// (numberCustom10..30, which retail never looks up), the controller's own container is searched first. A
-// dialog can hold two status bars (a mod puts a small one on the minimized page); both name their elements
-// alike, and a dialog-wide search would hand the second bar the first bar's elements. Retail's own lookups
-// (FindNamed above) are untouched.
+// The extension's own names (numberCustom10..30) go through the same lookup.
 static UI::NumberElement* FindOwnNumber(StatusBarUI* self, const char* name) {
-    const System::String key(name);
-    if (self->_container != nullptr) {
-        UI::Element* inside = self->_container->FindElement(key).Get();
-        if (inside != nullptr) {
-            return static_cast<UI::NumberElement*>(inside);
-        }
-    }
-    return static_cast<UI::NumberElement*>(self->_dialog->FindElement(key).Get());
+    return FindNamed<UI::NumberElement>(self, name);
 }
 
 // [5] 0x14007a3d0
@@ -159,6 +161,11 @@ void StatusBarUI::OnOpened() {
     for (int k = 0; k < Ext::ExtraLimits::kCategories; k++) {
         const std::string name = "numberCustom" + std::to_string(k + Ext::ExtraLimits::kFirstName);
         extra.number[k] = FindOwnNumber(this, name.c_str());
+    }
+    {
+        bool any = false;
+        for (int k = 0; k < Ext::ExtraLimits::kCategories; k++) any = any || extra.number[k] != nullptr;
+        Ext::ExtraLimits::StatusBarExtras(this, any);
     }
 
     // --- Custom resource counters (numberCustom0..9) ---
