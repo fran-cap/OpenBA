@@ -33,8 +33,12 @@
 // workflow (docs/history/notes/WORLDGEN_TERRAIN_BLUEPRINT.md, 2026-05-30).
 
 #include <new>
+#include <mutex>
+#include <condition_variable>
 #include "Component/still_terrain.h"   // STILLTERRAIN: StillTerrain::Bump (the terrain epoch)
 #include "system/String.h"
+#include <vector>
+#include "ext/map_preview/map_preview_gen.h"
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
 #include "system/MemoryAllocator.h"   // System::MemoryAllocator::MemAlloc / MemFree
 #include "Game/GameUpdateLoop.h"   // caller batch CB6: the world's named fields
@@ -186,7 +190,16 @@ static void wg_BaseHeightmap_e5d0(TerrainHeightfield* hf) {
 // writes are what makes the "(Uplifting mountains)" flavor text start cycling.
 // Null-checked only because our standalone can run worldgen from harnesses
 // before Load sets the singleton; retail's write is unguarded.
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPPREVIEW.md): set while the New Game preview runs the
+// heightmap stages alone, so the preview never writes the loading screen's progress. Thread-local: only the
+// preview's worker thread has it set, so a world build on the loader thread still publishes its progress.
+// The preview also leaves out the droplet erosion stage, most of the pipeline's time. The stages after it
+// draw no random numbers, so the coast, ranges, rivers and lakes are where the game's are; only the
+// erosion's fine gullies are missing from the picture.
+static thread_local bool g_wgPreviewRun = false;
+
 static void wg_PublishLoadProgress(int stage) {
+    if (g_wgPreviewRun) return;
     if (GameUpdateLoop::_singleton != nullptr)
         GameUpdateLoop::_singleton->_loadProgress = stage;   // +0x24
 }
@@ -221,7 +234,10 @@ static void wg_HeightmapPipeline_f390(TerrainHeightfield* hf) {
         wg_f390_stamp(hf);       // e910   — first carve pass
         wg_PublishLoadProgress(4);
         LoadTime::Stamp("wg.erosion");   // NOT RETAIL: print-only
-        wg_f390_erosion(hf);     // cc080
+        // EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPPREVIEW.md): the preview picture skips it
+        if (!g_wgPreviewRun) {
+            wg_f390_erosion(hf);     // cc080
+        }
         wg_PublishLoadProgress(5);
         LoadTime::Stamp("wg.carve");   // NOT RETAIL: print-only
         wg_f390_carve(hf);       // ec50   — finalize carve
@@ -576,6 +592,9 @@ static_assert(kHeightfieldAlloc >= sizeof(TerrainHeightfield), "the allocation c
 //   seed      = map seed
 // ============================================================
 void WorldGeometry::BuildTerrain(TerrainGenerator* gen, int sizeIdx, uint32_t seed) {
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPPREVIEW.md): a New Game preview picture still being
+    // made runs the same height stages; the world build starts after it is done.
+    Ext::MapPreview::WaitForWorker();
     // Size-table row for this map size: gen->sizeTable + sizeIdx*0x44.
     TerrainSizeRow* sizeTable = gen->sizeRows._data;
     TerrainSizeRow* sizeRow   = sizeTable ? &sizeTable[sizeIdx] : nullptr;
@@ -675,6 +694,79 @@ void WorldGeometry::BuildTerrain(TerrainGenerator* gen, int sizeIdx, uint32_t se
             static_cast<void*>(_waterMaterialA), static_cast<void*>(_waterMaterialB),
             _waterVertexBuffer.size, _contourRangesA.size, _contourRangesB.size);
     fflush(stderr);
+}
+
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPPREVIEW.md): the preview worker's busy flag, so a world
+// build or the exit waits for a picture still being made.
+static std::mutex g_wgWorkerMutex;
+static std::condition_variable g_wgWorkerDone;
+static bool g_wgWorkerBusy = false;
+
+void Ext::MapPreview::SetWorkerBusy(bool busy) {
+    {
+        std::lock_guard<std::mutex> lock(g_wgWorkerMutex);
+        g_wgWorkerBusy = busy;
+    }
+    if (!busy) g_wgWorkerDone.notify_all();
+}
+
+void Ext::MapPreview::WaitForWorker() {
+    std::unique_lock<std::mutex> lock(g_wgWorkerMutex);
+    g_wgWorkerDone.wait(lock, [] { return !g_wgWorkerBusy; });
+}
+
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPPREVIEW.md): the height stages of BuildTerrain on
+// their own, for the New Game dialog's preview. The same record set-up, the same size row (a picked custom
+// map brings its own size) and the same wg_HeightmapPipeline_f390 as BuildTerrain; none of the mesh,
+// texture or GPU work, and no write to the loading screen's progress. On success `out` holds
+// (2*mapSize+1)^2 heights, row-major, and `edge` the row length. Runs on the preview's worker thread, one
+// picture at a time, never beside a world build (BuildTerrain waits for the worker first).
+bool Ext::MapPreview::GenerateHeights(TerrainGenerator* gen, int sizeIdx, uint32_t seed,
+                                      const Ext::CustomMaps::Map* map, std::vector<float>& out, int& edge) {
+    out.clear();
+    edge = 0;
+    if (gen == nullptr || sizeIdx < 0) return false;
+    TerrainSizeRow* sizeTable = gen->sizeRows._data;
+    if (sizeTable == nullptr || sizeIdx >= gen->sizeRows._size) return false;
+    TerrainSizeRow* sizeRow = &sizeTable[sizeIdx];
+    TerrainSizeRow customRow;
+    // The picked map is the caller's copy, not the pending slot (which the dialog's thread may change).
+    Ext::CustomMaps::SetPreviewApply(true, map);
+    const unsigned mapDim = Ext::CustomMaps::BuildSize(static_cast<unsigned>(sizeRow->mapSize));
+    if (mapDim != static_cast<unsigned>(sizeRow->mapSize)) {
+        customRow = *sizeRow;
+        customRow.mapSize = static_cast<int>(mapDim);
+        sizeRow = &customRow;
+    }
+    TerrainHeightfield* hf = nullptr;
+    if (sizeRow->mapSize > 0) {
+        hf = static_cast<TerrainHeightfield*>(System::MemoryAllocator::MemAlloc(kHeightfieldAlloc, 8));
+    }
+    if (hf == nullptr) {
+        Ext::CustomMaps::SetPreviewApply(false);
+        return false;
+    }
+    memset(static_cast<void*>(hf), 0, kHeightfieldAlloc);
+    ::new (&hf->random) System::Random(seed);
+    hf->generator = gen;
+    hf->sizeRow = sizeRow;
+    g_wgPreviewRun = true;
+    wg_HeightmapPipeline_f390(hf);   // a picked map is applied without using up the pick
+    Ext::CustomMaps::SetPreviewApply(false);
+    g_wgPreviewRun = false;
+    const int n = hf->gridSize + 1;
+    const float* fmap = hf->heightmap.data;
+    if (fmap != nullptr && n > 1) {
+        out.assign(fmap, fmap + static_cast<size_t>(n) * static_cast<size_t>(n));
+        edge = n;
+    }
+    wg_FreeScalarList(&hf->waterFeatures);
+    wg_FreeScalarList(&hf->basinStamps);
+    wg_FreeScalarList(&hf->riverPoints);
+    wg_FreePatchList (&hf->paths);
+    wg_FreeScalarList(&hf->heightmap);
+    System::MemoryAllocator::MemFree(hf);
+    return edge > 0;
 }
 
 // The one caller is gameupdateloop_load.cpp (GameUpdateLoop's m_worldGeometry /

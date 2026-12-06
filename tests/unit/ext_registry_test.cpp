@@ -115,6 +115,8 @@ UNIT_TEST(ext_registry_table_shape) {
         // and the phone: OFF, Experimental tab (ruling 2026-11-15, SMOOTHREPLAY).
         // citizen_skins is class A but changes how every citizen looks and reads each mod's skin file: the
         // player's call, OFF (CITIZENSKINS).
+        // farming_info is class A but adds a tab to the Town Hall window the player may not want: OFF
+        // (docs/extensions/handins/FARMINGINFO.md).
         // render_backend was OFF in the table until 1.0.3; ON since (maintainer ruling 2026-11-08).
         if (e.tier == Ext::Tier::Extension && std::strncmp(e.id, "unit_", 5) != 0)
             CHECK(e.defaultOn == (e.cls == Ext::Class::A ? (std::strcmp(e.id, "eye_camera") != 0 &&                                  std::strcmp(e.id, "show_grid") != 0 &&
@@ -125,6 +127,7 @@ UNIT_TEST(ext_registry_table_shape) {
                                   std::strcmp(e.id, "storage_metrics") != 0 &&
                                   std::strcmp(e.id, "dynamic_professions") != 0 &&
                                   std::strcmp(e.id, "texture_quality") != 0 &&
+                                  std::strcmp(e.id, "farming_info") != 0 &&
                                   std::strcmp(e.id, "phone_menu") != 0 && std::strcmp(e.id, "fps_cap") != 0 &&
                                   std::strcmp(e.id, "touch_mode") != 0 && std::strcmp(e.id, "touch_pointer") != 0 &&
                                   std::strcmp(e.id, "render_pipe_replay") != 0)

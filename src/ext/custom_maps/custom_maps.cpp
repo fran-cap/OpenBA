@@ -5,6 +5,7 @@
 // ============================================================================
 #include "ext/custom_maps/custom_maps.h"
 
+#include <atomic>
 #include <algorithm>
 #include <utility>
 
@@ -78,8 +79,15 @@ int SizeRowFor(uint32_t mapSize, const uint32_t* rowSizes, int rowCount) {
     return -1;
 }
 
+static std::atomic<uint64_t> g_pendingGeneration{0};   // ActivatePending runs on the world build's thread
+
+uint64_t PendingGeneration() {
+    return g_pendingGeneration.load();
+}
+
 void SetPending(Map&& map) {
     Map*& slot = PendingSlot();
+    ++g_pendingGeneration;
     delete slot;
     slot = new Map(std::move(map));
 }
@@ -90,11 +98,13 @@ const Map* Pending() {
 
 void ClearPending() {
     Map*& slot = PendingSlot();
+    ++g_pendingGeneration;
     delete slot;
     slot = nullptr;
 }
 
 void ActivatePending() {
+    ++g_pendingGeneration;
     ClearActive();
     ActiveSlot() = PendingSlot();
     PendingSlot() = nullptr;

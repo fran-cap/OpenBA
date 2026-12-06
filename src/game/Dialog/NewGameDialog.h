@@ -44,6 +44,7 @@ public:
     void OnOpened() override;                                      // [4] 0x1400706d0
     void OnClosed() override;                                      // [5] 0x1400706c0 RET
     void OnUpdateLayout() override;                                // [6] 0x140070650
+    void OnUpdate(const System::Time& time) override;              // [7] NOT RETAIL: base + preview step
     void OnElementEvent(Object::InternalPtr<UI::Element>* element,
                         UI::EventId a, int32_t b, int32_t c,
                         int32_t d, int32_t e, void* userData) override;  // [8] 0x140070110

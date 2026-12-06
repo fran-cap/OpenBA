@@ -40,6 +40,11 @@ const EnumValue kEnumValues[] = {
     { kElementFlags, "FullHeight", 0x10 }, { kElementFlags, "FullWidth", 0x20 },
     // The compiled output of our own files (EnhancedOptions.rsc:labelEnhanced, Extensions.rsc:entryRow).
     { kLabelPosition, "TextBottom", 3 },
+    // The other label positions, by what LabelElement::Draw does with each _mode (labelelement.cpp): 0 icon
+    // on the right and text to its left, 1 icon on the left and text to its right (the LabelDescription
+    // default), 2 text above the icon (3 is below). FarmingInfoTab.rsc:labelFarmingName uses TextRight;
+    // before it was known the label did not load and the Farming tab had no name column.
+    { kLabelPosition, "TextLeft", 0 }, { kLabelPosition, "TextRight", 1 }, { kLabelPosition, "TextTop", 2 },
     { kLayoutH, "LeftToLeft", 1 }, { kLayoutH, "LeftToRight", 2 },
     { kLayoutV, "TopToTop", 1 },
     // The rest of the layout modes, by what AlignAxis (element_bodies_b5.cpp) does with each value: 1 child

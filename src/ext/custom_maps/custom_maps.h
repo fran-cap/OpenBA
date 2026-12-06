@@ -63,6 +63,9 @@ int SizeRowFor(uint32_t mapSize, const uint32_t* rowSizes, int rowCount);
 void       SetPending(Map&& map);
 const Map* Pending();
 void       ClearPending();
+// Counts every change of the pending slot (a pick, a clear, the move to the active slot). A cache keyed by
+// the pending map (ext.map_preview's pictures) notices a map loaded again under the same name and size.
+uint64_t   PendingGeneration();
 void       ActivatePending();
 void       ClearActive();
 const Map* Active();

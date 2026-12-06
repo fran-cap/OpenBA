@@ -86,6 +86,33 @@ StringTable resource
 		{ String _name = "StorageMetricsBarns";			String _text = "Storage barns"; }
 		{ String _name = "StorageMetricsTradingPosts";		String _text = "Trading posts"; }
 		{ String _name = "StorageMetricsParam";			String _text = "@0"; }
+		// ext.farming_info's tab in the Town Hall window (Dialog/FarmingInfoTab.rsc)
+		{ String _name = "FarmingTab";				String _text = "Farming"; }
+		{ String _name = "FarmingTitle";			String _text = "Farming"; }
+		{ String _name = "FarmingHeaderName";			String _text = "Resource"; }
+		{ String _name = "FarmingHeaderOwned";			String _text = "Owned"; }
+		{ String _name = "FarmingHeaderInUse";			String _text = "In use"; }
+		{ String _name = "FarmingHeaderTiles";			String _text = "Tiles"; }
+		{ String _name = "FarmingHeaderItems";			String _text = "Count"; }
+		{ String _name = "FarmingOnlyOwned";			String _text = "Only types in my town"; }
+		{ String _name = "FarmingTipOnlyOwned";			String _text = "Checked: list only the types your town has, or is using. Unchecked: every type the game knows."; }
+		{ String _name = "FarmingTipOwned";			String _text = "Yes when your town can plant or raise this: its seed or animal is available."; }
+		{ String _name = "FarmingTipInUse";			String _text = "How many fields (crop fields, orchards or pastures) are set to this type."; }
+		{ String _name = "FarmingTipTiles";			String _text = "The squares of ground those fields take up."; }
+		{ String _name = "FarmingTipCount";			String _text = "What stands on them: plants in crop fields, trees in orchards, animals in pastures."; }
+		{ String _name = "FarmingTipFold";			String _text = "Show or hide this section."; }
+		{ String _name = "FarmingCrops";			String _text = "Crops"; }
+		{ String _name = "FarmingOrchards";			String _text = "Orchards"; }
+		{ String _name = "FarmingPastures";			String _text = "Pastures"; }
+		{ String _name = "FarmingYes";				String _text = "Yes"; }
+		{ String _name = "FarmingNo";				String _text = "-"; }
+		{ String _name = "FarmingGoTip";			String _text = "Go to the next field of this kind."; }
+		{ String _name = "FarmingOwnedCount";			String _text = "@0 / @1"; }
+		{ String _name = "FarmingTipOwnedCount";		String _text = "The types your town can plant or raise, of all the types of this section the game knows."; }
+		// the colored picture of a pasture animal whose own sprite is a gray copy of its icon, by the select's
+		// string name: another mod's animal is one more line (farming_info_tab.cpp, SpriteOverrideFor)
+		{ String _name = "FarmingSprite_MilkyCows";	String _text = "MilkyCowsSmall"; }
+		{ String _name = "FarmingParam";			String _text = "@0"; }
 		{ String _name = "FpsCounterTab";			String _text = "FPS"; }
 		{ String _name = "FpsCounterCurrentLabel";			String _text = "Current"; }
 		{ String _name = "FpsCounterAverageLabel";			String _text = "Average"; }
@@ -319,5 +346,16 @@ StringTable resource
 		{ String _name = "ProfessionsOneColumnTip";	String _text = "Show one column"; }
 		{ String _name = "ProfessionsTwoColumnsTip";	String _text = "Show two columns"; }
 		{ String _name = "ProfessionsGrip";	String _text = "......"; }
+		{ String _name = "LoadTownsAll";	String _text = "All saves"; }
+		{ String _name = "LoadTownsNoName";	String _text = "(no name)"; }
+		{ String _name = "LoadTownsMarker";	String _text = ">"; }
+		// ext.map_preview's caption under the picture in the New Game dialog (Dialog/MapPreview.rsc;
+		// map_preview_dialog.cpp sets the key and its @0)
+		{ String _name = "MapPreviewParam";		String _text = "@0"; }
+		{ String _name = "MapPreviewSeed";		String _text = "Seed"; }
+		{ String _name = "MapPreviewMap";		String _text = "Map"; }
+		{ String _name = "MapPreviewWater";		String _text = "Water"; }
+		{ String _name = "MapPreviewMountains";		String _text = "Mountains"; }
+		{ String _name = "MapPreviewFlat";		String _text = "Flat land"; }
 	]
 }

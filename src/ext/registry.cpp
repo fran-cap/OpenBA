@@ -1004,6 +1004,36 @@ const Entry kEntries[] = {
       "A new game can start on a map file made in a map editor instead of a generated map. Takes effect at "
       "the next new game.",
       0, [](State& s) -> bool& { return s.ext.custom_maps; } },
+    // FARMINGINFO (docs/extensions/handins/FARMINGINFO.md): a Farming tab in the Town Hall window, in
+    // place of the game's Trade Items tab, listing every crop, orchard tree and livestock: owned or not,
+    // fields in use, the squares they cover and what stands on them, and a Go button to the next field of
+    // that kind. Class A: it only reads the town, nothing saved, live. OFF by default as the Storage tab
+    // is: it adds a tab to the Town Hall window and hides another, the player's call.
+    { "farming_info", Tier::Extension, Class::A, false,
+      "Farming info",
+      "Adds a Farming tab to the Town Hall window, in place of the Trade Items tab: every crop, orchard tree "
+      "and animal, whether you own it, how many fields use it and how much ground they cover, with a button "
+      "that moves the view to the next field.",
+      0, [](State& s) -> bool& { return s.ext.farming_info; } },
+    // LOADTOWNS (docs/extensions/handins/LOADTOWNS.md): the Load screen gets a list of towns on
+    // its left and shows only the saves of the chosen town (saves with the same name). Class A:
+    // nothing is stored, no save is touched, the Save screen is unchanged, and it can be turned
+    // off at any time. ON by default as Custom maps is.
+    { "load_towns", Tier::Extension, Class::A, true,
+      "Load screen towns",
+      "The Load screen shows a list of your towns on the left and only the saves of the town you pick on the "
+      "right.",
+      0, [](State& s) -> bool& { return s.ext.load_towns; } },
+    // MAPPREVIEW (docs/extensions/handins/MAPPREVIEW.md): the New Game dialog gets a panel with a picture of
+    // the terrain the chosen terrain type, size and seed would build (the game's own height stages, run
+    // alone, on a second thread, kept for the session), and Previous / Next seed buttons. Class A: nothing is
+    // stored, the game played is not changed, and it can be turned off at any time. ON by default as Custom
+    // maps is: the dialog's own boxes are not touched.
+    { "map_preview", Tier::Extension, Class::A, true,
+      "Map preview",
+      "The New Game screen shows a picture of the map the chosen terrain, size and seed would make, with "
+      "buttons for the previous and next seed. It follows the choices on its own.",
+      0, [](State& s) -> bool& { return s.ext.map_preview; } },
     // RENAMEDMODS (docs/extensions/handins/RENAMEDMODS.md): the game finds a mod's content list by the
     // name of its .pkm file, so a renamed file's new content never appears. With the row on, a mod
     // whose list is not found by that name is loaded by the list its package holds. Class B: no
