@@ -37,10 +37,12 @@ Snapshot Gather();
 void TownHallCreated(const TownHallUI* hall, UI::TabElement* tabs);
 void TownHallUpdate(const TownHallUI* hall);
 void TownHallClosed(const TownHallUI* hall);
-// The end of TownHallUI::OnSerializeSettings. Written (the window closes): notes whether an added tab was
-// showing. Read (it reopens): shows the last added tab again when the note says so. The note is kept in
-// memory per building for the session; nothing of it is in the settings record or the save.
-void TownHallSettings(const TownHallUI* hall, bool reading);
+// The end of TownHallUI::OnSerializeSettings. Written (the window closes): notes which tab showed when it
+// is a tab added after the Storage tab (this extension's, or another's added the same way), while the
+// Storage row is on. Read (it reopens): shows that same tab again. The note is the tab's index and the
+// window's tab count (a note from a window with other tabs is ignored), kept in memory per building for
+// the session; nothing of it is in the settings record or the save.
+void TownHallSettings(const TownHallUI* hall, bool reading, UI::TabElement* tabs);
 
 // The tab index the window's settings record for `tab`: the Storage tab is written as the first tab, so
 // the record never names a tab the game without the extension does not have.

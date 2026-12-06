@@ -1792,7 +1792,7 @@ void TownHallUI::OnSerializeSettings(IO::Stream& stream) {
     }
     // EXT SEAM (NOT RETAIL, docs/extensions/handins/STORAGEMETRICS.md): ext.storage_metrics (class A) notes,
     // for this session only, that the window closed on an added tab, and goes back to it on reopening
-    Ext::StorageMetrics::TownHallSettings(this, serializer.GetDirection() == IO::kReading);
+    Ext::StorageMetrics::TownHallSettings(this, serializer.GetDirection() == IO::kReading, tabElement);
 }
 
 // ============================================================
