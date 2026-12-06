@@ -333,6 +333,8 @@ set(EXT_RSC_SOURCES
   ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/StorageMetricsTab.rsc
   ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/BuildingFinderPage.rsc
   ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/FavoritesWindow.rsc
+  ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/MusicControlsPage.rsc
+  ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/MusicWindow.rsc
   ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/FullscreenMode.rsc
   ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/MapOverlays.rsc
   ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/ProfessionsWindow.rsc

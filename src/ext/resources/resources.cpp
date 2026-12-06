@@ -265,6 +265,8 @@ void InitText() {
     Register("Dialog/StorageMetricsTab", &ProvideText, nullptr);
     Register("Dialog/BuildingFinderPage", &ProvideText, nullptr);
     Register("Dialog/FavoritesWindow", &ProvideText, nullptr);
+    Register("Dialog/MusicControlsPage", &ProvideText, nullptr);
+    Register("Dialog/MusicWindow", &ProvideText, nullptr);
     Register("Dialog/ProfessionsWindow", &ProvideText, nullptr);
     Register("Dialog/FullscreenMode", &ProvideText, nullptr);
     Register("Dialog/MapOverlays", &ProvideText, nullptr);

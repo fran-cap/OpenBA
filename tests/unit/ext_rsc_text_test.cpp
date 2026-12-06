@@ -39,7 +39,7 @@ bool ParseEmbedded(const char* path, File& f) {
 }  // namespace
 
 UNIT_TEST(ext_rsc_text_embedded_files) {
-    CHECK(kEmbeddedCount == 30);
+    CHECK(kEmbeddedCount == 32);
     CHECK(Embedded("Dialog/Extensions.rsc") != nullptr);
     CHECK(Embedded("Dialog/EnhancedOptions.rsc") != nullptr);
     CHECK(Embedded("Dialog/ExtensionsStringTable.rsc") != nullptr);
@@ -64,6 +64,8 @@ UNIT_TEST(ext_rsc_text_embedded_files) {
     CHECK(Embedded("Dialog/StorageMetricsTab.rsc") != nullptr);
     CHECK(Embedded("Dialog/BuildingFinderPage.rsc") != nullptr);
     CHECK(Embedded("Dialog/FavoritesWindow.rsc") != nullptr);
+    CHECK(Embedded("Dialog/MusicControlsPage.rsc") != nullptr);
+    CHECK(Embedded("Dialog/MusicWindow.rsc") != nullptr);
     CHECK(Embedded("Dialog/FullscreenMode.rsc") != nullptr);
     CHECK(Embedded("Dialog/MapOverlays.rsc") != nullptr);
     CHECK(Embedded("Dialog/ProfessionsWindow.rsc") != nullptr);
@@ -234,7 +236,9 @@ UNIT_TEST(ext_rsc_text_parse_enhanced_and_strings) {
     // (All saves, no name, the chosen town's marker)
     // + 24 for the Farming tab (FarmingInfoTab.rsc texts, and the colored sprite of a pasture animal)
     // + 6 for ext.map_preview's caption (the value's "@0", seed, map, water, mountains, flat land)
-    CHECK(strings && strings->blocks.size() == 142 + 18 + 52 + 4 + 1 + 3 + 5 + 10 + 2 + 5 + 6 + 5 + 3 + 24 + 6);
+    // + 19 for ext.music_controls' page, its clock and its player window
+    CHECK(strings && strings->blocks.size() ==
+          142 + 18 + 52 + 4 + 1 + 3 + 5 + 10 + 2 + 5 + 6 + 5 + 3 + 24 + 6 + 19);
     if (strings) {
         // The Extensions dialog's three tab captions.
         int tabKeys = 0;
@@ -541,6 +545,54 @@ UNIT_TEST(ext_rsc_text_parse_building_finder_page) {
     CHECK(f.Find("buttonFinderKey") && f.Find("textFinderKey"));
     CHECK(f.Find("buttonFinderPick") && f.Find("buttonFinderStar") && f.Find("buttonFinderClear"));
     CheckKnownTypes(f, "BuildingFinderPage.rsc");
+}
+
+UNIT_TEST(ext_rsc_text_parse_music_controls_page) {
+    File f;
+    CHECK(ParseEmbedded("Dialog/MusicControlsPage.rsc", f));
+    CHECK(f.Find("resource") == nullptr);   // a page, not a dialog: the root object is pageMusicControls
+    const Object* page = f.Find("pageMusicControls");
+    CHECK(page && page->type == "RibbonDescription");
+    const char* const texts[] = {
+        "textMusicTrack", "textMusicState", "textMusicTime", "textMusicKey", "textMusicMessage"
+    };
+    for (const char* name : texts) {
+        const Object* t = f.Find(name);
+        CHECK(t && t->type == "TextDescription");
+    }
+    const char* const buttons[] = {
+        "buttonMusicPrevious", "buttonMusicPlayPause", "buttonMusicNext", "buttonMusicRandom",
+        "buttonMusicWindow", "buttonMusicKey"
+    };
+    for (const char* name : buttons) {
+        const Object* b = f.Find(name);
+        CHECK(b && b->type == "ButtonDescription");
+    }
+    const Object* bar = f.Find("progressMusic");
+    CHECK(bar && bar->type == "GroupDescription");
+    const Object* fill = f.Find("imageMusicFill");
+    CHECK(fill && fill->type == "ImageDescription");
+    // the pictures: the controller puts the Speed menu's sprites on the first three by the names it looks up
+    const char* const images[] = {
+        "imageMusicPrevious", "imageMusicPlayPause", "imageMusicNext", "imageMusicRandom"
+    };
+    for (const char* name : images) {
+        const Object* i = f.Find(name);
+        CHECK(i && i->type == "ImageDescription");
+    }
+    CheckKnownTypes(f, "MusicControlsPage.rsc");
+}
+
+// ext.music_controls' player window: a dialog whose rows are the page's own (so the two cannot differ).
+UNIT_TEST(ext_rsc_text_parse_music_window) {
+    File f;
+    CHECK(ParseEmbedded("Dialog/MusicWindow.rsc", f));
+    const Object* dlg = f.Find("resource");
+    CHECK(dlg && dlg->type == "Dialog");
+    CHECK(f.Find("dialogRoot") && f.Find("dialogBody"));
+    const Object* buttons = f.Find("windowMusicButtons");   // the page's button row, centered
+    CHECK(buttons && buttons->type == "RibbonDescription");
+    CheckKnownTypes(f, "MusicWindow.rsc");
 }
 
 UNIT_TEST(ext_rsc_text_parse_favorites_window) {

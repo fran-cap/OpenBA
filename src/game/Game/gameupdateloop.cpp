@@ -87,6 +87,8 @@
 #include "ext/tool_names/tool_names.h"
 // ext.building_finder (class A), Ext::BuildingFinder::BeginFrame
 #include "ext/building_finder/building_finder.h"
+// ext.music_controls (class A), Ext::MusicControls::BeginFrame
+#include "ext/music_controls/music_controls.h"
 #include "ext/drain_split/drain_split.h"       // EXT SEAM (NOT RETAIL, docs/extensions/handins/HITCH_DRAINSPLIT.md): ext.drain_split (class B), Ext::DrainSplit::BeginFrame
 #include "ext/winter_ice/winter_ice.h"         // EXT SEAM (NOT RETAIL, docs/extensions/handins/WINTERICE.md): ext.winter_ice (class A), Ext::WinterIce::BeginFrame
 #include "ext/better_clouds/better_clouds.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/BETTERCLOUDS.md): ext.better_clouds (class A), Advance / BeginFrame / Forget
@@ -683,6 +685,9 @@ bool GameUpdateLoop::Update(const System::Time& timeRef) {
     // EXT SEAM (NOT RETAIL, docs/extensions/handins/BUILDINGFINDER.md): ext.building_finder (A) reads its
     // hotkey once per frame
     Ext::BuildingFinder::BeginFrame(m_userInterface);
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/MUSICCONTROLS.md): ext.music_controls (A) reads its
+    // hotkey once per frame
+    Ext::MusicControls::BeginFrame(m_userInterface);
     // EXT SEAM (NOT RETAIL, docs/extensions/handins/WINTERICE.md): ext.winter_ice (A) starts the lake ice,
     // keeps its textures and the open-water mask (the game tick steps the ice: Tick, step 3e)
     Ext::WinterIce::BeginFrame();
