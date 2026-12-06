@@ -21,7 +21,7 @@ RibbonDescription pageSelectTowns
 // The town column: a scrolling table of one column, 180 wide with its scroll bar.
 ContainerDescription groupTowns
 {
-	int _leftPad = 4;
+	int _leftPad = 8;
 	int _topPad = 8;
 	int _rightPad = 4;
 	int _bottomPad = 8;
@@ -117,5 +117,5 @@ TextDescription textTownCount
 	Font _font = "Font\FontSmall.rsc";
 	StringTable _stringTable = "StringTable.rsc:general";
 	String _text = "Parameter";
-	int _rightPad = 6;
+	int _rightPad = 10;
 }
