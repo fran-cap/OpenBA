@@ -357,5 +357,6 @@ StringTable resource
 		{ String _name = "MapPreviewWater";		String _text = "Water"; }
 		{ String _name = "MapPreviewMountains";		String _text = "Mountains"; }
 		{ String _name = "MapPreviewFlat";		String _text = "Flat land"; }
+		{ String _name = "MinimapGripTip";		String _text = "Drag to make the map bigger or smaller. Right-click to go back to its usual size."; }
 	]
 }

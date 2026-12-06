@@ -275,6 +275,7 @@ void InitText() {
     Register("Dialog/LoadTowns", &ProvideText, nullptr);
     Register("Dialog/FarmingInfoTab", &ProvideText, nullptr);
     Register("Dialog/MapPreview", &ProvideText, nullptr);
+    Register("Dialog/MinimapResize", &ProvideText, nullptr);
 }
 
 int TextObjectCount() {

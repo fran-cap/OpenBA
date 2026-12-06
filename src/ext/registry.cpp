@@ -1042,6 +1042,15 @@ const Entry kEntries[] = {
       "The New Game screen shows a picture of the map the chosen terrain, size and seed would make, with "
       "buttons for the previous and next seed. It follows the choices on its own.",
       0, [](State& s) -> bool& { return s.ext.map_preview; } },
+    // MINIMAPRESIZE (docs/extensions/handins/MINIMAPRESIZE.md): the map window gets a grip in the picture's
+    // lower right corner; dragging it makes the minimap bigger or smaller (it stays square), a right press
+    // resets it. Class A: presentation only, the size is the per-user setting ext.minimap_size, nothing saved
+    // in a town, live. OFF by default: it changes the look of a window the player has not asked to change.
+    { "minimap_resize", Tier::Extension, Class::A, false,
+      "Resizable map",
+      "Adds a grip to the corner of the map window: drag it to make the map bigger or smaller. A right click "
+      "on the grip goes back to the usual size.",
+      0, [](State& s) -> bool& { return s.ext.minimap_resize; } },
     // RENAMEDMODS (docs/extensions/handins/RENAMEDMODS.md): the game finds a mod's content list by the
     // name of its .pkm file, so a renamed file's new content never appears. With the row on, a mod
     // whose list is not found by that name is loaded by the list its package holds. Class B: no
@@ -1282,6 +1291,12 @@ const ValueKey kValueKeys[] = {
     // the row off). camera_angle.h has the curve: 0 top-down zoomed out, 50 retail, 90 steady, 100 a touch flatter.
     { "camera_tilt", "camera_angle", 0, 100, 50,
       [](State& s) -> int32_t& { return s.val.camera_tilt; }, nullptr, 0 },
+    // MINIMAPRESIZE.md: the map window's picture edge in pixels while the row minimap_resize is on; written
+    // when a drag ends. 0 is none of the user's own: each window keeps the size it was made with (192 in the
+    // game's Map.rsc, a mod's own in its map window). A range key, settings.cfg only; the grip is its
+    // control.
+    { "minimap_size", "minimap_resize", 0, 1024, 0,
+      [](State& s) -> int32_t& { return s.val.minimap_size; }, nullptr, 0 },
     // SHARP_SPRITES.md: Sharp UI's level, the Enhanced tab's "Sharp UI" Text / Text + icons (Off is the row).
     // 0 = the text only (scale-matched fonts, whole-pixel quads); 1 = also the magnified sprite sheets.
     { "sharp_ui_icons", "sharp_ui", 0, 1, 0,

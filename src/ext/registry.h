@@ -123,6 +123,8 @@ struct Extensions {
     bool load_towns = false;   // class A: src/ext/load_towns/ (docs/extensions/handins/LOADTOWNS.md)
     bool farming_info = false; // class A: src/ext/farming_info/ (docs/extensions/handins/FARMINGINFO.md)
     bool map_preview = false;  // class A: src/ext/map_preview/ (docs/extensions/handins/MAPPREVIEW.md)
+    // class A: src/ext/minimap_resize/ (docs/extensions/handins/MINIMAPRESIZE.md)
+    bool minimap_resize = false;
     bool custom_maps = false;  // class A: src/ext/custom_maps/ (docs/extensions/handins/CUSTOMMAPS.md)
     bool better_camera = false; // class B: src/ext/better_camera/ (docs/extensions/handins/BETTERCAM.md): zoom range 6 .. 200 ("Wider zoom")
     bool camera_angle = false;  // class A, live: src/ext/camera_angle/, the far pitch pair in PlayerToolManager::UpdateCamera (docs/extensions/handins/CAMERAANGLE.md)
@@ -271,6 +273,9 @@ struct Values {
     int32_t phone_menu_safe_margin = 3375; // ext.phone_menu_safe_margin 0 | 2000 | 3375 | 4500 | 6000 (owner phone_menu): the safe-area inset in thousandths of a percent of the screen height (3375 = 3.375 %, the margin it always had: phone_math.h kSafeMarginFraction), 0 = none (a tablet without cut-outs; issue #96, handins/PHONEMENU.md)
     int32_t staggered_passes_shadow = 2; // ext.staggered_passes_shadow 1 | 2 | 3 | 4 (owner staggered_passes): the sun's shadow map renders at least every N frames on a near-still view (1 = every frame, as retail); 2 is the ruled default (issue #253)
     int32_t staggered_passes_reflection = 2; // ext.staggered_passes_reflection 1 | 2 | 4 | 8 (owner staggered_passes): the water's reflection image renders at least every N frames on a near-still view (1 = every frame); 2 is the ruled default (issue #253)
+    // ext.minimap_size 0, or 128..1024 (owner minimap_resize): the map window's picture edge in pixels, 0 =
+    // the size the window was made with (minimap_resize.h)
+    int32_t minimap_size = 0;
     int32_t sharp_ui_icons = 0; // ext.sharp_ui_icons 0..1 (owner sharp_ui): 1 = the dialog and Extensions sheets drawn from their magnified copies with our art (SHARP_SPRITES.md); 0 = the text only (the default, the user 2026-11-04)
     int32_t depth_blur = 0;         // ext.depth_blur 0..1 (owner depth_of_field): the Enhanced tab's "Depth blur", 0 Off (the default), 1 On (docs/extensions/DOF.md)
     int32_t better_clouds_mode = 1; // ext.better_clouds_mode 1..2 (owner better_clouds): 1 On (the drifting clouds in the sky), 2 Fancy (+ their shadows on the ground) (BETTERCLOUDS.md)

@@ -35,6 +35,7 @@
 #include "ui/ImageElement.h"  // ENDGAME B.3.6 UI callers round 2 (K3)
 #include "system/MemoryAllocator.h"   // System::MemoryAllocator::MemAlloc
 #include "Component/exe_bodies.h"   // B3R: FrustumOutline_ProjectCorners
+#include "ext/minimap_resize/minimap_resize_ui.h"   // EXT SEAM (NOT RETAIL, MINIMAPRESIZE.md)
 #include "Game/exe_constants.h"   // B3R: kRdata_*
 
 
@@ -270,6 +271,16 @@ void MapUI::OnCreated() {
     // Setup overlay image (with blend, element "imageOverlay")
     SetupImage(imageCapture->overlayImage, &overlaySpriteSheet, &overlayMaterial,
                '\x01', "imageOverlay");
+
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/MINIMAPRESIZE.md): ext.minimap_resize sizes the pictures
+    // to the setting and adds its grip
+    Ext::MinimapResize::MapOpened(this);
+}
+
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/MINIMAPRESIZE.md): each frame, while the grip is held the
+// pictures follow the mouse. Retail's slot 8 here is DialogController's, which does nothing.
+void MapUI::OnUpdate(const System::Time& /*time*/) {
+    Ext::MinimapResize::MapUpdate(this);
 }
 
 // ============================================================
@@ -284,6 +295,8 @@ void MapUI::OnCreated() {
 // [9] 0x14006c9e0
 void MapUI::OnElementEvent(Object::InternalPtr<UI::Element>* element, UI::EventId msg, int32_t id,
                            int32_t clickX, int32_t clickY, int32_t /*e*/, void* /*userData*/) {
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/MINIMAPRESIZE.md): the resize grip's presses
+    if (Ext::MinimapResize::MapEvent(this, msg, id, clickX, clickY)) return;
     if (msg != UI::EventId::LeftPress || id != 1000) return;
 
     // The clicked element's layout position and size
