@@ -327,5 +327,8 @@ StringTable resource
 		{ String _name = "ProfessionsOneColumnTip";	String _text = "Show one column"; }
 		{ String _name = "ProfessionsTwoColumnsTip";	String _text = "Show two columns"; }
 		{ String _name = "ProfessionsGrip";	String _text = "......"; }
+		{ String _name = "LoadTownsAll";	String _text = "All saves"; }
+		{ String _name = "LoadTownsNoName";	String _text = "(no name)"; }
+		{ String _name = "LoadTownsMarker";	String _text = ">"; }
 	]
 }
