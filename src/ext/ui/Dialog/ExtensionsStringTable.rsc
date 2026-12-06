@@ -300,14 +300,16 @@ StringTable resource
 		{ String _name = "ProfessionsOneColumnTip";	String _text = "Show one column"; }
 		{ String _name = "ProfessionsTwoColumnsTip";	String _text = "Show two columns"; }
 		{ String _name = "ProfessionsGrip";	String _text = "......"; }
+		{ String _name = "LoadTownsAll";	String _text = "All saves"; }
+		{ String _name = "LoadTownsNoName";	String _text = "(no name)"; }
+		{ String _name = "LoadTownsMarker";	String _text = ">"; }
 		// ext.map_preview's caption under the picture in the New Game dialog (Dialog/MapPreview.rsc;
 		// map_preview_dialog.cpp sets the key and its @0)
 		{ String _name = "MapPreviewParam";		String _text = "@0"; }
-		{ String _name = "MapPreviewSeed";		String _text = "Seed @0"; }
-		{ String _name = "MapPreviewGenerating";	String _text = "Generating @0"; }
-		{ String _name = "MapPreviewUnavailable";	String _text = "Preview not available"; }
-		{ String _name = "MapPreviewWater";		String _text = "Water: @0"; }
-		{ String _name = "MapPreviewMountains";		String _text = "Mountains: @0"; }
-		{ String _name = "MapPreviewFlat";		String _text = "Flat land: @0"; }
+		{ String _name = "MapPreviewSeed";		String _text = "Seed"; }
+		{ String _name = "MapPreviewMap";		String _text = "Map"; }
+		{ String _name = "MapPreviewWater";		String _text = "Water"; }
+		{ String _name = "MapPreviewMountains";		String _text = "Mountains"; }
+		{ String _name = "MapPreviewFlat";		String _text = "Flat land"; }
 	]
 }

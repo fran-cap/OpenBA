@@ -270,6 +270,7 @@ void InitText() {
     Register("Dialog/MapOverlays", &ProvideText, nullptr);
     Register("Dialog/NewGameMap", &ProvideText, nullptr);
     Register("Dialog/CustomMapLoad", &ProvideText, nullptr);
+    Register("Dialog/LoadTowns", &ProvideText, nullptr);
     Register("Dialog/MapPreview", &ProvideText, nullptr);
 }
 

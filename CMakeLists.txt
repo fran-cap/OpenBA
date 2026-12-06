@@ -338,6 +338,7 @@ set(EXT_RSC_SOURCES
   ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/ProfessionsWindow.rsc
   ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/NewGameMap.rsc
   ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/CustomMapLoad.rsc
+  ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/LoadTowns.rsc
   ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/MapPreview.rsc)
 set(EXT_RSC_GEN_DIR ${CMAKE_BINARY_DIR}/gen)
 set(EXT_RSC_GEN ${EXT_RSC_GEN_DIR}/ext_rsc_text.h)

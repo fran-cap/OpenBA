@@ -994,6 +994,15 @@ const Entry kEntries[] = {
       "A new game can start on a map file made in a map editor instead of a generated map. Takes effect at "
       "the next new game.",
       0, [](State& s) -> bool& { return s.ext.custom_maps; } },
+    // LOADTOWNS (docs/extensions/handins/LOADTOWNS.md): the Load screen gets a list of towns on
+    // its left and shows only the saves of the chosen town (saves with the same name). Class A:
+    // nothing is stored, no save is touched, the Save screen is unchanged, and it can be turned
+    // off at any time. ON by default as Custom maps is.
+    { "load_towns", Tier::Extension, Class::A, true,
+      "Load screen towns",
+      "The Load screen shows a list of your towns on the left and only the saves of the town you pick on the "
+      "right.",
+      0, [](State& s) -> bool& { return s.ext.load_towns; } },
     // MAPPREVIEW (docs/extensions/handins/MAPPREVIEW.md): the New Game dialog gets a panel with a picture of
     // the terrain the chosen terrain type, size and seed would build (the game's own height stages, run
     // alone, on a second thread, kept for the session), and Previous / Next seed buttons. Class A: nothing is
