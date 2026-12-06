@@ -25,6 +25,9 @@
 // gets an item picker instead: a combo listing every item by name, above one row that follows the item the
 // combo selects.
 //
+// A FORESTER (ForesterComponent: a forester's lodge, a mod's hardwood forester) gets one row, the item of the
+// tree it plants, placed as a pit's.
+//
 // Under the category limit the rows overlap: that row sits in the tab strip, the page below does not follow
 // its height, and a second category row (a sawmill's) has its own fixed place. A panel with no category limit
 // spinner gets no row (logged once).
@@ -55,6 +58,8 @@
 #include "Component/ComponentDescription.h"
 #include "Component/ConsumeProduceComponent.h"
 #include "Component/ConsumeProduceDescription.h"
+#include "Component/ForesterComponent.h"
+#include "Component/ForesterDescription.h"
 #include "Component/HerbalistComponent.h"
 #include "Component/HerbalistDescription.h"
 #include "Component/RawMaterialDescription.h"
@@ -221,6 +226,38 @@ std::vector<Entry> GathererEntries(Object::Base* source) {
     return out;
 }
 
+const ForesterDescription* ForesterOf(Object::Base* source) {
+    if (!::Object::IsDerivedFromNullSafe(source, ComponentEntity::TypeId())) return nullptr;
+    const ForesterComponent* forester = static_cast<ComponentEntity*>(source)->FindComponent<ForesterComponent>();
+    Description* desc = forester != nullptr ? forester->_description : nullptr;
+    if (!::Object::IsDerivedFromNullSafe(desc, ForesterDescription::TypeId())) return nullptr;
+    return static_cast<const ForesterDescription*>(desc);
+}
+
+// A forester panel's entry: the item of the tree it plants (logs; a mod's hardwood forester, hardwood), named
+// by the item. None when the tree names no item.
+std::vector<Entry> ForesterEntries(Object::Base* source) {
+    std::vector<Entry> out;
+    const ComponentDescription* item =
+        static_cast<const ComponentDescription*>(PanelRows::AsItem(ForesterItem(ForesterOf(source))));
+    if (item == nullptr) return out;
+    const RawMaterialDescription* material = item->FindDescription<RawMaterialDescription>();
+    Entry e;
+    e.product = item;
+    e.label = System::String(UI::String(Object::ExternalPtr<UI::StringTable>(material->_stringTable),
+                                        material->_name));
+    e.category = ResourceCategory(item);
+    out.push_back(e);
+    return out;
+}
+
+// The entries of a panel with no ConsumeProduceUI: a workshop's products, a gatherer's items or a forester's.
+std::vector<Entry> NonComboEntries(Object::Base* source) {
+    if (ComponentOf(source) != nullptr) return WorkshopEntries(source, false);
+    if (GathererOf(source) != nullptr) return GathererEntries(source);
+    return ForesterEntries(source);
+}
+
 // The element of the panel's page that holds the category limit (the button bar) and its parent (the page's
 // vertical column): where a panel without a combo puts its rows under. False when the spinner is not on a page.
 bool ButtonBarOf(UI::Element* category, UI::Element** holder, UI::Element** target) {
@@ -384,13 +421,12 @@ bool PanelEventSlow(ConsumeProduceUI* panel, UI::EventId msg, int32_t id) {
     return Event(panel, msg, id);
 }
 
-// A workshop panel with no ConsumeProduceUI (a mod's butcher: the work place and the category limit only), and a
-// gatherer's panel, get their rows from the category limit's controller. ResourceLimitUI::OnCreated runs before the dialog's later
+// A workshop panel with no ConsumeProduceUI (a mod's butcher: the work place and the category limit only), a
+// gatherer's panel and a forester's get their rows from the category limit's controller. ResourceLimitUI::OnCreated runs before the dialog's later
 // controllers are added (UI::DialogInstance::AddController calls each one's OnCreated in turn), so whether a
 // ConsumeProduceUI is there is known only at the first layout: the decision is made there, once per controller.
 // A panel with a ConsumeProduceUI gets its rows from that one; a panel with two category limits (a sawmill's)
-// from the first; a panel of something that is neither a workshop nor a gatherer (the Town Hall's Limits tab)
-// none.
+// from the first; a panel of something that is none of these (the Town Hall's Limits tab) none.
 void LimitRowCreatedSlow(ResourceLimitUI* limit) {
     g_rows.erase(limit);
     g_limitDecided.erase(limit);
@@ -405,8 +441,7 @@ void LimitRowLayoutSlow(ResourceLimitUI* limit) {
         Rows rows;
         if (first && !hasWorkshopUI) {
             Object::Base* source = limit->_dataSource;
-            const std::vector<Entry> entries = ComponentOf(source) != nullptr ? WorkshopEntries(source, false)
-                                                                              : GathererEntries(source);
+            const std::vector<Entry> entries = NonComboEntries(source);
             if (Build(dialog, entries, nullptr, rows)) {
                 g_rows[limit] = rows;
             }

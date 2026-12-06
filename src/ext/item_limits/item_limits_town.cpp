@@ -9,6 +9,7 @@
 #include "Component/AnimalDescription.h"
 #include "Component/CitizenComponent.h"
 #include "Component/ConsumeProduceDescription.h"
+#include "Component/ForesterDescription.h"
 #include "Component/HerbalistDescription.h"
 #include "Component/NaturalResourceDescription.h"
 #include "Component/LivestockComponent.h"
@@ -175,6 +176,18 @@ bool HerbsAtLimitSlow(const HerbalistDescription* desc) {
     return AllAtLimit(desc->_herbCount, [desc](int32_t i) {
         return static_cast<const void*>(HerbItem(desc->_herbs[i]));
     });
+}
+
+bool TreeAtLimitSlow(const NaturalResourceDescription* tree) {
+    return tree != nullptr && SkipsTree(tree->_building);
+}
+
+const ComponentDescription* ForesterItem(const ForesterDescription* desc) {
+    return desc != nullptr ? HerbItem(desc->_naturalResource) : nullptr;
+}
+
+bool ForesterAtLimitSlow(const ForesterDescription* desc) {
+    return AtLimit(ForesterItem(desc));
 }
 
 }  // namespace ItemLimits
