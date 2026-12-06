@@ -33,7 +33,6 @@
 #include "ui/TableElement.h"
 #include "ui/Element.h"
 #include "ui/TextElement.h"
-#include "ext/map_preview/map_preview_dialog.h"   // EXT SEAM (MAPPREVIEW.md): NewGamePreviewWait
 
 namespace Ext {
 namespace CustomMaps {
@@ -198,8 +197,6 @@ void UseFile(NewGameDialog* dialog, const std::filesystem::path& path) {
         std::fprintf(stderr, "[CustomMaps] New Game: mod \"%s\": %s\n", check.name.c_str(),
                      check.missing == 0 ? "enabled" : "not enabled (the New Game row names it)");
     }
-    // EXT SEAM (MAPPREVIEW.md): a preview being made reads the pending map
-    ::Ext::MapPreview::NewGamePreviewWait();
     SetPending(std::move(map));
     ShowPending(dialog);
 }
@@ -371,7 +368,6 @@ void NewGameMapOpened(NewGameDialog* dialog) {
 bool NewGameMapButton(NewGameDialog* dialog, int32_t id) {
     if (id != kLoadMapButtonId && id != kClearMapButtonId) return false;
     if (id == kClearMapButtonId) {
-        ::Ext::MapPreview::NewGamePreviewWait();   // EXT SEAM (MAPPREVIEW.md)
         ClearPending();
         g_modsLine.clear();
         ShowPending(dialog);

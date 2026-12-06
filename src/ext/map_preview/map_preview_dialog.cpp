@@ -13,6 +13,7 @@
 #include "ui/ComboElement.h"
 #include "ui/RibbonElement.h"
 #include "ui/LayoutElement.h"
+#include "ui/TableElement.h"
 #include "collection/Collection.h"
 #include "ui/NumberEditElement.h"
 #include "ui/ElementDescription.h"
@@ -53,6 +54,7 @@
 #include "ext/registry.h"
 #include "ext/resources/text_provider.h"
 #include "ext/toolbar/toolbar.h"   // SetTableText: Dialog/ExtensionsStringTable.rsc
+#include "ext/phone_menu/size_math.h"   // kTouchSide: a finger-sized button's side
 
 namespace Ext {
 namespace MapPreview {
@@ -64,6 +66,8 @@ constexpr const char* kRowObject = "Dialog/MapPreview.rsc:rowMapPreview";
 // the Load screen's own thumbnail material (map_picker.cpp)
 constexpr const char* kMaterial = "Material/UI/UIMaterialNoBlend.rsc";
 constexpr int kPictureEdge = 224;
+// The picture box before a picture is made: the dark brown-grey of the dialog's own sunken boxes.
+constexpr Pixel kEmptyColor = {40, 47, 52, 255};   // blue, green, red, alpha
 constexpr int32_t kLeftToRight = 2;   // LayoutHorizontal: the panel starts at the right edge of the table
 constexpr int32_t kTopToTop = 1;      // LayoutVertical: its top is the table's top
 constexpr int32_t kGapToTable = 8;    // pixels between the two
@@ -115,29 +119,47 @@ void TellOnce(const std::string& line) {
     std::fprintf(stderr, "[MapPreview] %s\n", line.c_str());
 }
 
-// One caption line: the key of its text in Dialog/ExtensionsStringTable.rsc and the text for its @0.
+// One caption line, a label and a value in the caption table's two columns (the label left-justified, the
+// value right-justified, so the figures line up): the key of the label's text in
+// Dialog/ExtensionsStringTable.rsc, and the value.
 struct Line {
     const char* key;
-    std::string text;
+    std::string value;
 };
 
-constexpr const char* kParamKey = "MapPreviewParam";   // "@0"
-
-void SetCaptionLine(NewGameDialog* dialog, const char* element, const Line& line) {
+void SetText(NewGameDialog* dialog, const char* element, const char* key, const std::string& param) {
     UI::Element* e = Find(dialog, element);
     if (e == nullptr || !::Object::IsDerivedFromNullSafe(e, UI::TextElement::TypeId())) return;
-    ::Ext::Toolbar::SetTableText(e, line.key);
-    static_cast<UI::TextElement*>(e)->SetParameter(0, System::String(line.text.c_str()));
+    if (key != nullptr) ::Ext::Toolbar::SetTableText(e, key);
+    static_cast<UI::TextElement*>(e)->SetParameter(0, System::String(param.c_str()));
 }
 
 constexpr int kCaptionLines = 4;
-constexpr const char* kCaptionNames[kCaptionLines] = {"textPreviewCaption", "textPreviewCaption2",
-    "textPreviewCaption3", "textPreviewCaption4"};
+constexpr const char* kLabelNames[kCaptionLines] = {"textPreviewLabel1", "textPreviewLabel2",
+    "textPreviewLabel3", "textPreviewLabel4"};
+constexpr const char* kValueNames[kCaptionLines] = {"textPreviewValue1", "textPreviewValue2",
+    "textPreviewValue3", "textPreviewValue4"};
 
 void SetCaption(NewGameDialog* dialog, const std::vector<Line>& lines) {
+    for (int i = 0; i < kCaptionLines && i < static_cast<int>(lines.size()); ++i) {
+        const Line& line = lines[static_cast<size_t>(i)];
+        SetText(dialog, kLabelNames[i], line.key, std::string());
+        SetText(dialog, kValueNames[i], nullptr, line.value);   // the value's text is "@0" in the resource
+    }
+    // A value is right-justified: its left edge depends on its width. The dialog lays its elements out
+    // before this frame's update and draws after it, so a value set here would be drawn once at the old
+    // value's left edge (a longer one then pokes out to the right for a frame). Each value is laid out again
+    // here, in its cell: the value column's width (the column's empty sizing box) and the value's own row.
+    // (The sizing box itself is laid out with no width; the column is its minimum width, and ends where
+    // every value ends.)
+    const UI::Element* column = Find(dialog, "widthPreviewValues");
     for (int i = 0; i < kCaptionLines; ++i) {
-        const bool given = i < static_cast<int>(lines.size());
-        SetCaptionLine(dialog, kCaptionNames[i], given ? lines[static_cast<size_t>(i)] : Line{kParamKey, ""});
+        UI::Element* value = Find(dialog, kValueNames[i]);
+        if (column == nullptr || value == nullptr) continue;
+        if (value->_layoutRight > 0 && value->_layoutBottom > value->_layoutTop) {
+            value->ComputeLayout(value->_layoutRight - column->_minWidth, value->_layoutTop,
+                                 value->_layoutRight, value->_layoutBottom);
+        }
     }
 }
 
@@ -203,7 +225,7 @@ std::shared_ptr<Job> g_job;   // main thread only
 Key g_jobKey;
 
 void RunJob(const std::shared_ptr<Job>& job, TerrainGenerator* gen, const Key& key,
-            const std::string& label) {
+            const std::string& label, const std::shared_ptr<const ::Ext::CustomMaps::Map>& map) {
     Entry entry;
     entry.key = key;
     entry.label = label;
@@ -212,8 +234,8 @@ void RunJob(const std::shared_ptr<Job>& job, TerrainGenerator* gen, const Key& k
     try {
         std::vector<float> heights;
         int edge = 0;
-        if (GenerateHeights(gen, key.size, static_cast<uint32_t>(key.seed < 0 ? 0 : key.seed), heights,
-                            edge)) {
+        if (GenerateHeights(gen, key.size, static_cast<uint32_t>(key.seed < 0 ? 0 : key.seed), map.get(),
+                            heights, edge)) {
             entry.pixels = Render(heights, edge, kPictureEdge, kZoomPercent);
             const Shares shares = ComputeShares(heights, edge, kZoomPercent);
             entry.waterPercent = static_cast<int>(shares.water * 100.0f + 0.5f);
@@ -243,16 +265,20 @@ void StartJob(TerrainGenerator* gen, const Key& key) {
     std::shared_ptr<Job> job = std::make_shared<Job>();
     g_job = job;
     g_jobKey = key;
-    // A picked custom map's name labels the picture (read here, on the main thread).
+    // A picked custom map's name labels the picture, and the thread gets its own copy of the map (both
+    // read here, on the main thread): the dialog's Load and Clear then change the pending slot without
+    // waiting for the picture.
     std::string label;
-    if (key.customMap != 0) {
-        const ::Ext::CustomMaps::Map* map = ::Ext::CustomMaps::Pending();
-        label = map != nullptr ? map->name : std::string();
+    std::shared_ptr<const ::Ext::CustomMaps::Map> copy;
+    const ::Ext::CustomMaps::Map* map = ::Ext::CustomMaps::Pending();
+    if (map != nullptr) {
+        copy = std::make_shared<const ::Ext::CustomMaps::Map>(*map);
+        label = map->name;
         if (label.size() > 16) label = label.substr(0, 15) + "..";
     }
     SetWorkerBusy(true);
     try {
-        std::thread(RunJob, job, gen, key, label).detach();
+        std::thread(RunJob, job, gen, key, label, copy).detach();
     } catch (...) {
         SetWorkerBusy(false);
         g_job.reset();
@@ -293,18 +319,19 @@ void CollectJob() {
 // Sets the caption when it is not the one showing (the text is rebuilt on every set).
 void Caption(NewGameDialog* dialog, const std::vector<Line>& lines) {
     std::string both;
-    for (const Line& l : lines) both += std::string(l.key) + "=" + l.text + "|";
+    for (const Line& l : lines) both += std::string(l.key) + "=" + l.value + "|";
     if (both == g_caption) return;
     g_caption = both;
     SetCaption(dialog, lines);
 }
 
-// A first line alone (a spinner, a note): the facts' lines keep their places with dashes, so the panel never
-// changes height and the dialog with it.
-void CaptionNote(NewGameDialog* dialog, const char* key, const std::string& text) {
+// No picture's facts to show: the four labels stay as they are and every value is `value` (a spinner's
+// character while a picture is made, a dash when there is none), so nothing in the panel moves.
+void CaptionNote(NewGameDialog* dialog, const std::string& value) {
     g_entryCaptioned = false;
-    Caption(dialog, std::vector<Line>{Line{key, text}, Line{"MapPreviewWater", "-"},
-                                      Line{"MapPreviewMountains", "-"}, Line{"MapPreviewFlat", "-"}});
+    const char* first = (g_haveWanted && g_wanted.customMap != 0) ? "MapPreviewMap" : "MapPreviewSeed";
+    Caption(dialog, std::vector<Line>{Line{first, value}, Line{"MapPreviewWater", value},
+                                      Line{"MapPreviewMountains", value}, Line{"MapPreviewFlat", value}});
 }
 
 Video::ImageBuffer* MakeImage(const std::vector<Pixel>& pixels, int edge) {
@@ -444,6 +471,40 @@ int32_t NaturalHeight(const UI::Element* e) {
     return e->_layoutHeight + e->_topPad + e->_bottomPad;
 }
 
+// The panel's title takes the place and the height of the dialog table's first row (Town Name), so the two
+// read as one line: the panel's top pad becomes the pads above that row (the box on the left and what is
+// between it and the table), and the title is padded to the row's height with its text in the middle.
+// Without the dialog's table (a mod's own layout) the resource's pads stay.
+void FitTitle(NewGameDialog* dialog) {
+    if (g_levelPanel == nullptr || g_levelTable == nullptr) return;
+    UI::Element* found = Find(dialog, "tableNew");
+    UI::Element* title = Find(dialog, "textPreviewTitle");
+    if (found == nullptr || title == nullptr) return;
+    if (!::Object::IsDerivedFromNullSafe(found, UI::TableElement::TypeId())) return;
+    UI::TableElement* table = static_cast<UI::TableElement*>(found);
+    int32_t above = 0;
+    bool inside = false;
+    for (UI::Element* n = table; n != nullptr; n = n->_parent) {
+        above += n->_topPad;
+        if (n == g_levelTable) {
+            inside = true;
+            break;
+        }
+    }
+    if (!inside || table->_rowCount < 1) return;
+    table->ComputeSize();
+    title->ComputeSize();
+    const int32_t rowHeight = table->_rowSizes._data[0];
+    const int32_t spare = rowHeight - title->_layoutHeight;
+    if (rowHeight <= 0 || title->_layoutHeight <= 0 || spare < 0) return;
+    g_levelPanel->_topPad = above;
+    title->_topPad = spare / 2;
+    title->_bottomPad = spare - spare / 2;
+    title->SetNeedsSizeCalc();
+    TellOnce("title: " + std::to_string(above) + " above the first row, row " + std::to_string(rowHeight) +
+             " high, text " + std::to_string(title->_layoutHeight));
+}
+
 // Every frame: the shorter of the panel and the box on its left takes the taller one's height, so the two
 // bottoms are level in any dialog. The heights compared are the natural padded ones (what the layout makes of
 // the children, before `_minHeight` floors them), so the fit follows the panel when its captions change (the
@@ -455,14 +516,18 @@ void FitPanelHeight() {
     const int32_t tableHeight = NaturalHeight(g_levelTable);
     const int32_t panelWant = panelHeight < tableHeight ? tableHeight : g_levelPanelBase;
     const int32_t tableWant = tableHeight < panelHeight ? panelHeight : g_levelTableBase;
+    bool changed = false;
     if (g_levelPanel->_minHeight != panelWant) {
         g_levelPanel->_minHeight = panelWant;
         g_levelPanel->SetNeedsSizeCalc();
+        changed = true;
     }
     if (g_levelTable->_minHeight != tableWant) {
         g_levelTable->_minHeight = tableWant;
         g_levelTable->SetNeedsSizeCalc();
+        changed = true;
     }
+    if (!changed) return;   // the line below is built only when a height was set, not every frame
     TellOnce("panel " + std::to_string(panelHeight) + " high, table " + std::to_string(tableHeight) +
              " high: both " + std::to_string(panelHeight > tableHeight ? panelHeight : tableHeight));
 }
@@ -472,7 +537,7 @@ void FitPanelHeight() {
 void CaptionEntry(NewGameDialog* dialog, const Entry& entry) {
     std::vector<Line> lines;
     if (entry.key.customMap != 0 && !entry.label.empty()) {
-        lines.push_back(Line{kParamKey, entry.label});
+        lines.push_back(Line{"MapPreviewMap", entry.label});
     } else {
         lines.push_back(Line{"MapPreviewSeed", std::to_string(entry.key.seed)});
     }
@@ -519,6 +584,14 @@ bool AddSeedButton(NewGameDialog* dialog, UI::Element* panelRibbon, const char* 
     static_cast<const UI::ElementDescription*>(res)->CreateInstance(&button, dialog->_dialog);
     if (button.Get() == nullptr) return false;
     button.Get()->SetElementId(id);
+    // With ext.phone_menu on, a text button is only made finger-high (its text is taken to be wide), which
+    // left these one-glyph buttons too narrow to hit. They are made a finger-sized square here, the size
+    // the row gives the seed row's icon button; a button whose minimum is not its description's is then
+    // left alone by that row (phone_menu/touch_size.cpp FitButton).
+    if (::Ext::Ext().phone_menu) {
+        button.Get()->_minWidth = ::Ext::PhoneMenu::kTouchSide;
+        button.Get()->_minHeight = ::Ext::PhoneMenu::kTouchSide;
+    }
     if (made != nullptr) *made = button.Get();
     UI::Element* seedRow = dialog->editSeed != nullptr ? dialog->editSeed->_parent : nullptr;
     UI::Element* home =
@@ -538,11 +611,17 @@ void FitSeedBox() {
     if (::Object::IsDerivedFromNullSafe(g_fitEdit->_parent, UI::RibbonElement::TypeId())) {
         spacing = static_cast<UI::RibbonElement*>(g_fitEdit->_parent)->_spacing;
     }
-    const int32_t take = g_fitPrev->_layoutWidth + g_fitNext->_layoutWidth + 2 * spacing;
+    // A button's width in the row is its content's, or its minimum width when that is more (the two seed
+    // buttons share one minimum, so "-" is as wide as "+").
+    const int32_t prevWidth =
+        g_fitPrev->_layoutWidth > g_fitPrev->_minWidth ? g_fitPrev->_layoutWidth : g_fitPrev->_minWidth;
+    const int32_t nextWidth =
+        g_fitNext->_layoutWidth > g_fitNext->_minWidth ? g_fitNext->_layoutWidth : g_fitNext->_minWidth;
+    const int32_t take = prevWidth + nextWidth + 2 * spacing;
     const int32_t width = g_fitEdit->_layoutWidth - take;
     TellOnce("seed box " + std::to_string(g_fitEdit->_layoutWidth) + " wide, the buttons take " +
-             std::to_string(take) + " (" + std::to_string(g_fitPrev->_layoutWidth) + " + " +
-             std::to_string(g_fitNext->_layoutWidth) + " + 2 x " + std::to_string(spacing) + "): box now " +
+             std::to_string(take) + " (" + std::to_string(prevWidth) + " + " +
+             std::to_string(nextWidth) + " + 2 x " + std::to_string(spacing) + "): box now " +
              std::to_string(width));
     if (width < 60) return;
     g_fitEdit->_minWidth = width;
@@ -605,12 +684,17 @@ void NewGamePreviewOpened(NewGameDialog* dialog) {
     TellOnce(std::string("the seed buttons are ") +
              (prev && next ? "beside the seed box" : "in the panel (the seed box is not in a ribbon)"));
     g_panel = dialog;
-    // A dash, not an empty line: the panel is as high now as it will be with a picture, so the two heights
+    // Dashes, not empty lines: the panel is as high now as it will be with a picture, so the two heights
     // are level from the first frame.
-    CaptionNote(dialog, kParamKey, "-");
+    CaptionNote(dialog, "-");
+    // Until the first picture is made the box is a flat color of the dialog's own (the resource's stand-in
+    // sprite is plain white, which flashed on a dark dialog).
+    ShowPicture(dialog, std::vector<Pixel>(static_cast<size_t>(kPictureEdge) * kPictureEdge, kEmptyColor),
+                kPictureEdge);
     // Size the panel and the box now and level them before the first frame is drawn (waiting for the first
     // update showed them different for a frame).
     if (g_levelPanel != nullptr && g_levelTable != nullptr) {
+        FitTitle(dialog);
         g_levelPanel->ComputeSize();
         g_levelTable->ComputeSize();
         FitPanelHeight();
@@ -643,28 +727,22 @@ void NewGamePreviewUpdate(NewGameDialog* dialog) {
         return;
     }
     if (!usable) {
-        CaptionNote(dialog, "MapPreviewUnavailable", std::string());
+        CaptionNote(dialog, "-");   // no picture can be made for these choices
         return;
     }
     if (g_haveFailed && g_failed == g_wanted) {
-        CaptionNote(dialog, "MapPreviewUnavailable", std::string());
+        CaptionNote(dialog, "-");
         return;
     }
     if (!Settled(now - g_wantedAtMs)) return;   // still being changed
     if (!g_job) StartJob(gen, g_wanted);
-    CaptionNote(dialog, "MapPreviewGenerating", std::string(1, SpinnerChar(now)));
+    // A spinner turns in each value's place until the picture is made.
+    CaptionNote(dialog, std::string(1, SpinnerChar(now)));
 }
 
-void NewGamePreviewWait() {
-    WaitForWorker();
-}
-
+// Ok is not handled here and waits for nothing: the world build waits for a picture still being made
+// itself, on the loader thread behind the loading screen (WorldGeometry::BuildTerrain, WaitForWorker).
 bool NewGamePreviewButton(NewGameDialog* dialog, int32_t id) {
-    // OK starts the real build, which must not run beside a picture being made (the same generator code).
-    if (id == kOkButtonId) {
-        NewGamePreviewWait();
-        return false;
-    }
     if (id != kPrevSeedButtonId && id != kNextSeedButtonId) return false;
     if (dialog == nullptr || dialog->editSeed == nullptr) return true;
     if (id == kPrevSeedButtonId) dialog->editSeed->SetValue(PreviousSeed(dialog->editSeed->GetValue()));

@@ -17,7 +17,7 @@ class NewGameDialog;
 namespace Ext {
 namespace MapPreview {
 
-constexpr int32_t kOkButtonId       = 2;    // the dialog's own Ok (buttons 0 to 4; Custom maps' 20, 21)
+// The dialog's own buttons are 0 to 4, Custom maps' 20 and 21.
 constexpr int32_t kPrevSeedButtonId = 23;
 constexpr int32_t kNextSeedButtonId = 24;
 
@@ -25,17 +25,15 @@ constexpr int32_t kNextSeedButtonId = 24;
 void NewGamePreviewOpened(NewGameDialog* dialog);
 
 // NewGameDialog::OnElementEvent for a button press. True when the id is one of ours (the press is handled).
-// Ok is not handled, but waits for a picture being made to finish first.
+// No button of the dialog waits for a picture being made: the world build that Ok starts waits for it
+// itself, on the loader thread (WorldGeometry::BuildTerrain), Load and Clear change only the pending slot,
+// which the picture's thread does not read (it has its own copy of the map), and Cancel leaves it running
+// (it is kept for the next time the dialog opens). The exit waits (game_main.cpp).
 bool NewGamePreviewButton(NewGameDialog* dialog, int32_t id);
 
 // NewGameDialog::OnUpdate, every frame: takes a finished picture, and starts the next one once the dialog's
 // choices have stayed as they are for a moment.
 void NewGamePreviewUpdate(NewGameDialog* dialog);
-
-// Blocks until the picture being made (if any) is done. For code that is about to change what that picture
-// reads (the picked custom map) or to start the real world build. Cancel does not wait: a picture still
-// being made carries on and is kept for the next time the dialog opens. The exit waits (game_main.cpp).
-void NewGamePreviewWait();
 
 }  // namespace MapPreview
 }  // namespace Ext

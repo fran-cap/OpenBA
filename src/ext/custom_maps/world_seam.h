@@ -27,9 +27,12 @@ unsigned BuildSize(unsigned rowSize);
 unsigned LoadedSize(unsigned rowSize);
 
 // EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPPREVIEW.md): while on for the calling thread,
-// ApplyToHeightfield applies the picked map the same way but leaves the pending and active slots and the
-// coverage start as they are, so the New Game preview does not use up the pick the real game is built from.
-void SetPreviewApply(bool on);
+// ApplyToHeightfield and BuildSize use `map` (the preview's own copy of the picked map; null: none picked)
+// in place of the pending slot, and ApplyToHeightfield leaves the pending and active slots and the coverage
+// start as they are. The preview so never reads the slot the dialog's thread changes (Load, Clear) and
+// never uses up the pick the real game is built from.
+struct Map;
+void SetPreviewApply(bool on, const Map* map = nullptr);
 
 }  // namespace CustomMaps
 }  // namespace Ext

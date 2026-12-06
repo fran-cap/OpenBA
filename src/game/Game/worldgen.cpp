@@ -193,6 +193,9 @@ static void wg_BaseHeightmap_e5d0(TerrainHeightfield* hf) {
 // EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPPREVIEW.md): set while the New Game preview runs the
 // heightmap stages alone, so the preview never writes the loading screen's progress. Thread-local: only the
 // preview's worker thread has it set, so a world build on the loader thread still publishes its progress.
+// The preview also leaves out the droplet erosion stage, most of the pipeline's time. The stages after it
+// draw no random numbers, so the coast, ranges, rivers and lakes are where the game's are; only the
+// erosion's fine gullies are missing from the picture.
 static thread_local bool g_wgPreviewRun = false;
 
 static void wg_PublishLoadProgress(int stage) {
@@ -231,7 +234,10 @@ static void wg_HeightmapPipeline_f390(TerrainHeightfield* hf) {
         wg_f390_stamp(hf);       // e910   — first carve pass
         wg_PublishLoadProgress(4);
         LoadTime::Stamp("wg.erosion");   // NOT RETAIL: print-only
-        wg_f390_erosion(hf);     // cc080
+        // EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPPREVIEW.md): the preview picture skips it
+        if (!g_wgPreviewRun) {
+            wg_f390_erosion(hf);     // cc080
+        }
         wg_PublishLoadProgress(5);
         LoadTime::Stamp("wg.carve");   // NOT RETAIL: print-only
         wg_f390_carve(hf);       // ec50   — finalize carve
@@ -716,7 +722,7 @@ void Ext::MapPreview::WaitForWorker() {
 // (2*mapSize+1)^2 heights, row-major, and `edge` the row length. Runs on the preview's worker thread, one
 // picture at a time, never beside a world build (BuildTerrain waits for the worker first).
 bool Ext::MapPreview::GenerateHeights(TerrainGenerator* gen, int sizeIdx, uint32_t seed,
-                                      std::vector<float>& out, int& edge) {
+                                      const Ext::CustomMaps::Map* map, std::vector<float>& out, int& edge) {
     out.clear();
     edge = 0;
     if (gen == nullptr || sizeIdx < 0) return false;
@@ -724,23 +730,28 @@ bool Ext::MapPreview::GenerateHeights(TerrainGenerator* gen, int sizeIdx, uint32
     if (sizeTable == nullptr || sizeIdx >= gen->sizeRows._size) return false;
     TerrainSizeRow* sizeRow = &sizeTable[sizeIdx];
     TerrainSizeRow customRow;
+    // The picked map is the caller's copy, not the pending slot (which the dialog's thread may change).
+    Ext::CustomMaps::SetPreviewApply(true, map);
     const unsigned mapDim = Ext::CustomMaps::BuildSize(static_cast<unsigned>(sizeRow->mapSize));
     if (mapDim != static_cast<unsigned>(sizeRow->mapSize)) {
         customRow = *sizeRow;
         customRow.mapSize = static_cast<int>(mapDim);
         sizeRow = &customRow;
     }
-    if (sizeRow->mapSize <= 0) return false;
-    TerrainHeightfield* hf =
-        static_cast<TerrainHeightfield*>(System::MemoryAllocator::MemAlloc(kHeightfieldAlloc, 8));
-    if (hf == nullptr) return false;
+    TerrainHeightfield* hf = nullptr;
+    if (sizeRow->mapSize > 0) {
+        hf = static_cast<TerrainHeightfield*>(System::MemoryAllocator::MemAlloc(kHeightfieldAlloc, 8));
+    }
+    if (hf == nullptr) {
+        Ext::CustomMaps::SetPreviewApply(false);
+        return false;
+    }
     memset(static_cast<void*>(hf), 0, kHeightfieldAlloc);
     ::new (&hf->random) System::Random(seed);
     hf->generator = gen;
     hf->sizeRow = sizeRow;
     g_wgPreviewRun = true;
-    Ext::CustomMaps::SetPreviewApply(true);   // a picked map is applied without using up the pick
-    wg_HeightmapPipeline_f390(hf);
+    wg_HeightmapPipeline_f390(hf);   // a picked map is applied without using up the pick
     Ext::CustomMaps::SetPreviewApply(false);
     g_wgPreviewRun = false;
     const int n = hf->gridSize + 1;
