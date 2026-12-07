@@ -115,8 +115,7 @@ UNIT_TEST(ext_camera_angle_pitch_stays_inside_retail_ceiling) {
 
 // The Extensions dialog's Experimental tab (registry.h Experimental, ruled 2026-11-08): the phone rows and staggered
 // passes, the lighter far trees while their look is judged (LEAF_LOD.md), terrain_late and extra_flags_limits
-// (EXTRAFLAGSLIMITS.md), nothing else. Only where
-// a row is listed changes.
+// (EXTRAFLAGSLIMITS.md), nothing else. Only where a row is listed changes.
 UNIT_TEST(ext_registry_experimental_rows) {
     int n = 0;
     for (int i = 0; i < Ext::EntryCount(); ++i) {

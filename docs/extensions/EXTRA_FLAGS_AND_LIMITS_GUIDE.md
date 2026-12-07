@@ -143,5 +143,8 @@ OpenBA's log (`standalone_error.log`) says what the extension read:
 | A hunter's, fishing dock's, crop field's, livestock pen's and orchard's own limit, and a fishing dock's and herbalist's following their goods | Built, not looked at in a game: no mod object uses a new flag in these |
 | A building whose cost is a good that has only a new flag | Seen working |
 | The limits you set, through a save and reload | Seen working |
+| The Town Hall, the Limits window and the full and small Status Bar, with MegaMod's own UI files, extension off and on | Seen working |
+| A MegaMod town played to year 7 across six saves, each reloaded to continue, extension on | Seen working |
+| The entries of cached resources, with the game's resource cache on (its default) and off | Seen in the log: the same 1616 resources found with the cache on (365,109 loads from it) and off |
 | A save with goods stored under the new flags, reloaded in OpenBA | Seen working |
-| The same save in the retail game | Not looked at |
+| The same save in the retail game | Loaded and resaved without trouble; play after loading not checked, so not claimed fully compatible |

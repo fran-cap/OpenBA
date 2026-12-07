@@ -164,7 +164,9 @@ void StatusBarUI::OnOpened() {
     }
     {
         bool any = false;
-        for (int k = 0; k < Ext::ExtraLimits::kCategories; k++) any = any || extra.number[k] != nullptr;
+        for (int k = 0; k < Ext::ExtraLimits::kCategories; k++) {
+            any = any || extra.number[k] != nullptr;
+        }
         Ext::ExtraLimits::StatusBarExtras(this, any);
     }
 

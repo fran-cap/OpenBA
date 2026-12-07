@@ -101,9 +101,45 @@ start town's stores and goods are sorted by the changed flags and not by the com
 
 ## 4. The limits in the game's windows
 
-A mod ships the standard UI file set (MegaMod does; `OpenBAExtraLimitsUI` is the standalone example: Town Hall, Limits window and Status
-Bar files, names, icons and string tables); the extension does not draw them. It maps each row by its config's name (`...:resourceLimitConfigCustom12` is category 3),
-which `RowIndex` turns into a ledger row, and fills in what a file cannot:
+A mod ships the standard UI file set (MegaMod does; `OpenBAExtraLimitsUI` is the standalone example): the Town Hall, the Limits window
+and the full and small Status Bar, with their names, icons and string tables. The extension draws no windows of its own. It maps each
+row by its config's name (`...:resourceLimitConfigCustom12` is category 3), which `RowIndex` turns into a ledger row, and fills in what
+a file cannot.
+
+**Two sets, one mod.** The names and the art come in two sets, so the windows are right with the row off as well as on:
+
+* **Standard.** `Dialog/NewLimitStringTable.rsc` and `Dialog/NewLimitSpriteSheet.rsc`: what the windows show with the row off. The
+  retail rows keep the mod's usual names and icons. The standard sheet also lists the Extra sheet's sprite names, in the same order.
+* **Extra.** The twins `Dialog/NewLimitStringTableExtra.rsc` and `Dialog/NewLimitSpriteSheetExtra.rsc`: the names and icons of the
+  extra categories, and the new names of the retail ones.
+
+With the row on, `ApplyStringSets` replaces the texts of a string table by those of its `<File>Extra.rsc` twin, entry by entry (by
+key), and `ApplySheetSets` trades the contents of a sprite sheet with its twin's (sprite table, material, texture name and size).
+`RestoreStringSets` and `RestoreSheetSets` put the originals back when the row goes off or the game ends. A pair is skipped, and the
+log says why, when a key of the Extra table is not in the standard one or when the two sheets do not list the same sprite names in the
+same order. The originals are engine strings: the list that holds them is leaked on purpose, so no destructor releases them after the
+engine's allocator is gone at exit. A twin is never read with the row off.
+
+**Rows added at run time.** The extra rows are not in the standard files' tables. They are pieces the mod ships and lists in its
+manifest (so the compiler keeps them), and the extension finds them by name:
+
+* **Town Hall.** `AddTownHallRows` appends the rows `resourceLimitExtraLimitN`, each with its `resourceLimitConfigCustomN`, and
+  `ExtendTownHallTables` extends the Limits table (`ExtendTwoColumnTable`: groups `limit21` to `limit41`, two to a row, after the
+  retail rows) in the descriptions the game loaded. `RestoreTownHallTables` puts the tables back when the row goes off.
+* **The Limits window** (the toolbar's, built from a `UIDescription`). `AddLimitsWindowRows`, called at the end of
+  `UIDescription::AddControllers`, adds the same rows to a window that has the group `limit21`; any other window gets nothing.
+* **The small Status Bar.** `ExtendSmallStatusTable` appends the groups `groupExtraLimit1` to `groupExtraLimit21` to `tableSmall`, three
+  to a row, so the small bar scrolls down to the extra numbers. **The full bar** has them in one table, `tableExtraStats`, which
+  `StatusBarExtras` shows with the row on and hides with it off.
+* **Case.** The paths come back in the case the package stored them: a mod the kit compiled keeps `Dialog/StatusBar.rsc:tableSmall`,
+  MegaMod's compiled paths are all lower case. Every comparison of a path ignores the case (`EndsWithNoCase`); a `FindOrLoad` with a
+  literal path already does.
+
+With the row off the extra pieces are hidden or never added, and the Town Hall, the Limits window and both Status Bars show only
+retail's rows, with the standard names and icons. In the retail game the extra rows would do nothing, so a mod that ships them is
+meant to be used with OpenBA.
+
+What a file cannot hold is filled in by the extension:
 
 * **The Town Hall.** `AddTownHallRows` appends the extra rows to a Town Hall template that does not list them; `CollectStats` records
   the stock of each extra category into the extension's own history (retail's history has series for its 21 categories only), and the
@@ -134,8 +170,9 @@ town state, and are not saved. No serialized class changes (the 32-bit fields, t
 **The ledger is never grown inside retail's Serialize.** `CitizenBehavior::Serialize` writes retail's 21 entries whatever the live size
 (`citizenlist_serialize.cpp`), so by design a save written with the row on reads in a retail build and in a build with the row off. A save
 written with the row on is meant to load in retail (the notice says the extension is missing, like a missing mod) and in this build with the row
-off. NOT VERIFIED in retail: one try with a large MegaMod town showed the missing-extension notices and then did not finish loading in 10 minutes;
-whether the extension or the size of the mod set is the cause is not known. Loading in this build with the row off: stored items stay where they are, retail's own accept test simply no longer admits new ones of a side-flag kind, the ledger is 21
+off. In retail: the latest save of the MegaMod town (year 7, written by this build with the row on) loaded and was resaved with the new MegaMod
+build copied over; an earlier try with a large MegaMod town had not finished loading after 10 minutes, and the cause of that one is not known. What
+the retail game does with the goods after loading was not examined: the mod's vanilla first lines apply there, the new flags and limits do nothing. Loading in this build with the row off: stored items stay where they are, retail's own accept test simply no longer admits new ones of a side-flag kind, the ledger is 21
 entries, the tail's record is dropped and the extra limits are forgotten. A workshop whose recipes were re-pointed goes back to its
 compiled category.
 
@@ -153,7 +190,8 @@ compiled category.
 | the five game files of section 3, `gameupdateloop.cpp`, `gameupdateloop_load.cpp` | the flag seams and `BeginFrame()` |
 | `src/game/Entity/citizenbehavior.cpp` | `CountResources`: the count loop runs over the whole ledger, and each side-flag good's stock is added to its extra row |
 | `src/game/Game/citizenlist_serialize.cpp` | the Serialize rule of section 5 |
-| `src/game/Dialog/resourcelimitui.cpp`, `statusbarui.cpp`, `townhallui.cpp`, `townhall_helpers.cpp` | the rows (section 4) |
+| `src/game/Dialog/resourcelimitui.cpp`, `statusbarui.cpp`, `townhallui.cpp`, `townhall_helpers.cpp` | the rows (section 4); in `statusbarui.cpp` also `FindNamed`: the controller's own container is searched first, and `StatusBarExtras` is called from `OnOpened` |
+| `src/game/Dialog/toolui.cpp` | one call after the controllers of a `UIDescription` window: `AddLimitsWindowRows` (section 4) |
 | `src/game/Component/tradecomponent*.cpp`, `TradeComponent.h`, `src/game/Dialog/tradeui*.cpp` | the merchants' tests and the Purchase tab's groups: `ExtSyncBuyOrders` (the post's orders brought up to the groups), the table grown in `TradeUI` and the clamp in `RefreshOrderDisplay` for a save with more orders than the dialog has rows |
 | `src/game/Work/marketwork.cpp` | the market's stocking list (`MarketPlan`) |
 | `src/ext/registry.{h,cpp}`, `tools/ext_icons/extraflagslimits.py`, `ExtensionsSprites.rsc`, `ext_sprites_data.h` | the row and its icon (programmer art) |
@@ -166,13 +204,18 @@ compiled category.
 * **The group marker.** An appended goods group or market entry has the flag word `0x80000000 | category`. It counts as one only
   with the row ready, nothing else above the category byte and a category below 21 (`IsExtraGroup`), so a real mask that carries
   bit 31 (a mod's "any good") is matched by retail's `mask & flags` in every state.
-* **The Status Bar.** Retail's own lookups are untouched. Only the `numberCustom10` to `numberCustom30` labels, which retail never
-  looks up, are searched in the controller's own container first (`FindOwnNumber`): a dialog can hold two status bars that name
-  their elements alike.
+* **The Status Bar.** Every element lookup in `StatusBarUI::OnOpened` (`FindNamed`) searches the controller's own container first and
+  then the whole dialog, because a dialog can hold two status bars that name their elements alike (a mod's small bar on the minimized
+  page); a name the container does not hold (the status icons and the title) is found dialog-wide as before. With one status bar the
+  result is retail's, as no retail name occurs twice. The `numberCustom10` to `numberCustom30` labels, which retail never looks up,
+  go through the same lookup (`FindOwnNumber`).
 * **Additive stock.** A side-flag good counts in its retail category and in its extra one. Retail's per-transaction counters
   (consumed, produced) are not kept for the extra rows: only `currentCount`, `previousCount` and `maxCount` are.
-* **Late-loading blocks.** The recipe and building patches run on the first frame and every 600 frames; a block that loads later is
-  patched within about ten seconds. Goods are looked up by path when first counted.
+* **Late-loading blocks.** The recipe and building patches run on the first frame and are checked every 600 frames, but a check walks
+  the loaded resources only when the game's table of them has changed since the last walk (`src/ext/rescan_stamp.h`: its entry
+  count or its clean generation). The walk had been a brief hitch about every ten seconds on a big mod set, and with the stamp it
+  is gone (seen in a game, 2026-11-28). A block that loads later is patched within about ten seconds of loading. Goods are looked
+  up by path when first counted.
 * The happiness goods mask is a separate `u32` test (`happinesscomponent.cpp`); a side flag does not reach it.
 * Retail's per-category pickers (`ef40`'s five category bits) are untouched: the side flags are storage categories, not item categories.
 * A construction site takes a cost material that has only a side flag (`SiteExt`). Seen in a running game on Windows (2026-10-26, 2026-11-28):
@@ -198,8 +241,21 @@ compiled category.
 * Seen in a running game on Windows (2026-11-28): goods stored under the new flags and the limit values survive a save and reload; a forester
   with no entry follows its goods' category (its limit spinner shows it, it gates, and it is the same after a reload) and a vanilla forester
   keeps its own limit.
-* NOT VERIFIED in a running game: retail loading a save written with the row on, a long game with a real flag removed from a fuel, and the
-  own-limit patch of a fishing dock, a herbalist (by its goods), a hunter, a crop field, a livestock pen and an orchard. MegaMod has no
+* Seen in a running game on Windows with MegaMod's own UI files (2026-12-06): the Town Hall, the Limits window and the full and the small
+  Status Bar with the row off (retail rows only, the standard names and icons) and on (the extra rows, names and icons; the small bar
+  scrolls down to the 21 extra numbers). The small bar first stopped at `Custom9` under MegaMod, because its table's path is lower case
+  there; the comparison now ignores the case.
+* Seen in a game log on Windows with `ext.stream_cache` on (its default) and the save locking this row on: a MegaMod load served
+  365,109 of 379,536 resource loads from the stream cache (the other 14,427 were too big to record) and the extension found
+  1616 resources carrying entries and 21 side flags in use. The entries are read from the loaded object's `_refs`, which the
+  serializer fills from the stream, so a cache-served object carries them. The same save loaded with `ext.stream_cache=0` (the log has no stream cache lines) found the
+  same 1616 resources and 21 side flags.
+* Seen in a running game on Windows: a MegaMod town played to year 7 across six saves, each reloaded to continue, with the row on.
+  MegaMod's goods lose real flags and gain the new ones in these runs.
+* Seen in a running game on Windows: the latest save of that town (written with the row on) loaded in the retail game with the new MegaMod
+  build and was resaved. Play after loading, and the resaved file in this build, were not checked; with this much flag rearranging the save
+  is not claimed fully compatible.
+* NOT VERIFIED in a running game: the own-limit patch of a fishing dock, a herbalist (by its goods), a hunter, a crop field, a livestock pen and an orchard. MegaMod has no
   object of those kinds that uses a flag the retail game lacks, so there is nothing to try them with (a forester and a herbalist's spinner are
   the ones it has).
 * NOT RUN: the Windows gate, the resave gate (and no resave golden for this class C row yet), the stress town (hook rule 6).
