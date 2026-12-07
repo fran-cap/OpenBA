@@ -830,16 +830,17 @@ void BindMarkets() {
 // A mod ships a string table twice: `<dir>/<File>.rsc:<name>`, which the dialogs name and the game reads, and
 // `<dir>/<File>Extra.rsc:<name>`, the set for the extension. While the row is on, the texts of the second
 // replace the texts of the first, entry by entry (by name), so every dialog that names the first shows the
-// second; the originals are put back when the row goes off or the game ends. A table that has no twin, and an
-// entry the twin lacks, is left as it is. Both files must be loaded when the game starts (the mod's manifest).
+// second; the originals are put back when the row goes off or the game ends. A table that has no twin, and
+// an entry the twin lacks, is left as it is. Both files must be loaded when the game starts (the mod's
+// manifest).
 struct TextSwap {
     UI::StringTable* table;
     int32_t          index;
     System::String   original;
 };
-// The originals are engine strings (reference counted through the engine's allocator), which is gone when the
-// process's exit handlers run: a static vector of them would release them then and crash. So the list lives on
-// the heap and is never destroyed.
+// The originals are engine strings (reference counted through the engine's allocator), which is gone when
+// the process's exit handlers run: a static vector of them would release them then and crash. So the list
+// lives on the heap and is never destroyed.
 static std::vector<TextSwap>& TextSwaps() {
     static std::vector<TextSwap>* list = new std::vector<TextSwap>();
     return *list;
@@ -918,11 +919,11 @@ static void RestoreStringSets() {
 
 // ---- the sprite sheet sets (SPIKE) ------------------------------------------------------------------------
 // As the string tables: a mod ships `<dir>/<File>.rsc` (a sprite sheet the dialogs name) and
-// `<dir>/<File>Extra.rsc`. While the row is on, the two sheets trade contents (the sprite table, the material,
-// the texture's name and size), so every dialog that names the first draws the second's art; they trade back
-// when the row goes off or the game ends. A sprite is looked up by name when an element is made and the index
-// kept, so this must be done before the windows are made, and the two sheets must list the same names in the
-// same order: a pair that does not is left alone (and said).
+// `<dir>/<File>Extra.rsc`. While the row is on, the two sheets trade contents (the sprite table, the
+// material, the texture's name and size), so every dialog that names the first draws the second's art;
+// they trade back when the row goes off or the game ends. A sprite is looked up by name when an element is
+// made and the index kept, so this must be done before the windows are made, and the two sheets must list
+// the same names in the same order: a pair that does not is left alone (and said).
 static std::vector<std::pair<UI::SpriteSheet*, UI::SpriteSheet*>> s_sheetSwaps;
 static std::unordered_set<const void*> s_swappedSheets;
 
@@ -980,8 +981,8 @@ static void ApplySheetSets() {
             }
         }
         const ::Object::External* found = factory->FindOrLoad(System::Filename(basePath.c_str()));
-        if (!::Object::IsDerivedFromNullSafe(found, tid) || found == prev || s_swappedSheets.count(found) != 0 ||
-                s_swappedSheets.count(prev) != 0) {
+        if (!::Object::IsDerivedFromNullSafe(found, tid) || found == prev ||
+                s_swappedSheets.count(found) != 0 || s_swappedSheets.count(prev) != 0) {
             continue;
         }
         UI::SpriteSheet* base = const_cast<UI::SpriteSheet*>(static_cast<const UI::SpriteSheet*>(found));
@@ -1263,9 +1264,10 @@ static bool EndsWith(const std::string& s, const std::string& tail) {
     return s.size() >= tail.size() && s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
 }
 
-// Resource paths come back in the case the package stored them: a mod compiled by the retail tool keeps the source's case
-// ("Dialog/StatusBar.rsc:tableSmall"), MegaMod's are all lower case ("dialog\statusbar.rsc:tablesmall"). A name that is looked
-// for in a path is compared without regard to case.
+// Resource paths come back in the case the package stored them: a mod compiled by the retail tool keeps
+// the source's case ("Dialog/StatusBar.rsc:tableSmall"), MegaMod's are all lower case
+// ("dialog\statusbar.rsc:tablesmall"). A name that is looked for in a path is compared without regard to
+// case.
 static std::string LowerCase(std::string s) {
     for (char& c : s) {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -1292,11 +1294,13 @@ static void RestoreTownHallTables() {
     s_tablePatches.clear();
 }
 
-// The Limits window's table (the UI mod's Template/UtilityLimits.rsc:limitTable) has two columns: the groups limit0 .. limit20
-// each once, as cells with a row and a column of 0 or 1. The extra groups limit21 .. limit41 of the same file go after them,
-// in the order the UI mod lays them out: group limit<11+i> is cell i, cell 0 is (column 1, row 5) and cell i >= 1 is
-// column (i-1)%2, row 6+(i-1)/2. True when the table was extended.
-static bool ExtendTwoColumnTable(UI::TableDescription* table, ::Object::ExternalFactory* factory, const std::string& prefix) {
+// The Limits window's table (the UI mod's Template/UtilityLimits.rsc:limitTable) has two columns: the
+// groups limit0 .. limit20 each once, as cells with a row and a column of 0 or 1. The extra groups
+// limit21 .. limit41 of the same file go after them, in the order the UI mod lays them out: group
+// limit<11+i> is cell i, cell 0 is (column 1, row 5) and cell i >= 1 is column (i-1)%2, row 6+(i-1)/2.
+// True when the table was extended.
+static bool ExtendTwoColumnTable(UI::TableDescription* table, ::Object::ExternalFactory* factory,
+                                 const std::string& prefix) {
     if (table->_columnCount != 2) {
         return false;
     }
@@ -1347,9 +1351,11 @@ static bool ExtendTwoColumnTable(UI::TableDescription* table, ::Object::External
     return true;
 }
 
-// The small Status Bar's table (the UI mod's Dialog/StatusBar.rsc:tableSmall, three columns) lists the retail and Custom
-// numbers; the extra numbers are the groups groupExtraLimit1 .. 21 of the same file, three to a row, below its last row.
-static bool ExtendSmallStatusTable(UI::TableDescription* table, ::Object::ExternalFactory* factory, const std::string& prefix) {
+// The small Status Bar's table (the UI mod's Dialog/StatusBar.rsc:tableSmall, three columns) lists the
+// retail and Custom numbers; the extra numbers are the groups groupExtraLimit1 .. 21 of the same file,
+// three to a row, below its last row.
+static bool ExtendSmallStatusTable(UI::TableDescription* table, ::Object::ExternalFactory* factory,
+                                   const std::string& prefix) {
     if (table->_columnCount != 3) {
         return false;
     }
@@ -1418,10 +1424,13 @@ static void ExtendTownHallTables() {
             const std::string tp = PathOf(table);
             if (EndsWithNoCase(tp, ":tableSmall")) {
                 if (ExtendSmallStatusTable(table, factory, tp.substr(0, tp.size() - 10))) {
-                    XLOG("[ExtraLimits] %s: %d extra number(s) added to the small Status Bar\n", tp.c_str(), kCategories);
+                    XLOG("[ExtraLimits] %s: %d extra number(s) added to the small Status Bar\n",
+                         tp.c_str(), kCategories);
                 } else {
-                    XLOG("[ExtraLimits] %s: the small Status Bar's table was not extended (%d column(s), %d cell(s))\n",
-                         tp.c_str(), static_cast<int>(table->_columnCount), static_cast<int>(table->_cells._size));
+                    XLOG("[ExtraLimits] %s: the small Status Bar's table was not extended "
+                         "(%d column(s), %d cell(s))\n",
+                         tp.c_str(), static_cast<int>(table->_columnCount),
+                         static_cast<int>(table->_cells._size));
                 }
                 continue;
             }
@@ -1438,7 +1447,9 @@ static void ExtendTownHallTables() {
         // table whose height is under N hides the last groups. Any other cell, or no limit group, means
         // another layout. The extra groups go in the rows after the N.
         for (int32_t i = 0; i < table->_cells._size; ++i) {
-            const std::string p = table->_cells._data[i].desc != nullptr ? PathOf(table->_cells._data[i].desc) : std::string();
+            const std::string p = table->_cells._data[i].desc != nullptr
+                ? PathOf(table->_cells._data[i].desc)
+                : std::string();
             if (EndsWith(p, ":limit0")) {
                 if (ExtendTwoColumnTable(table, factory, p.substr(0, p.size() - 6))) {
                     ++patched;
@@ -1569,14 +1580,19 @@ void AddTownHallRows(UI::DialogController* owner) {
     }
 }
 
-// The same for a window the game builds from a UIDescription (the toolbar's Limits window): called at the end of
-// UIDescription::AddControllers. A window without the group limit<kFirstOrdinal> is no Limits window and gets nothing.
+// The same for a window the game builds from a UIDescription (the toolbar's Limits window): called at the
+// end of UIDescription::AddControllers. A window without the group limit<kFirstOrdinal> is no Limits
+// window and gets nothing.
 void AddLimitsWindowRows(UI::DialogInstance* dialog, ::Object::Base* dataSource) {
     if (!g_ready || dialog == nullptr) {
         return;
     }
     ::Object::ExternalFactory* factory = ::Object::ExternalFactory::_singleton;
-    if (factory == nullptr || dialog->FindElement(System::String(("limit" + std::to_string(kFirstOrdinal)).c_str())).Get() == nullptr) {
+    if (factory == nullptr) {
+        return;
+    }
+    const std::string firstGroup = "limit" + std::to_string(kFirstOrdinal);
+    if (dialog->FindElement(System::String(firstGroup.c_str())).Get() == nullptr) {
         return;
     }
     int added = 0;
@@ -1603,10 +1619,12 @@ void AddLimitsWindowRows(UI::DialogInstance* dialog, ::Object::Base* dataSource)
             continue;
         }
         dialog->AddController(ResourceLimitUI::TypeId(), dataSource,
-                              ::Object::ExternalPtr<UI::DialogControllerConfig>(const_cast<UI::DialogControllerConfig*>(
-                                  static_cast<const UI::DialogControllerConfig*>(cfg))),
-                              ::Object::ExternalPtr<UI::ElementDescription>(const_cast<UI::ElementDescription*>(
-                                  static_cast<const UI::ElementDescription*>(element))),
+                              ::Object::ExternalPtr<UI::DialogControllerConfig>(
+                                  const_cast<UI::DialogControllerConfig*>(
+                                      static_cast<const UI::DialogControllerConfig*>(cfg))),
+                              ::Object::ExternalPtr<UI::ElementDescription>(
+                                  const_cast<UI::ElementDescription*>(
+                                      static_cast<const UI::ElementDescription*>(element))),
                               System::String(group.c_str()));
         ++added;
     }

@@ -69,12 +69,12 @@ static constexpr float kFtoC_Den        = 9.0f;    // DAT_1401721ac
 // (`MOV RAX,[RAX]; MOV [R15+x],RAX`, no IsDerivedFrom).
 // ============================================================
 //
-// EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the controller's own container is searched
-// first. A dialog can hold two status bars (a mod puts a small one on the minimized page); both name their
-// elements alike, and a dialog-wide search would hand the second bar the first bar's elements, so its own
-// would never be updated. Names the container does not hold (the status icons and the title live in the title
-// bar, outside it) are found dialog-wide as before. With one status bar the result is the same as retail's: no
-// retail name occurs twice.
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the controller's own container is
+// searched first. A dialog can hold two status bars (a mod puts a small one on the minimized page); both
+// name their elements alike, and a dialog-wide search would hand the second bar the first bar's elements,
+// so its own would never be updated. Names the container does not hold (the status icons and the title
+// live in the title bar, outside it) are found dialog-wide as before. With one status bar the result is the
+// same as retail's: no retail name occurs twice.
 template <class T>
 static T* FindNamed(StatusBarUI* self, const System::String& name) {
     if (self->_container != nullptr) {

@@ -166,8 +166,8 @@ void UIDescription::AddControllers(UI::DialogInstance* const* dialog, Object::Ba
             Object::ExternalPtr<UI::DialogControllerConfig>(entry.config),       // controllerConfig
             Object::InternalPtr<UI::Element>(tabPage.Get()));                   // tab page element
     }
-    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the extra limit rows of the toolbar's Limits
-    // window, when its template has their groups and the extra limit categories are on
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the extra limit rows of the
+    // toolbar's Limits window, when its template has their groups and the extra limit categories are on
     Ext::ExtraLimits::AddLimitsWindowRows(*dialog, dataSource);
 }
 
