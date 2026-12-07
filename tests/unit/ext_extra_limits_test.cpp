@@ -308,6 +308,28 @@ UNIT_TEST(ext_extra_limits_state_travels_in_the_tail) {
     InstallText("");
 }
 
+UNIT_TEST(ext_extra_limits_the_reset_follows_the_lock_owner) {
+    // A reload can lock the new loop before the old one is destroyed. The old loop's unlock must not wipe
+    // the limits the new town just decoded.
+    Reset();
+    int oldGame = 0;
+    int newGame = 0;
+    Ext::State s = ResolveText("ext.extra_flags_limits=1\n");
+    Ext::Install(s, Ext::Profile::PerEntry, false);
+    Ext::LockForGame(&oldGame);
+    Ext::LockForGame(&newGame);
+    SetLimit(4, 777);
+    const std::vector<uint8_t> payload = Payload();
+    Reset();
+    CHECK(Codec().decode(payload.data(), payload.size(), 2));
+    CHECK_EQ(Current().limit[4], 777);
+    Ext::UnlockForGame(&oldGame);                                     // not the owner: ignored
+    CHECK_EQ(Current().limit[4], 777);
+    Ext::UnlockForGame(&newGame);                                     // the owner: the town is over
+    CHECK(Current() == Limits());
+    InstallText("");
+}
+
 UNIT_TEST(ext_extra_limits_row_names_give_ledger_slots) {
     using namespace Ext::ExtraLimits;
     CHECK_EQ(OrdinalOfRowName("Dialog/TownHall.rsc:resourceLimitConfigCustom10"), kFirstOrdinal);
