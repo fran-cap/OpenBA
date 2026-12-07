@@ -365,6 +365,14 @@ const Entry kEntries[] = {
       "The camera no longer slides up and to the left while another window has the focus, or for a "
       "moment when you switch away from the game and back.",
       0, [](State& s) -> bool& { return s.fix.edge_scroll_focus; } },
+    // PILESINGLEGROUP (docs/retail_bugs.md section 38): a stockpile reads the second
+    // mesh group of a stored good's model with no test of the group count. With the row on a model with one
+    // group shows its own mesh as the pile, and one with none shows nothing. Render only; nothing saved.
+    { "pile_single_group", Tier::Fix, Class::None, true,
+      "Piles for goods with one mesh",
+      "A good whose model has no pile meshes shows its own mesh in a stockpile instead of crashing "
+      "the game.",
+      0, [](State& s) -> bool& { return s.fix.pile_single_group; } },
 
     // Extensions. Each one adds a field to Ext::Extensions and a row here:
     // Tier::Extension, its Class, default true for class A / false for B or C, and for class B or C its

@@ -612,7 +612,26 @@ def draw_edge_scroll_focus(px):
     ])
 
 
+def draw_pile_single_group(px):
+    # a heap of goods on a ground line (a pile shown for a good with one mesh)
+    _paint(px, [
+        "............",
+        "............",
+        ".....##.....",
+        "....####....",
+        "...######...",
+        "..########..",
+        ".##########.",
+        "############",
+        "............",
+        "############",
+        "............",
+        "............",
+    ])
+
+
 ICONS = {
+    "pile_single_group": ("fix", draw_pile_single_group),   # a heap of goods on a ground line
     "edge_scroll_focus": ("fix", draw_edge_scroll_focus),   # a view held in its frame, an arrow to the top left corner
     "stable_order": ("fix", draw_stable_order),     # three figures, numbered 1 2 3
     "reflection_hills": ("fix", draw_reflection_hills),   # a hill and its reflection under a water line
