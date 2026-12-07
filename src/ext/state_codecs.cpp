@@ -8,6 +8,7 @@
 #include "ext/savetail.h"
 
 #include "ext/restricted_foods/restricted_foods.h"   // RestrictedFoods::Codec()
+#include "ext/extra_limits/extra_limits.h"   // ExtraLimits::Codec()
 #include "ext/item_priority/item_priority.h"   // ItemPriority::Codec()
 #include "ext/item_limits/item_limits.h"   // ItemLimits::Codec()
 #include "ext/trader_request/trader_request.h"   // TraderRequest::Codec()
@@ -31,6 +32,7 @@ const StateCodec* const* Codecs(int& n) {
         &TraderRequest::Codec(),
         &StorageFilter::Codec(),
         &ToolNames::Codec(),
+        &ExtraLimits::Codec(),
         &FamilyTree::Codec(),
         &MapOverlays::Codec(),
         &WinterIce::WalkCodec(),

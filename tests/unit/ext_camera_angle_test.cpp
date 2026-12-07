@@ -114,8 +114,8 @@ UNIT_TEST(ext_camera_angle_pitch_stays_inside_retail_ceiling) {
 }
 
 // The Extensions dialog's Experimental tab (registry.h Experimental, ruled 2026-11-08): the phone rows and staggered
-// passes, the lighter far trees while their look is judged (LEAF_LOD.md) and terrain_late, nothing else. Only where
-// a row is listed changes.
+// passes, the lighter far trees while their look is judged (LEAF_LOD.md), terrain_late and extra_flags_limits
+// (EXTRAFLAGSLIMITS.md), nothing else. Only where a row is listed changes.
 UNIT_TEST(ext_registry_experimental_rows) {
     int n = 0;
     for (int i = 0; i < Ext::EntryCount(); ++i) {
@@ -126,9 +126,10 @@ UNIT_TEST(ext_registry_experimental_rows) {
         CHECK(std::strcmp(e.id, "touch_mode") == 0 || std::strcmp(e.id, "touch_pointer") == 0 ||
               std::strcmp(e.id, "phone_menu") == 0 || std::strcmp(e.id, "staggered_passes") == 0 ||
               std::strcmp(e.id, "leaf_lod") == 0 || std::strcmp(e.id, "terrain_late") == 0 ||
-              std::strcmp(e.id, "render_pipe_replay") == 0);   // SMOOTHREPLAY: off, while Vulkan and the phone are looked at
+              std::strcmp(e.id, "render_pipe_replay") == 0 ||   // SMOOTHREPLAY: off while looked at
+              std::strcmp(e.id, "extra_flags_limits") == 0);   // EXTRAFLAGSLIMITS.md: bacc mods, a first run
     }
-    CHECK(n == 7);
+    CHECK(n == 8);
     CHECK(!Ext::FindEntry("render_pipe_replay")->defaultOn);
     CHECK(!Ext::Experimental(*Ext::FindEntry("camera_angle")));
     CHECK(!Ext::Experimental(*Ext::FindEntry("fps_cap")));

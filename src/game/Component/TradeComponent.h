@@ -163,6 +163,11 @@ public:
 
     // ---- non-virtual members (retail addresses; B.4 COMP-f) ----
     void Setup();                                                       // 0x14005c220
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the description may list more goods
+    // groups than this post's orders (a save from before, or groups the extension appended): add the
+    // missing orders, amount 0.
+    // A no-op while the row is not ready. tradecomponent.cpp.
+    void ExtSyncBuyOrders();
     int  PickMerchantTier();                                            // 0x14005b4f0
     void ArmMerchantTimer();                                            // 0x14005b450
     void BuildMerchantManifest();                                       // 0x14005b580

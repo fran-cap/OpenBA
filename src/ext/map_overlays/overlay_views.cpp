@@ -31,6 +31,7 @@
 //             count FishingComponent stamps and FishingWork samples).
 //   Land      one LandClass per tile, by the placement tool's own cell test (land_class.h).
 // ============================================================================
+#include "ext/extra_flags/extra_flags.h"
 #include "ext/map_overlays/map_overlays.h"
 #include "ext/map_overlays/land_class.h"
 #include "ext/map_overlays/overlay_views_internal.h"
@@ -81,10 +82,12 @@ constexpr int kMaxRadius = 512;           // a radius past this is a broken desc
 struct MaterialInfo {
     std::string path;   // lower case
     uint32_t flags = 0;
+    uint32_t side = 0;  // ext.extra_flags_limits' side flags (Custom10..30); 0 with that row off
 };
 
 std::unordered_map<const RawMaterialDescription*, MaterialInfo> s_materials;   // per loaded material
 std::unordered_map<std::string, uint32_t> s_flagsByPath;                       // lower-case path -> _flags
+std::unordered_map<std::string, uint32_t> s_sideByPath;                        // lower-case path -> side mask
 bool s_flagsWalked = false;
 std::unordered_map<const ComponentDescription*, const RawMaterialDescription*> s_materialOf;   // template -> material
 
@@ -116,6 +119,7 @@ const MaterialInfo& InfoOf(const RawMaterialDescription* m) {
     MaterialInfo info;
     info.path = LowerPath(m);
     info.flags = m->_flags;
+    info.side = ExtraFlags::MaterialExt(m);
     return s_materials.emplace(m, info).first->second;
 }
 
@@ -154,6 +158,7 @@ void WalkMaterials() {
         const RawMaterialDescription* m = static_cast<const RawMaterialDescription*>(prev);
         const MaterialInfo& info = InfoOf(m);
         s_flagsByPath[info.path] = info.flags;
+        s_sideByPath[info.path] = info.side;
     }
 }
 
@@ -162,14 +167,16 @@ struct ResourceFilter {
     bool all = true;
     std::string path;     // lower case; wins over flags
     uint32_t flags = 0;
+    uint32_t side = 0;
 
     explicit ResourceFilter(const Selection& s) {
         if (!s.resourcePath.empty()) {
             all = false;
             path = Lower(s.resourcePath.c_str());
-        } else if (s.categoryFlags != 0) {
+        } else if (s.categoryFlags != 0 || s.categorySide != 0) {
             all = false;
             flags = s.categoryFlags;
+            side = s.categorySide;
         }
     }
 
@@ -184,7 +191,7 @@ struct ResourceFilter {
         if (!path.empty()) {
             return info.path == path;
         }
-        return (info.flags & flags) != 0;
+        return (info.flags & flags) != 0 || (info.side & side) != 0;
     }
 };
 
@@ -601,7 +608,7 @@ void BuildLand(int size, std::vector<float>& out) {
 
 void BuildResourceMask(const Selection& s, const std::vector<std::string>& resources, std::vector<uint8_t>& mask) {
     mask.clear();
-    if (s.resourcePath.empty() && s.categoryFlags == 0) {
+    if (s.resourcePath.empty() && s.categoryFlags == 0 && s.categorySide == 0) {
         return;
     }
     const std::string path = Lower(s.resourcePath.c_str());
@@ -616,7 +623,10 @@ void BuildResourceMask(const Selection& s, const std::vector<std::string>& resou
             continue;
         }
         const auto it = s_flagsByPath.find(entry);
-        mask[i] = it != s_flagsByPath.end() && (it->second & s.categoryFlags) != 0 ? 1 : 0;
+        const auto sideIt = s_sideByPath.find(entry);
+        const bool real = it != s_flagsByPath.end() && (it->second & s.categoryFlags) != 0;
+        const bool extra = sideIt != s_sideByPath.end() && (sideIt->second & s.categorySide) != 0;
+        mask[i] = real || extra ? 1 : 0;
     }
     // A filter that matches nothing must not read as "every resource" (the empty mask).
     if (mask.empty()) {
@@ -627,6 +637,7 @@ void BuildResourceMask(const Selection& s, const std::vector<std::string>& resou
 void ForgetMaterials() {
     s_materials.clear();
     s_flagsByPath.clear();
+    s_sideByPath.clear();
     s_flagsWalked = false;
     s_materialOf.clear();
 }

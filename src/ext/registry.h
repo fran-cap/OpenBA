@@ -185,6 +185,10 @@ struct Extensions {
     // class C: src/ext/map_overlays/ (docs/extensions/handins/MAPOVERLAYS.md); data views in the map window,
     // the production / consumption / traffic history kept in the save
     bool map_overlays = false;
+    // class C: src/ext/extra_flags/ and src/ext/extra_limits/ (docs/extensions/handins/EXTRAFLAGSLIMITS.md,
+    // EXTRAFLAGSLIMITS.md); 21 more storage flags and 21 more ResourceLimit categories, both named
+    // Custom10..30, read from the objects a mod compiled with bacc's /extraflags
+    bool extra_flags_limits = false;
     bool spread_warmth = false; // class B: src/ext/spread_warmth/ (docs/extensions/handins/HITCH_PFBURST.md)
     bool async_save_compress = false; // class A: src/ext/async_save_compress/, seam IO::CompressedStream::_extAsyncCompress (docs/extensions/handins/HITCH_SAVE.md)
     bool drain_split = false; // class B: src/ext/drain_split/ (docs/extensions/handins/HITCH_DRAINSPLIT.md)
@@ -514,8 +518,9 @@ ExtraModsProvider SaveModsProvider();
 bool ValidId(const char* id);
 
 // The rows the Extensions dialog lists on its "Experimental" tab instead of Optional / Default (maintainer
-// ruling 2026-11-08): the phone extensions (touch_mode, touch_pointer, phone_menu), staggered_passes, leaf_lod
-// and terrain_late. Only where the row is shown changes; its class, default and behaviour are its own.
+// ruling 2026-11-08): the phone extensions (touch_mode, touch_pointer, phone_menu), staggered_passes,
+// leaf_lod, terrain_late, render_pipe_replay and extra_flags_limits (a new kind of mod data, compiled by
+// bacc: its first run). Only where the row is shown changes; its class, default and behaviour are its own.
 bool Experimental(const Entry& e);
 
 // The load notice (SaveLoadDialog::DoLoad, block EXTSAVE). A save's mod-list

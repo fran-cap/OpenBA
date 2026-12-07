@@ -51,6 +51,7 @@
 #include "Component/RawMaterialDescription.h"   // X::TypeId() (B.3.9 CG2)
 #include "Component/ComponentDescription.h"
 #include "Component/TradeComponent.h"
+#include "ext/extra_limits/extra_limits.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -128,9 +129,11 @@ int TradeComponent::GetResourcePrice(const ComponentDescription* resource) const
     const int32_t base = vd ? vd->_baseValue : 0;        // retail: *(int*)(0 + 0x40)
 
     int32_t result;
-    if ((mask14 & flags) != 0) {
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the table can give a merchant side
+    // flags (extra_limits.h, TradeLine); retail's test otherwise.
+    if (Ext::ExtraLimits::MerchantMatches(&m, Ext::ExtraLimits::MerchantMask::Want, mask14, rawMat)) {
         result = base;
-    } else if ((mask18 & flags) != 0) {
+    } else if (Ext::ExtraLimits::MerchantMatches(&m, Ext::ExtraLimits::MerchantMask::Buy, mask18, rawMat)) {
         result = static_cast<int32_t>(static_cast<float>(base) * kTradeDiscount);
     } else {
         result = 0;

@@ -59,6 +59,7 @@
 #include "Entity/CitizenBehavior.h"   // the town's raw-material list (+0x110 / +0x118)
 // EXT SEAM (NOT RETAIL, docs/extensions/handins/TRADERREQUEST.md): ext.trader_request (class C), the request row
 #include "ext/trader_request/trader_request.h"
+#include "ext/extra_limits/extra_limits.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
 
 
 // Retail's sell/buy tables call the min/max setter through exe .rdata dispatch slot
@@ -805,6 +806,40 @@ void TradeUI::OnCreated() {
     _sortCombo = TradeUI_FindTypedElement<UI::ComboElement>(_container, "sortCombo");
     _sortCombo->SetElementId(199);   // 0xC7
     _sortCombo->SetCurrentItem(0);
+
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the post may list more goods groups
+    // than its dialog has rows for (the Custom8 / Custom9 a mod lists, the groups the extension appended).
+    // Size the table to the groups, one row each, from the cells it already has (a row is a cell for each
+    // column: the up / down buttons, the label, the spinner), and bring the post's orders up to the groups.
+    {
+        TradeDescription* td = ::Object::IsDerivedFromNullSafe(trade->_description,
+            TradeDescription::TypeId())
+            ? static_cast<TradeDescription*>(trade->_description) : nullptr;
+        trade->ExtSyncBuyOrders();
+        const int cols = _tablePurchase->_columnCount;
+        if (Ext::ExtraLimits::g_ready && td != nullptr && cols > 0 && cols <= 8
+                && td->_pairCount > _tablePurchase->_rowCount &&
+            _tablePurchase->ChildCount() >= cols) {
+            const UI::ElementDescription* columnTemplate[8] = {};
+            for (int c = 0; c < cols; ++c) {
+                UI::Element* first = _tablePurchase->Child(c).Get();
+                columnTemplate[c] = first != nullptr ? first->_description : nullptr;
+            }
+            bool all = true;
+            for (int c = 0; c < cols; ++c) {
+                all = all && columnTemplate[c] != nullptr;
+            }
+            if (all) {
+                _tablePurchase->SetSize(td->_pairCount, cols);
+                const int cells = _tablePurchase->ChildCount();
+                for (int i = 0; i < cells; ++i) {
+                    ::Object::InternalPtr<UI::Element> clone;
+                    columnTemplate[i % cols]->CreateInstance(&clone, _dialog->_dialog);
+                    _tablePurchase->SetChild(&clone, i);
+                }
+            }
+        }
+    }
 
     // --- Phase 2: Build tablePurchase row array (stride 0x20, 4 elements per row) ---
     // tablePurchase uses FLAT indexing with stride 3 per logical row:
@@ -1823,6 +1858,11 @@ void TradeUI::RefreshOrderDisplay() {
     int iVar7 = 0;
 
     int orderCount = trade->buyOrders._size;
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): a save with more orders than this
+    // dialog has rows
+    if (orderCount > _orderRows._size) {
+        orderCount = _orderRows._size;
+    }
     if (orderCount <= 0) return;
 
     for (int64_t idx = 0; idx < orderCount; idx++) {
@@ -1845,6 +1885,14 @@ void TradeUI::RefreshOrderDisplay() {
         bool isTradeDesc = ::Object::IsDerivedFromNullSafe(description, TradeDescription::TypeId());
         TradeDescription* tradeDesc = isTradeDesc
             ? static_cast<TradeDescription*>(description) : nullptr;
+
+        // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): an order whose group this
+        // description no longer lists (the row was off when the
+        // post was loaded) has no row to show
+        if (tradeDesc == nullptr || typeIdx < 0 || typeIdx >= tradeDesc->_pairCount) {
+            iVar7++;
+            continue;
+        }
 
         // Sprite name is at pairs + (typeIdx*3 + 1)*8 (the 0x18-stride pair array)
         TradeGoodsCategory* entriesBase = tradeDesc->_pairs;
@@ -1881,7 +1929,7 @@ void TradeUI::RefreshOrderDisplay() {
         if (idx == 0) {
             uiEntry.upButton->Enable(false);
         } else {
-            if (iVar7 == trade->buyOrders._size - 1) {
+            if (iVar7 == orderCount - 1) {   // retail: _size - 1; orderCount unless clamped
                 uiEntry.downButton->Enable(false);
             }
         }

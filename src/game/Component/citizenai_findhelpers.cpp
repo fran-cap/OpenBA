@@ -85,6 +85,7 @@
 #include "Component/exe_bodies.h"
 #include "Action/exe_bodies.h"
 #include "Work/exe_bodies.h"
+#include "ext/extra_flags/extra_flags.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
 
 namespace {
 
@@ -382,7 +383,13 @@ ComponentEntity** CitizenBehavior::FindAdultTarget(ComponentEntity** found, uint
                             mask = s->rawMaterialFlags;
                         }
                         uint32_t radiusFlags = static_cast<RawMaterialDescription*>(rawMat)->_flags;   // [rawMat+0x5c], no test
-                        if ((radiusFlags & mask) != 0) {
+                        if ((radiusFlags & mask) != 0 ||
+                            // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the side
+                            // masks
+                            (Ext::ExtraFlags::g_on &&
+                             Ext::ExtraFlags::LocationAccepts(
+                                 static_cast<RawMaterialDescription*>(rawMat), derived,
+                                 static_cast<StorageLocationComponent*>(storC)))) {
                             float vec[4] = {0, 0, 0, 0};
                             // 2nd StorageLocationComponent scan over the entity (cost source)
                             Component* costComp = cand->FindComponent<StorageLocationComponent>();

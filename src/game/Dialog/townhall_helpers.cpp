@@ -166,6 +166,13 @@ const rtcoll::ArraySpec kSpec_ProfessionRow = {          // exe 0x140015800
 int CitizenBehavior::QueryProductionStat(int seriesIdx, int startTick, int endTick) const {
     const Collection::Array<int32_t>* seriesBase = statHistory._data;
     if (!seriesBase) return 0;
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the history has series for
+    // retail's 21 categories only (71 arrays). The Town Hall asks for one per row of its Limits table, and
+    // a mod that adds rows for the extra categories makes it ask past the end: no history for those, so 0.
+    // Retail never asks for an index outside the array.
+    if (seriesIdx < 0 || seriesIdx >= statHistory.GetSize()) {
+        return 0;
+    }
     const Collection::Array<int32_t>& series = seriesBase[seriesIdx];
     const int32_t* data = series.GetData();
     int count = series.GetSize();

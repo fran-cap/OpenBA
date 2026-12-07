@@ -35,6 +35,7 @@
 #include <new>  // ENDGAME B.3.6 UI callers (K3)
 #include "ui/SpinnerElement.h"  // ENDGAME B.3.6 UI callers round 2 (K3)
 #include "Dialog/ResourceLimitUIConfig.h"   // X::TypeId() (B.3.9 CG2)
+#include "ext/extra_limits/extra_limits.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
 #include "ext/high_limits/high_limits.h"   // EXT SEAM ext.high_limits (class B): the spinner range (NOT RETAIL)
 // EXT SEAM (NOT RETAIL, docs/extensions/handins/ITEMLIMITS.md): ext.item_limits (class C), the item rows of a
 // workshop panel that has no ConsumeProduceUI
@@ -58,6 +59,12 @@ static int GetResourceLimitByIdx(int resourceIndex) {
     if (!subObj) return 0;
     ProfessionResourceEntry* arrayBase = subObj->professionResources._data;
     if (!arrayBase) return 0;
+    // EXT SEAM (ext.extra_flags_limits, NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): a mod's
+    // row for an extra category has index -1 while the row is off, and the ledger is retail's 21 entries
+    // then. Retail never asks outside the ledger.
+    if (resourceIndex < 0 || resourceIndex >= subObj->professionResources._size) {
+        return 0;
+    }
     return arrayBase[resourceIndex].maxCount;
 }
 
@@ -69,7 +76,17 @@ static void SetResourceLimitByIdx(int resourceIndex, int value) {
     if (!subObj) return;
     ProfessionResourceEntry* arrayBase = subObj->professionResources._data;
     if (!arrayBase) return;
+    // EXT SEAM, as above
+    if (resourceIndex < 0 || resourceIndex >= subObj->professionResources._size) {
+        return;
+    }
     arrayBase[resourceIndex].maxCount = value;
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the extra categories' limits live
+    // in the extension's own state (the save tail, the extension window's page), which BeginFrame copies into
+    // the ledger each frame;
+    // an edit here has to reach it or it is undone.
+    if (resourceIndex >= Ext::ExtraLimits::kFirstOrdinal && Ext::ExtraLimits::g_ready)
+        Ext::ExtraLimits::SetLimit(resourceIndex - Ext::ExtraLimits::kFirstOrdinal, value);
 }
 
 // Read the live default/limit for a row (used by the trace).
@@ -100,7 +117,10 @@ namespace resourcelimitui_sa {
     // The ledger entry this row edits: the config's resource index, used as retail uses it, with no
     // bound.
     int IdxFor(ResourceLimitUI* self) {
-        return ConfigOf(self)->_resourceIndex;
+        const ResourceLimitUIConfig* config = ConfigOf(self);
+        // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): a mod's row named for an extra
+        // category reads and writes its own ledger entry.
+        return Ext::ExtraLimits::RowIndex(config, config->_resourceIndex);
     }
     void Trace([[maybe_unused]] const char* slot, ResourceLimitUI* self, [[maybe_unused]] int idx) {
         static int n=0; if (n>=24) return; ++n;
@@ -123,6 +143,14 @@ void ResourceLimitUI::OnCreated() {
     if (!dialogElem) return;
     System::String nameStr("editLimit");
     this->editLimit = static_cast<UI::SpinnerElement*>(dialogElem->FindElement(nameStr).Get());
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): a workshop gated by an extra
+    // category shows that category's name and icon.
+    if (Ext::ExtraLimits::g_ready && resourceIndex >= Ext::ExtraLimits::kFirstOrdinal)
+        Ext::ExtraLimits::StyleWorkshopRow(dialogElem, resourceIndex - Ext::ExtraLimits::kFirstOrdinal);
+    else if (Ext::ExtraLimits::g_ready && resourceIndex >= Ext::ExtraLimits::kFirstRealOrdinal)
+        // Custom0..9, when the UI mod names them
+        Ext::ExtraLimits::StyleWorkshopRowReal(dialogElem,
+            resourceIndex - Ext::ExtraLimits::kFirstRealOrdinal);
     UI::SpinnerElement* spinner = this->editLimit;
     if (!spinner) return;
     spinner->SetElementId(0x3039);

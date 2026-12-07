@@ -78,6 +78,7 @@
 #include "utility/PerlinNoise.h"        // RtUtility_PerlinNoise_Ctor
 #include "Entity/ComponentEntity.h"   // B4 S4 RT2: InternalPtr<ComponentEntity>::Get() needs the class complete
 #include "ext/registry.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTSCAFFOLD.md): Ext::LockForGame
+#include "ext/extra_flags/extra_flags.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
 // EXT SEAM (NOT RETAIL, docs/extensions/handins/RESTRICTEDFOODS.md): Ext::SaveTail::ResetAllState, a
 // class C extension's state
 #include "ext/savetail.h"
@@ -1228,6 +1229,11 @@ void GameUpdateLoop::Load() {
                 if (startCfg && playerCtrl && game && dim > 0) {
                     float camPos[3] = { 0, 0, 0 };
                     LoadTime::Stamp("gul.starttown");   // NOT RETAIL: print-only (camera + entity spawn)
+                    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): a mod's flag
+                    // changes (ext.extra_flags_limits) must be in place before the start town fills its
+                    // stores, or the start quantities are sorted by the file's flags. Idempotent with the
+                    // per-frame call.
+                    Ext::ExtraFlags::BeginFrame();
                     StartTown_ComputeCamera(startCfg, game, camPos);
                     playerCtrl->target.x = camPos[0];   // +0x1c
                     playerCtrl->target.y = camPos[1];   // +0x20

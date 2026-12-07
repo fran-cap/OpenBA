@@ -86,6 +86,7 @@
 #include "ext/autotrade_free_goods/autotrade_free_goods_rule.h"   // fix.autotrade_free_goods
 #include "ext/map_overlays/map_overlays.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPOVERLAYS.md): ext.map_overlays
 #include "ext/trader_request/trader_request.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/TRADERREQUEST.md): ext.trader_request
+#include "ext/extra_limits/extra_limits.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
 
 namespace {
 
@@ -404,6 +405,9 @@ void TradeComponent::BuildMerchantManifest() {
 // declarations).
 void TradeComponent::AutoTrade() {
     ExtendMerchantStay();
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): orders for the goods groups
+    // the extension appended.
+    ExtSyncBuyOrders();
 
     StorageComponent* storage = _entity->FindComponent<StorageComponent>();   // 0x140006270
 
@@ -449,7 +453,11 @@ void TradeComponent::AutoTrade() {
                 RawMaterialDescription* rawMat =
                     FindSubDescription<RawMaterialDescription>(line.good);   // cell 0x1401c7cb8 (D5)
                 if (!rawMat) continue;
-                if ((rawMat->_flags & orderMask) == 0) continue;
+                // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): an appended group
+                // matches by side flag
+                if (!Ext::ExtraLimits::OrderMatches(orderMask, rawMat)) {
+                    continue;
+                }
                 StackArrayPush(candidates, static_cast<int32_t>(k), 4);
                 availQty += line.stock;
             }

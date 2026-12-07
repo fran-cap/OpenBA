@@ -46,6 +46,8 @@
 #include "Game/PlayerToolManager.h"
 #include "system/MemoryAllocator.h"   // System::MemoryAllocator
 #include "ext/registry.h"              // Ext::Fix().statusbar_empty_town
+#include "ext/extra_limits/extra_limits.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
+#include <string>
 
 // CitizenUI_UpdateIconDisplay_Impl is in the shared header Dialog/citizen_icon_helpers.h;
 // the icon group's Init (0x14006abf0) is TownHall_GroupRatingInit (Dialog/RatingGroup.h).
@@ -66,8 +68,21 @@ static constexpr float kFtoC_Den        = 9.0f;    // DAT_1401721ac
 // most of its finds: DialogInstance::FindElement and the result taken as it is
 // (`MOV RAX,[RAX]; MOV [R15+x],RAX`, no IsDerivedFrom).
 // ============================================================
+//
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the controller's own container is
+// searched first. A dialog can hold two status bars (a mod puts a small one on the minimized page); both
+// name their elements alike, and a dialog-wide search would hand the second bar the first bar's elements,
+// so its own would never be updated. Names the container does not hold (the status icons and the title
+// live in the title bar, outside it) are found dialog-wide as before. With one status bar the result is the
+// same as retail's: no retail name occurs twice.
 template <class T>
 static T* FindNamed(StatusBarUI* self, const System::String& name) {
+    if (self->_container != nullptr) {
+        UI::Element* inside = self->_container->FindElement(name).Get();
+        if (inside != nullptr) {
+            return static_cast<T*>(inside);
+        }
+    }
     return static_cast<T*>(self->_dialog->FindElement(name).Get());
 }
 template <class T>
@@ -80,7 +95,45 @@ static T* FindNamed(StatusBarUI* self, const char* name) {
 // Element initialization — finds all named UI elements
 // ============================================================
 
+// The extension's own names (numberCustom10..30) go through the same lookup.
+static UI::NumberElement* FindOwnNumber(StatusBarUI* self, const char* name) {
+    return FindNamed<UI::NumberElement>(self, name);
+}
+
 // [5] 0x14007a3d0
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): see OnOpened.
+// The numbers of the extra categories (numberCustom10..30) of each status bar. The object is a fixed size, so
+// they live beside it, one set per controller (a dialog can hold two). A set is claimed in OnOpened; the
+// oldest is reused when all are taken.
+namespace {
+constexpr int kExtraSets = 8;
+struct ExtraNumbers {
+    const StatusBarUI* owner = nullptr;
+    UI::NumberElement* number[Ext::ExtraLimits::kCategories] = {};
+};
+ExtraNumbers s_extraSets[kExtraSets];
+int s_extraNext = 0;
+
+ExtraNumbers* ExtraSetOf(const StatusBarUI* self) {
+    for (ExtraNumbers& set : s_extraSets) {
+        if (set.owner == self) {
+            return &set;
+        }
+    }
+    return nullptr;
+}
+ExtraNumbers& ClaimExtraSet(const StatusBarUI* self) {
+    ExtraNumbers* set = ExtraSetOf(self);
+    if (set == nullptr) {
+        set = &s_extraSets[s_extraNext];
+        s_extraNext = (s_extraNext + 1) % kExtraSets;
+        *set = ExtraNumbers();
+        set->owner = self;
+    }
+    return *set;
+}
+}  // namespace
+
 void StatusBarUI::OnOpened() {
     // --- Date, population, temperature ---
     textSeason        = FindNamed<UI::TextElement>(this, "textSeason");
@@ -100,6 +153,22 @@ void StatusBarUI::OnOpened() {
     numberAlcohol  = FindNamed<UI::NumberElement>(this, "numberAlcohol");
     numberCoal     = FindNamed<UI::NumberElement>(this, "numberCoal");
     numberTextile  = FindNamed<UI::NumberElement>(this, "numberTextile");
+
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the elements a mod's Status Bar
+    // names numberCustom10..30 (the object is a fixed size, so they live beside it, one set per Status Bar;
+    // OnOpened runs for each new one).
+    ExtraNumbers& extra = ClaimExtraSet(this);
+    for (int k = 0; k < Ext::ExtraLimits::kCategories; k++) {
+        const std::string name = "numberCustom" + std::to_string(k + Ext::ExtraLimits::kFirstName);
+        extra.number[k] = FindOwnNumber(this, name.c_str());
+    }
+    {
+        bool any = false;
+        for (int k = 0; k < Ext::ExtraLimits::kCategories; k++) {
+            any = any || extra.number[k] != nullptr;
+        }
+        Ext::ExtraLimits::StatusBarExtras(this, any);
+    }
 
     // --- Custom resource counters (numberCustom0..9) ---
     for (int i = 0; i < 10; i++) {
@@ -370,6 +439,15 @@ void StatusBarUI::OnUpdateLayout() {
         if (numberCustom[k] != nullptr) {
             int value = town->professionResources._data[11 + k].currentCount;
             numberCustom[k]->SetValue(static_cast<int32_t>(value));
+        }
+    }
+
+    // EXT SEAM (ext.extra_flags_limits, NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the
+    // numbers a mod's Status Bar adds for the extra categories, numberCustom10..30; 0 while the row is off.
+    if (const ExtraNumbers* extra = ExtraSetOf(this)) {
+        for (int k = 0; k < Ext::ExtraLimits::kCategories; k++) {
+            if (extra->number[k] != nullptr)
+                extra->number[k]->SetValue(static_cast<int32_t>(Ext::ExtraLimits::StockOf(k)));
         }
     }
 

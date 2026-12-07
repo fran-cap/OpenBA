@@ -61,6 +61,7 @@
 #include "Component/RawMaterialDescription.h"   // X::TypeId() (B.3.9 CG2)
 #include "Component/SelectDescription.h"   // X::TypeId() (B.3.9 CG2)
 #include "Component/TradeComponent.h"
+#include "ext/extra_limits/extra_limits.h"   // EXT SEAM ext.extra_flags_limits (NOT RETAIL)
 #include <cstdint>
 #include "Dialog/exe_bodies.h"
 #include "system/MemoryAllocator.h"   // System::MemoryAllocator::MemAlloc / MemFree
@@ -178,8 +179,12 @@ void TradeComponent::GetBuyEntries(void* outArray) const {
             const RawMaterialDescription* rawMat = static_cast<const RawMaterialDescription*>(
                 FindComp(desc, RawMaterialDescription::TypeId()));
             if (rawMat) {
-                const uint32_t flags = rawMat->_flags;
-                if ((rawMatMask & flags) != 0) AppendPtr(out, desc);
+                // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTRAFLAGSLIMITS.md): the table can give a
+                // merchant side flags (extra_limits.h, TradeLine); retail's test otherwise.
+                if (Ext::ExtraLimits::MerchantMatches(&M, Ext::ExtraLimits::MerchantMask::Sell, rawMatMask,
+                        rawMat)) {
+                    AppendPtr(out, desc);
+                }
             }
         }
 
