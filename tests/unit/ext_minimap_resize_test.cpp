@@ -41,6 +41,48 @@ UNIT_TEST(ext_minimap_resize_drag_grows_right_and_down) {
     CHECK(DraggedSize(192, 0, 0, 192) == 192);
 }
 
+UNIT_TEST(ext_minimap_resize_size_fits_the_screen) {
+    // the room is the UI's side less the window's frame: 1080p at a UI scale of 1.5 is 720 units high
+    CHECK(RoomAlong(720, 192 + 90, 192) == 630);
+    CHECK(RoomAlong(0, 282, 192) == kNoRoom);          // no UI size yet
+    CHECK(RoomAlong(720, 0, 192) == kNoRoom);          // the window is not laid out yet
+    CHECK(RoomAlong(720, 282, 0) == kNoRoom);          // nor the picture
+    CHECK(Clamp(1024, 192, 630) == 630);               // a drag that would run past the screen edge
+    CHECK(Clamp(400, 192, 630) == 400);                // room to spare: the size stays
+    CHECK(Clamp(1024, 192, kNoRoom) == kMaxSize);      // room unknown: the fixed limit alone
+    CHECK(MaxFor(192, 100) == 192);                    // a screen too small never takes a window below its own size
+    CHECK(MaxFor(370, 100) == 370);
+    CHECK(MaxFor(1500, 900) == 1500);                  // a mod's bigger window stays as it was made
+    CHECK(MaxFor(192, 50) == 192);
+    CHECK(Clamp(50, 192, 630) == kMinSize);            // the floor is the same
+    CHECK(DraggedSize(192, 800, 800, 192, 500) == 500);
+    CHECK(DraggedSize(300, -20, -20, 192, 500) == 280);
+}
+
+UNIT_TEST(ext_minimap_resize_stored_size_is_cut_to_the_screen) {
+    CHECK(FromSetting(1024, 192, 630) == 630);         // saved on a big screen, opened on a small one
+    CHECK(FromSetting(400, 192, 630) == 400);
+    CHECK(FromSetting(0, 192, 100) == 192);            // none of the user's own: the window's size, as made
+    CHECK(FromSetting(99999, 192, 630) == 192);        // a bad file is still a bad file
+    CHECK(FromSetting(300, 192, 150) == 192);          // so little room the window's own size is all there is
+}
+
+UNIT_TEST(ext_minimap_resize_grip_is_finger_sized_on_touch) {
+    CHECK(GripSide(false, 40) == kGripDrawn);
+    CHECK(GripSide(true, 40) == 40);
+    CHECK(GripSide(true, 10) == kGripDrawn);           // never smaller than it is drawn
+    CHECK(kGripSlack > 0);
+}
+
+UNIT_TEST(ext_minimap_resize_double_press_resets) {
+    CHECK(IsDoublePress(150, 0, 0));
+    CHECK(IsDoublePress(kDoubleMs, 3, -3));
+    CHECK(!IsDoublePress(kDoubleMs + 1, 0, 0));        // too slow: two single presses
+    CHECK(!IsDoublePress(-1, 0, 0));                   // no press before
+    CHECK(!IsDoublePress(100, kDoubleSlop + 1, 0));    // the second one landed elsewhere
+    CHECK(!IsDoublePress(100, 0, -(kDoubleSlop + 1)));
+}
+
 UNIT_TEST(ext_minimap_resize_drag_stays_in_limits) {
     CHECK(DraggedSize(192, -1000, -1000, 192) == kMinSize);
     CHECK(DraggedSize(700, 1000, 1000, 192) == kMaxSize);

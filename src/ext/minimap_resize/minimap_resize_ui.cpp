@@ -24,10 +24,15 @@
 #include "Dialog/MapUI.h"
 #include "Game/GameUpdateLoop.h"
 
+#include "video/Device.h"
+
 #include "ext/minimap_resize/minimap_resize.h"
 #include "ext/minimap_resize/minimap_resize_ui.h"
+#include "ext/phone_menu/size_math.h"   // kTouchSide: a finger-sized control's side
 #include "ext/registry.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 
@@ -52,12 +57,54 @@ struct State {
     int32_t startSize = kRetailSize;
     int32_t startX = 0;                      // the mouse at the press, in the window's own coordinates
     int32_t startY = 0;
+    int32_t gripSide = kGripDrawn;           // the grip's side now (a finger's under touch)
+    int64_t lastPressMs = -1;                // the last press on the grip (steady clock), -1 for none
+    int32_t lastPressX = 0;
+    int32_t lastPressY = 0;
 };
 State g;
 
+int64_t NowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+// What the screen leaves the picture: the UI's side (the back buffer times the UI scale, the space the UI is
+// laid out in) less the window's frame, on the tighter of the two sides. The frame is read from the layout:
+// the window's size less the picture's, both from the same pass. kNoRoom until the window is laid out.
+int32_t Room() {
+    const ::Video::Device* device = ::Video::Device::_singleton;
+    GameUpdateLoop* loop = GameUpdateLoop::_singleton;
+    if (device == nullptr || loop == nullptr || loop->m_userInterface == nullptr || g.map == nullptr ||
+        g.map->_dialog == nullptr || g.terrain == nullptr) {
+        return kNoRoom;
+    }
+    const UI::Element* root = g.map->_dialog->_root.Get();
+    if (root == nullptr) return kNoRoom;
+    const float scale = loop->m_userInterface->_uiScale;
+    const int32_t uiWidth = static_cast<int32_t>(static_cast<float>(device->backBufferWidth) * scale);
+    const int32_t uiHeight = static_cast<int32_t>(static_cast<float>(device->backBufferHeight) * scale);
+    return std::min(RoomAlong(uiWidth, root->_layoutWidth, g.terrain->_layoutWidth),
+                    RoomAlong(uiHeight, root->_layoutHeight, g.terrain->_layoutHeight));
+}
+
+// Whether a finger is the pointer: the phone rows are on.
+bool TouchOn() { return ::Ext::Ext().phone_menu || ::Ext::Ext().touch_mode; }
+
+// Sizes the grip: drawn kGripDrawn, a finger's side under touch (the corner it sits in stays the lower right).
+void SizeGrip() {
+    if (g.grip == nullptr || !::Object::IsDerivedFromNullSafe(g.grip, UI::ImageElement::TypeId())) return;
+    const int32_t side = GripSide(TouchOn(), ::Ext::PhoneMenu::kTouchSide);
+    if (side == g.gripSide) return;
+    g.gripSide = side;
+    static_cast<UI::ImageElement*>(g.grip)->SetWidthHeight(side, side);
+    if (g.group != nullptr) g.group->SetNeedsSizeCalc();
+}
+
 // Sizes the three pictures. Cheap enough to call every frame of a drag.
 void Apply(int32_t size) {
-    size = Clamp(size, g.original);
+    size = Clamp(size, g.original, Room());
     g.size = size;
     if (g.terrain != nullptr) g.terrain->SetWidthHeight(size, size);
     if (g.overlay != nullptr) g.overlay->SetWidthHeight(size, size);
@@ -102,7 +149,6 @@ void MapOpened(MapUI* map) {
         std::fprintf(stderr, "[MinimapResize] this map window has no container: left as it is\n");
         return;
     }
-    std::fprintf(stderr, "[MinimapResize] the map window opened with the row on\n");
     UI::Element* terrain = map->_container->FindElement(System::String("imageMap")).Get();
     UI::Element* overlay = map->_container->FindElement(System::String("imageOverlay")).Get();
     UI::Element* frustum = map->_container->FindElement(System::String("frustum")).Get();
@@ -136,22 +182,31 @@ void MapOpened(MapUI* map) {
             grip.Get()->SetFlagsOnOff(UI::kElementFlagRaisesEvents, 0);
             g.group->AddChild(&grip);
             g.grip = grip.Get();
-            std::fprintf(stderr, "[MinimapResize] grip added (id %d)\n", static_cast<int>(kGripId));
+            SizeGrip();
         } else {
             std::fprintf(stderr, "[MinimapResize] %s made no element: no grip\n", kGripObject);
         }
     } else {
         std::fprintf(stderr, "[MinimapResize] %s did not load: no grip\n", kGripObject);
     }
-    const int32_t wanted = FromSetting(Val().minimap_size, g.original);
+    // The window is not laid out yet, so the screen's room is not known here: MapUpdate cuts the size to it
+    // once the first layout has run (and again if the UI scale changes).
+    const int32_t wanted = FromSetting(Val().minimap_size, g.original, Room());
     if (wanted != g.original) Apply(wanted);
-    std::fprintf(stderr, "[MinimapResize] the map window was made %d x %d and is %d x %d\n",
-                 static_cast<int>(g.original), static_cast<int>(g.original), static_cast<int>(g.size),
-                 static_cast<int>(g.size));
 }
 
 void MapUpdate(MapUI* map) {
-    if (!g.dragging || g.map != map) return;
+    if (g.map != map) return;
+    SizeGrip();   // a finger's side while the phone rows are on
+    if (!g.dragging) {
+        // A stored size, or a bigger UI scale, that no longer fits the screen: cut to the room now. The stored
+        // setting stays as it was, so a bigger screen gets its size back.
+        const int32_t room = Room();
+        if (room != kNoRoom && g.size > g.original && g.size > Clamp(g.size, g.original, room)) {
+            Apply(g.size);
+        }
+        return;
+    }
     int32_t x = 0;
     int32_t y = 0;
     bool down = false;
@@ -159,7 +214,7 @@ void MapUpdate(MapUI* map) {
         g.dragging = false;
         return;
     }
-    Apply(DraggedSize(g.startSize, x - g.startX, y - g.startY, g.original));
+    Apply(DraggedSize(g.startSize, x - g.startX, y - g.startY, g.original, Room()));
     if (!down) {   // released: keep the size
         g.dragging = false;
         Remember(g.size);
@@ -174,28 +229,52 @@ bool UserSized(const MapUI* map) {
     return ::Ext::Ext().minimap_resize && g.map != nullptr && g.map == map && g.size != g.original;
 }
 
+// A left press on the grip (or in the slack around it): a second one soon after the first, close to it, goes
+// back to the size the window was made with (a phone has no right press); any other starts a drag.
+void PressGrip(int32_t x, int32_t y) {
+    // The drag reads the mouse from the input map each frame, so the start is read the same way (the press
+    // event's own x and y are in the window's coordinates, a different space).
+    bool down = false;
+    if (!MousePosition(g.startX, g.startY, down)) {
+        g.startX = x;
+        g.startY = y;
+    }
+    const int64_t now = NowMs();
+    const int64_t since = g.lastPressMs >= 0 ? now - g.lastPressMs : -1;
+    const int32_t sinceMs = since > kDoubleMs * 4 ? kDoubleMs * 4 : static_cast<int32_t>(since);
+    if (IsDoublePress(sinceMs, g.startX - g.lastPressX, g.startY - g.lastPressY)) {
+        g.lastPressMs = -1;
+        g.dragging = false;
+        Apply(g.original);   // the size this window was made with, not the game's 192
+        Remember(g.original);
+        return;
+    }
+    g.lastPressMs = now;
+    g.lastPressX = g.startX;
+    g.lastPressY = g.startY;
+    g.dragging = true;
+    g.startSize = g.size;
+}
+
 bool MapEvent(MapUI* map, UI::EventId msg, int32_t id, int32_t x, int32_t y) {
     // The press that lands on the grip reaches the map picture under it as well (its id, 1000): the map must
-    // not take it for a click that moves the camera.
-    if (id == 1000 && msg == UI::EventId::LeftPress && g.map == map && g.grip != nullptr &&
-        x >= g.grip->_layoutLeft && x < g.grip->_layoutRight && y >= g.grip->_layoutTop &&
-        y < g.grip->_layoutBottom) {
-        return true;
+    // not take it for a click that moves the camera. One in the slack around the grip's own rectangle (the
+    // grip is drawn small; the area a press hits is larger) is the grip's press, taken here.
+    if (id == 1000 && msg == UI::EventId::LeftPress && g.map == map && g.grip != nullptr) {
+        const bool onGrip = x >= g.grip->_layoutLeft && x < g.grip->_layoutRight &&
+                            y >= g.grip->_layoutTop && y < g.grip->_layoutBottom;
+        const bool nearGrip = x >= g.grip->_layoutLeft - kGripSlack && x < g.grip->_layoutRight + kGripSlack &&
+                              y >= g.grip->_layoutTop - kGripSlack && y < g.grip->_layoutBottom + kGripSlack;
+        if (onGrip) return true;   // the grip's own event handles it
+        if (nearGrip) {
+            PressGrip(x, y);
+            return true;
+        }
+        return false;
     }
     if (id != kGripId || g.map != map) return false;
     if (msg == UI::EventId::LeftPress) {
-        g.dragging = true;
-        g.startSize = g.size;
-        // The drag reads the mouse from the input map each frame, so the start is read the same way (the
-        // press event's own x and y are in the window's coordinates, a different space).
-        bool down = false;
-        if (!MousePosition(g.startX, g.startY, down)) {
-            g.startX = x;
-            g.startY = y;
-        }
-        std::fprintf(stderr, "[MinimapResize] grip pressed at %d,%d (event %d,%d), size %d\n",
-                     static_cast<int>(g.startX), static_cast<int>(g.startY), static_cast<int>(x),
-                     static_cast<int>(y), static_cast<int>(g.size));
+        PressGrip(x, y);
     } else if (msg == UI::EventId::LeftRelease && g.dragging) {
         g.dragging = false;
         Remember(g.size);

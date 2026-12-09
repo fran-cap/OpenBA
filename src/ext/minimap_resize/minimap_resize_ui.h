@@ -5,9 +5,10 @@
 // NOT RETAIL. docs/extensions/handins/MINIMAPRESIZE.md. Class A: presentation only; the size is a per-user
 // setting (ext.minimap_size in settings.cfg), nothing is saved in a town. With the row on, the map window
 // (the toolbar's Map utility, Dialog/Map.rsc, MapUI) gets a small grip in the lower right corner of the
-// picture: drag it to make the picture bigger or smaller (it stays square), press it with the right button
-// to go back to the size the window was made with (192 in the game's Map.rsc; a mod's map window has its
-// own, MegaMod's are 128 to 1000). The window's click handling already works from the picture's layout
+// picture: drag it to make the picture bigger or smaller (it stays square), double-click or double-tap it
+// (or press it with the right button) to go back to the size the window was made with (192 in the game's
+// Map.rsc; a mod's map window has its own, MegaMod's are 128 to 1000). The size is cut to the room the
+// screen leaves; under ext.phone_menu / ext.touch_mode the grip is a finger's size. The window's click handling already works from the picture's layout
 // size, so a click or drag on a resized map still moves the camera to the right place. The seams are in
 // src/game/Dialog/mapui.cpp and MapUI.h, each a no-op while the row is off.
 // ============================================================================

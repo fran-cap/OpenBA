@@ -37,3 +37,21 @@ def draw_minimap_resize(px):
 ICONS = {
     "minimap_resize": ("A", draw_minimap_resize),
 }
+
+
+def minimap_grip_glyph():
+    """A 16 x 16 white right triangle in the lower right corner (its right angle in the corner, its slope toward
+    the upper left): the grip on the map window's lower right corner. The game tints it gray (MinimapResize.rsc)."""
+    from PIL import Image
+    img = Image.new("RGBA", (16, 16), (255, 255, 255, 0))
+    px = img.load()
+    for y in range(1, 15):          # row y has (y) cells, right-aligned to x = 14: a staircase of 14 rows
+        for x in range(15 - y, 15):
+            px[x, y] = WHITE
+    return img
+
+
+# not a registry row icon: the grip's triangle (tools/ext_sprites.py draws it as Glyph_minimap_grip.png)
+GLYPHS = {
+    "minimap_grip": minimap_grip_glyph,
+}
