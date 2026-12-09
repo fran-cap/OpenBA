@@ -25,6 +25,10 @@
 // gets an item picker instead: a combo listing every item by name, above one row that follows the item the
 // combo selects.
 //
+// A FORESTER (ForesterComponent: a forester's lodge, a mod's hardwood forester) gets one row, the item of the
+// tree it plants, straight under the category limit's row in that row's group (nothing else shares it there),
+// the two right-aligned.
+//
 // Under the category limit the rows overlap: that row sits in the tab strip, the page below does not follow
 // its height, and a second category row (a sawmill's) has its own fixed place. A panel with no category limit
 // spinner gets no row (logged once).
@@ -55,6 +59,8 @@
 #include "Component/ComponentDescription.h"
 #include "Component/ConsumeProduceComponent.h"
 #include "Component/ConsumeProduceDescription.h"
+#include "Component/ForesterComponent.h"
+#include "Component/ForesterDescription.h"
 #include "Component/HerbalistComponent.h"
 #include "Component/HerbalistDescription.h"
 #include "Component/RawMaterialDescription.h"
@@ -186,12 +192,31 @@ std::vector<Entry> WorkshopEntries(Object::Base* source, bool followsCombo) {
     return out;
 }
 
-const HerbalistDescription* GathererOf(Object::Base* source) {
+// The description of the panel entity's `Component` (a gatherer's HerbalistComponent, a forester's
+// ForesterComponent) when it is a `Desc`; null otherwise.
+template <class Component, class Desc>
+const Desc* WorkDescriptionOf(Object::Base* source) {
     if (!::Object::IsDerivedFromNullSafe(source, ComponentEntity::TypeId())) return nullptr;
-    const HerbalistComponent* gatherer = static_cast<ComponentEntity*>(source)->FindComponent<HerbalistComponent>();
-    Description* desc = gatherer != nullptr ? gatherer->_description : nullptr;
-    if (!::Object::IsDerivedFromNullSafe(desc, HerbalistDescription::TypeId())) return nullptr;
-    return static_cast<const HerbalistDescription*>(desc);
+    const Component* component = static_cast<ComponentEntity*>(source)->FindComponent<Component>();
+    Description* desc = component != nullptr ? component->_description : nullptr;
+    if (!::Object::IsDerivedFromNullSafe(desc, Desc::TypeId())) return nullptr;
+    return static_cast<const Desc*>(desc);
+}
+
+const HerbalistDescription* GathererOf(Object::Base* source) {
+    return WorkDescriptionOf<HerbalistComponent, HerbalistDescription>(source);
+}
+
+// The entry of one item's row (a gatherer's plant, a forester's tree): the item, named by its
+// RawMaterialDescription, in its category.
+Entry ItemEntry(const ComponentDescription* item) {
+    const RawMaterialDescription* material = item->FindDescription<RawMaterialDescription>();
+    Entry e;
+    e.product = item;
+    e.label = System::String(UI::String(Object::ExternalPtr<UI::StringTable>(material->_stringTable),
+                                        material->_name));
+    e.category = ResourceCategory(item);
+    return e;
 }
 
 // A gatherer panel's entries: the item of each plant of its list, once per item (wild and planted sunflowers
@@ -205,20 +230,35 @@ std::vector<Entry> GathererEntries(Object::Base* source) {
         items.push_back(PanelRows::AsItem(HerbItem(desc->_herbs[i])));
     }
     for (int32_t i : FirstOfEach(items, items.size())) {
-        const ComponentDescription* item = static_cast<const ComponentDescription*>(items[static_cast<size_t>(i)]);
-        const RawMaterialDescription* material = item->FindDescription<RawMaterialDescription>();
-        Entry e;
-        e.product = item;
-        e.label = System::String(UI::String(Object::ExternalPtr<UI::StringTable>(material->_stringTable),
-                                            material->_name));
-        e.category = ResourceCategory(item);
-        out.push_back(e);
+        out.push_back(ItemEntry(static_cast<const ComponentDescription*>(items[static_cast<size_t>(i)])));
     }
     if (static_cast<int>(out.size()) > kMaxRows) {
         // The picker lists them by name.
         std::stable_sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) { return a.label < b.label; });
     }
     return out;
+}
+
+const ForesterDescription* ForesterOf(Object::Base* source) {
+    return WorkDescriptionOf<ForesterComponent, ForesterDescription>(source);
+}
+
+// A forester panel's entry: the item of the tree it plants (logs; a mod's hardwood forester, hardwood), named
+// by the item. None when the tree names no item.
+std::vector<Entry> ForesterEntries(Object::Base* source) {
+    std::vector<Entry> out;
+    const ComponentDescription* item =
+        static_cast<const ComponentDescription*>(PanelRows::AsItem(ForesterItem(ForesterOf(source))));
+    if (item == nullptr) return out;
+    out.push_back(ItemEntry(item));
+    return out;
+}
+
+// The entries of a panel with no ConsumeProduceUI: a workshop's products, a gatherer's items or a forester's.
+std::vector<Entry> NonComboEntries(Object::Base* source) {
+    if (ComponentOf(source) != nullptr) return WorkshopEntries(source, false);
+    if (GathererOf(source) != nullptr) return GathererEntries(source);
+    return ForesterEntries(source);
 }
 
 // The element of the panel's page that holds the category limit (the button bar) and its parent (the page's
@@ -263,8 +303,11 @@ bool MakePicker(const UI::Dialog* window, const std::vector<Entry>& entries, UI:
 }
 
 // The panel's rows for `entries`, placed in `dialog`. `combo` is the panel's Product combo (ConsumeProduceUI's),
-// null when it has none. False when nothing was built (no category spinner, no entry).
-bool Build(UI::DialogInstance* dialog, const std::vector<Entry>& entries, UI::ComboElement* combo, Rows& rows) {
+// null when it has none. `underCategory`: the rows go straight under the category limit's own row, in its
+// group (a forester's: nothing else shares the group). False when nothing was built (no category spinner, no
+// entry).
+bool Build(UI::DialogInstance* dialog, const std::vector<Entry>& entries, UI::ComboElement* combo, Rows& rows,
+           bool underCategory = false) {
     UI::SpinnerElement* category = PanelRows::CategorySpinner(dialog);
     UI::Element* categoryRow = category != nullptr ? category->_parent : nullptr;
     UI::Element* holder = categoryRow != nullptr ? categoryRow->_parent : nullptr;
@@ -315,13 +358,22 @@ bool Build(UI::DialogInstance* dialog, const std::vector<Entry>& entries, UI::Co
     if (combo != nullptr) {
         placeTarget = combo->_parent;
         placeHolder = placeTarget != nullptr ? placeTarget->_parent : nullptr;
+    } else if (underCategory) {
+        placeTarget = categoryRow;
+        placeHolder = holder;
     } else if (!ButtonBarOf(category, &placeHolder, &placeTarget)) {
         placeHolder = nullptr;
     }
+    UI::Element* rowsColumn = column.Get();
     if (placeHolder == nullptr || !PanelRows::AddUnder(placeHolder, placeTarget, window, &column)) {
         std::fprintf(stderr, "[ItemLimits] no Product row or button bar (comboProduct %p), or the column did not "
                      "load: the rows go at the category limit holder's end\n", static_cast<void*>(combo));
         PanelRows::Append(holder, &column);
+    } else if (underCategory) {
+        // The item row is wider than the category row (its check box): both keep to the right, so their
+        // spinners end at the same edge.
+        categoryRow->_alignment = UI::ElementDescription::MidRight;
+        rowsColumn->_alignment = UI::ElementDescription::MidRight;
     }
     return true;
 }
@@ -384,13 +436,12 @@ bool PanelEventSlow(ConsumeProduceUI* panel, UI::EventId msg, int32_t id) {
     return Event(panel, msg, id);
 }
 
-// A workshop panel with no ConsumeProduceUI (a mod's butcher: the work place and the category limit only), and a
-// gatherer's panel, get their rows from the category limit's controller. ResourceLimitUI::OnCreated runs before the dialog's later
+// A workshop panel with no ConsumeProduceUI (a mod's butcher: the work place and the category limit only), a
+// gatherer's panel and a forester's get their rows from the category limit's controller. ResourceLimitUI::OnCreated runs before the dialog's later
 // controllers are added (UI::DialogInstance::AddController calls each one's OnCreated in turn), so whether a
 // ConsumeProduceUI is there is known only at the first layout: the decision is made there, once per controller.
 // A panel with a ConsumeProduceUI gets its rows from that one; a panel with two category limits (a sawmill's)
-// from the first; a panel of something that is neither a workshop nor a gatherer (the Town Hall's Limits tab)
-// none.
+// from the first; a panel of something that is none of these (the Town Hall's Limits tab) none.
 void LimitRowCreatedSlow(ResourceLimitUI* limit) {
     g_rows.erase(limit);
     g_limitDecided.erase(limit);
@@ -405,9 +456,9 @@ void LimitRowLayoutSlow(ResourceLimitUI* limit) {
         Rows rows;
         if (first && !hasWorkshopUI) {
             Object::Base* source = limit->_dataSource;
-            const std::vector<Entry> entries = ComponentOf(source) != nullptr ? WorkshopEntries(source, false)
-                                                                              : GathererEntries(source);
-            if (Build(dialog, entries, nullptr, rows)) {
+            const std::vector<Entry> entries = NonComboEntries(source);
+            const bool forester = ForesterOf(source) != nullptr;
+            if (Build(dialog, entries, nullptr, rows, forester)) {
                 g_rows[limit] = rows;
             }
         }

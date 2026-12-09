@@ -52,6 +52,8 @@ class PastureComponent;
 class CitizenComponent;
 class ComponentDescription;
 class HerbalistDescription;
+class ForesterDescription;
+class NaturalResourceDescription;
 class PastureUI;
 class ResourceLimitUI;
 class AnimalDescription;
@@ -168,6 +170,11 @@ inline bool AllAtLimit(int32_t count, ItemAt itemAt) {
 inline bool SkipsYield(bool forPasture, const void* item) {
     return forPasture && AtLimit(item);
 }
+// A forester's cut test for one tree it found: whether the tree's item (`item`, its NaturalResourceDescription's
+// _building) is at its item limit, so the tree is passed by. A tree that names no item is cut as before.
+inline bool SkipsTree(const void* item) {
+    return item != nullptr && AtLimit(item);
+}
 // The panel rows' items: the index of the first occurrence of each non-null item of `items` (null = not an
 // item: no RawMaterialDescription), in order, at most `max` of them. A product two recipes make, or wild and
 // planted sunflowers, get one row: the limit is the item's.
@@ -230,6 +237,24 @@ inline bool HerbAtLimit(const ComponentDescription* herb) {
 bool HerbsAtLimitSlow(const HerbalistDescription* desc);
 inline bool HerbsAtLimit(const HerbalistDescription* desc) {
     return g_on && HerbsAtLimitSlow(desc);
+}
+// ForesterWork::Execute's cut path, for a grown tree it found (`tree`: the description of the tree's
+// NaturalResourceComponent, the one the felling's CreateRawMaterial reads): whether the tree's item (its
+// NaturalResourceDescription::_building: logs, a mod's hardwood) has reached its item limit. Then the forester
+// passes the tree by and looks on, as it does a tree that is not grown: trees of other items are still cut,
+// and planting goes on.
+bool TreeAtLimitSlow(const NaturalResourceDescription* tree);
+inline bool TreeAtLimit(const NaturalResourceDescription* tree) {
+    return g_on && TreeAtLimitSlow(tree);
+}
+// The item of the tree a forester plants (ForesterDescription::_naturalResource, HerbItem of it): the item its
+// panel row shows. Null when the tree names none.
+const ComponentDescription* ForesterItem(const ForesterDescription* desc);
+// ForesterWork::Execute, the status icon: whether the item of the tree the forester plants has reached its
+// item limit. Then the panel shows the limit icon, as at the category limit.
+bool ForesterAtLimitSlow(const ForesterDescription* desc);
+inline bool ForesterAtLimit(const ForesterDescription* desc) {
+    return g_on && ForesterAtLimitSlow(desc);
 }
 // PastureProduce (the herd's byproduct: wool, milk, eggs ...): whether the byproduct has reached its item
 // limit. Then the production is spent with no pile, as retail does when the category is at its limit.
