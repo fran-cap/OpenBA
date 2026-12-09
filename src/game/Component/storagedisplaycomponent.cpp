@@ -43,6 +43,8 @@
 #include <new>
 #include "Component/exe_bodies.h"
 #include "Game/exe_constants.h"
+#include "ext/registry.h"   // EXT SEAM (NOT RETAIL, docs/retail_bugs.md §38): Ext::Fix()
+#include "ext/pile_single_group/pile_single_group.h"   // EXT SEAM (NOT RETAIL, docs/retail_bugs.md §38)
 
 // ============================================================
 // Pile-rendering bring-up
@@ -241,7 +243,15 @@ void StorageDisplayComponent::SetPileMesh(int index, float fraction, ComponentDe
     if (!model) return;                                     // material has no ModelDescription
     const ModelMeshGroup* groups = model->_meshGroups;
     if (!groups) return;                                    // ModelDescription has no mesh groups
-    const ModelMeshGroup& group = groups[1];
+    // EXT SEAM (NOT RETAIL, docs/retail_bugs.md §38): fix.pile_single_group. Retail reads group [1] whatever
+    // the model's group count (0x1400562b0). With the row on a one-group model shows its own mesh and a
+    // model with no group shows none. Row off: group [1], as retail.
+    const int groupIndex = Ext::PileSingleGroup::GroupIndex(model->_meshGroupCount,
+                                                             Ext::Fix().pile_single_group);
+    if (groupIndex < 0) {
+        return;
+    }
+    const ModelMeshGroup& group = groups[groupIndex];
     int lodCount = group.meshCount;
     if (lodCount <= 0) return;                              // empty group
     int lodIdx = lodCount - 1;

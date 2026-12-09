@@ -1750,3 +1750,43 @@ faithful profile). The edge-scroll arm of `UpdateCamera` is skipped on a frame w
 not the foreground window (`Platform::Input::IsForeground`, the mouse poller's own test); the keys and
 the wheel read zero on such a frame as before. Code `src/ext/edge_scroll_focus/`. Unit tests:
 `ext_edge_scroll_focus_*` (`tests/unit/ext_edge_scroll_focus_test.cpp`).
+
+## 38. A good with one mesh group crashes the game in a stockpile
+
+**Symptom.** A game dies with an access violation a few seconds to minutes after a town with a mod's goods in a
+stockpile is loaded or played, in `StorageDisplayComponent::SetPileMesh` (or in `Graphics::MeshInstance::SetMesh`
+called from it), from `StorageDisplayComponent::Refresh`. Seen with MegaMod: 535 of the 646 `RawMaterial*.rsc` templates
+in its `Template` folder have a model with a single mesh group (for example the amphora, the arrowhead and the barrel),
+80 have two. The author has also seen the retail game fault the same way with a mod good that has only its first mesh, stored in a stockpile
+that expects the second group; retail was not launched for this write-up. In the crashing town the good was
+MegaMod's `RawMaterialMountainOyster` (one mesh group, `_flags = Custom7` for the retail game): a stockpile that
+was built while the good carried `Custom7` keeps its own accept list, so it took the good, and `Refresh` then
+read group [1] of the oyster's model. Found by the author by pausing the game and looking through the stockpiles.
+
+**Retail mechanism.** Only stockpiles draw meshes: a barn is data and shows sprites and quantities. A good's model
+has its first mesh group for the good when it is created and lies on the ground waiting to be carried to storage,
+and its second for the good stacked in a stockpile. `StorageDisplayComponent::Refresh` (`0x1400563e0`) calls
+`SetPileMesh` (`0x1400562b0`) for each pile with the stored good's `ComponentDescription`. After `FindModelDescription` (`0x14000cbd0`) `SetPileMesh`
+loads the model's group array (`[model+0x20]`) and reads group [1] at `+0x18`: its mesh count at `+0x28` and its
+mesh array at `+0x20` (`0x140056333`, `0x140056336`), picks the mesh nearest the fill fraction and indexes the
+array (`0x14005635b`). There is no test of the model's group count (`ModelDescription +0x28`), and none that the
+array is not null. A model with a single group has its group array one element long, so group [1] is the bytes
+after it: a count and a pointer that are not a mesh array, and the mesh read from them is junk (`0xE` and
+`0x00A600A500A500A4` in two crashes of the same save).
+
+**Proof it is retail.** Measured: the GOG exe's `SetPileMesh` (`0x1400562b0`, disassembled) reads group [1] and
+indexes its mesh array with no test of the group count or of a null array; the author's report above of the retail
+game faulting on a one-group good. Not measured: the retail game was not run on the save above. The port's
+`SetPileMesh` is a transcription of `0x1400562b0`, and its null tests of the model, the array and each mesh are the
+port's own, so a crash of the port is consistent with retail's code but is not evidence of it. A save written by the
+retail game (the town resaved there) loaded with the row off faulted in `SetPileMesh` in a build of this port and
+in a build of `main`: the first in the read of the mesh array, the second in `SetMesh`, from `Refresh`.
+
+**Fix.** `fix.pile_single_group` (default ON, render only, live; nothing is saved; off under the faithful
+profile). With the row on, a model with one group shows that group's mesh as the pile (group [0], the mesh a good has on the ground), and a
+model with no group shows no mesh; a model with two or more groups is read as retail reads it. Row off:
+group [1] whatever the count, as retail. Code `src/ext/pile_single_group/` (the rule), the seam in
+`StorageDisplayComponent::SetPileMesh`. Unit tests: `ext_pile_single_group_*`
+(`tests/unit/ext_pile_single_group_test.cpp`). A pile of such a good shows one copy of the item's model in each
+pile slot, not the graduated heap a two-group model has; giving the model a second group (the same mesh, or
+pile meshes) in the mod's data also fixes the retail game.

@@ -93,6 +93,7 @@ struct Fixes {
     bool priority_after_load = true;  // docs/retail_bugs.md §34, src/ext/priority_after_load/ (seam WorkScheduler::Serialize, goals_serialize.cpp): sim-visible; a load rebuilds the queue-order tree, so Increase Priority ranks ahead of the priorities given before the save
     bool shadow_zoom_pulse = true;   // docs/retail_bugs.md §33, SunLight::_extSteadySunBox (sun_camera.cpp): render only, live; the sun box's size steps on a ladder, so a zoom does not move the shadow grid every frame
     bool edge_scroll_focus = true;   // docs/retail_bugs.md §37, src/ext/edge_scroll_focus/: UI only, live; the camera's edge scroll is skipped while the game window is not the foreground window
+    bool pile_single_group = true;   // docs/retail_bugs.md §38, src/ext/pile_single_group/ (seam StorageDisplayComponent::SetPileMesh): render only, live; a one-group model's own mesh is its pile
     bool stable_order      = false;  // default OFF (ruled 2026-11-19); docs/retail_bugs.md §36, src/ext/stable_order/ (docs/extensions/handins/STABLEORDER.md): sim-visible, the entity update walk and the sim's address-decided choices go by entity id, not by heap address
 };
 

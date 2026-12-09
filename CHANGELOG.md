@@ -24,6 +24,7 @@ Headings are `## vX.Y.Z (YYYY-MM-DD)`; the version is the CMake `VERSION` in `CM
 5. Custom maps on Linux, macOS and Android: New Game now has the Load custom map button there too. It lists the maps in the Maps folder beside your saves (`~/.local/share/Banished/Maps` on Linux, `~/Documents/Banished/Maps` on macOS), and Browse opens the system's file picker on every platform (on Android, the phone's own file picker; the chosen map is copied into the game's Maps folder). The game no longer stops while the file picker is open. A Linux desktop with no file picker (neither the desktop portal nor zenity) gets a message naming the Maps folder instead (`ext.custom_maps`).
 6. Dynamic professions: the Professions window is reopened where it was left when a save is loaded, as the Status Bar and the Event Log are. The open flag and place are kept in the save tail, so a town with only extensions that keep no state does not reopen it (`ext.dynamic_professions`).
 7. Load screen towns: quitting the game after the Load screen was opened no longer ends with a crash in the crash log (`ext.load_towns`). The list of towns was freed after the game's memory allocator was gone.
+8. A stockpile no longer crashes the game for a good whose model has only one mesh group: it shows the good's own mesh as the pile (retail bug, `fix.pile_single_group`).
 ## v1.0.4 (2026-11-22)
 
 **Major Changes:**
