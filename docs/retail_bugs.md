@@ -1757,8 +1757,7 @@ the wheel read zero on such a frame as before. Code `src/ext/edge_scroll_focus/`
 stockpile is loaded or played, in `StorageDisplayComponent::SetPileMesh` (or in `Graphics::MeshInstance::SetMesh`
 called from it), from `StorageDisplayComponent::Refresh`. Seen with MegaMod: 535 of the 646 `RawMaterial*.rsc` templates
 in its `Template` folder have a model with a single mesh group (for example the amphora, the arrowhead and the barrel),
-80 have two. The author
-has also seen the retail game fault the same way with a mod good that has only its first mesh, stored in a stockpile
+80 have two. The author has also seen the retail game fault the same way with a mod good that has only its first mesh, stored in a stockpile
 that expects the second group; retail was not launched for this write-up. In the crashing town the good was
 MegaMod's `RawMaterialMountainOyster` (one mesh group, `_flags = Custom7` for the retail game): a stockpile that
 was built while the good carried `Custom7` keeps its own accept list, so it took the good, and `Refresh` then
@@ -1777,7 +1776,7 @@ after it: a count and a pointer that are not a mesh array, and the mesh read fro
 
 **Proof it is retail.** Measured: the GOG exe's `SetPileMesh` (`0x1400562b0`, disassembled) reads group [1] and
 indexes its mesh array with no test of the group count or of a null array; the author's report above of the retail
-game faulting on a one-group good. Not measured: the retail game was not run on the save below. The port's
+game faulting on a one-group good. Not measured: the retail game was not run on the save above. The port's
 `SetPileMesh` is a transcription of `0x1400562b0`, and its null tests of the model, the array and each mesh are the
 port's own, so a crash of the port is consistent with retail's code but is not evidence of it. A save written by the
 retail game (the town resaved there) loaded with the row off faulted in `SetPileMesh` in a build of this port and
