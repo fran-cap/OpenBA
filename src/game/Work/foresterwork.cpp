@@ -35,6 +35,8 @@
 #include <new>
 #include "object/Internal.h"   // ENDGAME B.3.3 step 6B
 #include "Component/ForesterComponent.h"             // ENDGAME B.3.9 D5
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/ITEMLIMITS.md): ext.item_limits (class C), the cut and icon tests
+#include "ext/item_limits/item_limits.h"
 #include "Component/ForesterDescription.h"           // ENDGAME B.3.9 D5
 #include "Component/GrowthDescription.h"            // GrowthDescription::CheckFootprint (B8)
 #include "Component/RadiusDescription.h"             // ENDGAME B.3.9 D5
@@ -246,6 +248,13 @@ int ForesterWork::Execute(CitizenComponent** citizenIBP, System::Time* /*context
     ProfessionResourceEntry* resourceTable = resourceTracker->professionResources._data;
     const ProfessionResourceEntry& resEntry = resourceTable[materialIdx];
     bool atCapacity = resEntry.maxCount <= resEntry.currentCount;
+
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/ITEMLIMITS.md): ext.item_limits (class C). When the item of
+    // the tree this forester plants is at its own item limit, the status icon shows the limit. The flag only
+    // drives the icon: the cut path below tests each tree it finds.
+    if (!atCapacity && Ext::ItemLimits::ForesterAtLimit(radiusComp)) {
+        atCapacity = true;
+    }
 
     // Set the status icon's flag 2 from the capacity (0x140002f90, 0x14012c3f0)
     StatusIconComponent* statusIcon = _entity->FindComponent<StatusIconComponent>();
@@ -475,6 +484,10 @@ int ForesterWork::Execute(CitizenComponent** citizenIBP, System::Time* /*context
                             if (Object::IsDerivedFromNullSafe(natResDescObj, NaturalResourceDescription::TypeId())) {
                                 natResDescFound = static_cast<NaturalResourceDescription*>(natResDescObj);
                             }
+
+                            // EXT SEAM (NOT RETAIL, docs/extensions/handins/ITEMLIMITS.md): ext.item_limits (class
+                            // C). A tree whose item is at its own item limit is passed by; the search goes on.
+                            if (Ext::ItemLimits::TreeAtLimit(natResDescFound)) goto next_attempt;
 
                             // Find the RawMaterialDescription (0x140006330)
                             RawMaterialDescription* rawMatPtr =

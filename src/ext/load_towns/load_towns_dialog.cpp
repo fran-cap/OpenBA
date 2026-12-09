@@ -85,7 +85,9 @@ struct State {
     std::vector<UI::Element*> buttons;  // row 0 = All saves, then one per town
     int total = 0;                      // every save, for the All saves button
 };
-State g;
+// Never destroyed: `names` holds System::String, which frees through the game's allocator, and that
+// is already gone when static destructors run at exit (the access violation on quit).
+State& g = *new State;
 
 bool Serves(SaveLoadDialog* dialog) { return dialog != nullptr && g.dialog == dialog; }
 

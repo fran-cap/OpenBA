@@ -445,6 +445,23 @@ UNIT_TEST(ext_item_limits_a_gatherer_passes_by_limited_plants_and_stops_when_all
     ResetState();
 }
 
+UNIT_TEST(ext_item_limits_a_forester_passes_by_trees_at_their_limit) {
+    Producers g;
+    g.Limit();
+    // a forester's radius: hardwood (meat here, limit 10) and logs (honey, unlimited) trees
+    CHECK(!SkipsTree(&g.meat));                                        // under its limit: cut
+    Tally(&g.meat, 9);
+    CHECK(!SkipsTree(&g.meat));                                        // one under: still cut
+    Tally(&g.meat, 1);
+    CHECK(SkipsTree(&g.meat));                                         // at its limit: passed by
+    CHECK(!SkipsTree(&g.honey));                                       // a tree of an unlimited item: cut
+    CHECK(!SkipsTree(nullptr));                                        // a tree that names no item: cut
+    CHECK(SkipsTree(&g.wool));                                         // a limit of 0 passes it by at once
+    BeginCount();
+    CHECK(!SkipsTree(&g.meat));                                        // the next tick counts from zero
+    ResetState();
+}
+
 UNIT_TEST(ext_item_limits_rows_show_each_item_once) {
     int a = 0, b = 0, c = 0;
     using V = std::vector<int32_t>;
