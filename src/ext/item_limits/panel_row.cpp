@@ -26,7 +26,8 @@
 // combo selects.
 //
 // A FORESTER (ForesterComponent: a forester's lodge, a mod's hardwood forester) gets one row, the item of the
-// tree it plants, placed as a pit's.
+// tree it plants, straight under the category limit's row in that row's group (nothing else shares it there),
+// the two right-aligned.
 //
 // Under the category limit the rows overlap: that row sits in the tab strip, the page below does not follow
 // its height, and a second category row (a sawmill's) has its own fixed place. A panel with no category limit
@@ -302,8 +303,11 @@ bool MakePicker(const UI::Dialog* window, const std::vector<Entry>& entries, UI:
 }
 
 // The panel's rows for `entries`, placed in `dialog`. `combo` is the panel's Product combo (ConsumeProduceUI's),
-// null when it has none. False when nothing was built (no category spinner, no entry).
-bool Build(UI::DialogInstance* dialog, const std::vector<Entry>& entries, UI::ComboElement* combo, Rows& rows) {
+// null when it has none. `underCategory`: the rows go straight under the category limit's own row, in its
+// group (a forester's: nothing else shares the group). False when nothing was built (no category spinner, no
+// entry).
+bool Build(UI::DialogInstance* dialog, const std::vector<Entry>& entries, UI::ComboElement* combo, Rows& rows,
+           bool underCategory = false) {
     UI::SpinnerElement* category = PanelRows::CategorySpinner(dialog);
     UI::Element* categoryRow = category != nullptr ? category->_parent : nullptr;
     UI::Element* holder = categoryRow != nullptr ? categoryRow->_parent : nullptr;
@@ -354,13 +358,22 @@ bool Build(UI::DialogInstance* dialog, const std::vector<Entry>& entries, UI::Co
     if (combo != nullptr) {
         placeTarget = combo->_parent;
         placeHolder = placeTarget != nullptr ? placeTarget->_parent : nullptr;
+    } else if (underCategory) {
+        placeTarget = categoryRow;
+        placeHolder = holder;
     } else if (!ButtonBarOf(category, &placeHolder, &placeTarget)) {
         placeHolder = nullptr;
     }
+    UI::Element* rowsColumn = column.Get();
     if (placeHolder == nullptr || !PanelRows::AddUnder(placeHolder, placeTarget, window, &column)) {
         std::fprintf(stderr, "[ItemLimits] no Product row or button bar (comboProduct %p), or the column did not "
                      "load: the rows go at the category limit holder's end\n", static_cast<void*>(combo));
         PanelRows::Append(holder, &column);
+    } else if (underCategory) {
+        // The item row is wider than the category row (its check box): both keep to the right, so their
+        // spinners end at the same edge.
+        categoryRow->_alignment = UI::ElementDescription::MidRight;
+        rowsColumn->_alignment = UI::ElementDescription::MidRight;
     }
     return true;
 }
@@ -444,7 +457,8 @@ void LimitRowLayoutSlow(ResourceLimitUI* limit) {
         if (first && !hasWorkshopUI) {
             Object::Base* source = limit->_dataSource;
             const std::vector<Entry> entries = NonComboEntries(source);
-            if (Build(dialog, entries, nullptr, rows)) {
+            const bool forester = ForesterOf(source) != nullptr;
+            if (Build(dialog, entries, nullptr, rows, forester)) {
                 g_rows[limit] = rows;
             }
         }

@@ -68,7 +68,7 @@ The sim side needs nothing new: these are ConsumeProduce workshops, so `ConsumeP
 
 No toolbar page: the limits are set where the item is made. A list of every limit in the extension window is not built.
 
-**The forester panel** (`ForesterComponent`: the forester's lodge, a mod's hardwood forester) takes the gatherer's path: its first `ResourceLimitUI` builds one row, the item of the tree it plants (`ForesterItem`: `ForesterDescription::_naturalResource`'s `NaturalResourceDescription::_building`), named by the item, in a column that takes the button bar's slot in its page and holds the bar, then the row, so the panel grows by the row's height and nothing is drawn over. A forester whose tree names no item gets no row.
+**The forester panel** (`ForesterComponent`: the forester's lodge, a mod's hardwood forester) takes the gatherer's path: its first `ResourceLimitUI` builds one row, the item of the tree it plants (`ForesterItem`: `ForesterDescription::_naturalResource`'s `NaturalResourceDescription::_building`), named by the item, straight under the category limit: a column takes the category limit row's slot in its group and holds that row, then the item row, both right-aligned so their spinners end at one edge. The group holds nothing else on a forester's panel, so nothing is drawn over (checked on the lodge and MegaMod X's hardwood forester, also at `ext.phone_menu`'s touch sizes and UI scale 42). A forester whose tree names no item gets no row.
 
 ## 5. Where
 
