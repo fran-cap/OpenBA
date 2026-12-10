@@ -8,7 +8,7 @@
 //   Name36..47  months (southern): September first
 // Every name here is NEW; nothing changes while the row is off (src/ext/calendar_names/calendar_names.h).
 
-StringTable calendarNames
+StringTable resource
 {
 	Entry _strings
 	[

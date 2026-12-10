@@ -1,7 +1,7 @@
 // ============================================================================
 // src/ext/calendar_names/calendar_names_ui.cpp -- ext.calendar_names: the names the seams read
 // ============================================================================
-// See calendar_names_ui.h. The 48 names are Dialog/CalendarNames.rsc:calendarNames (embedded in the exe, like
+// See calendar_names_ui.h. The 48 names are Dialog/CalendarNames.rsc:resource (embedded in the exe, like
 // the other extension text), loaded the first time a seam asks with the row on. A table that will not load
 // is logged once and the seams keep the game's text from then on.
 

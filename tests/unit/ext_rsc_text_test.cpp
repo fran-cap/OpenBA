@@ -657,7 +657,7 @@ UNIT_TEST(ext_rsc_text_parse_professions_window) {
 UNIT_TEST(ext_rsc_text_calendar_names_table) {
     File f;
     CHECK(ParseEmbedded("Dialog/CalendarNames.rsc", f));
-    const Object* t = f.Find("calendarNames");
+    const Object* t = f.Find("resource");
     CHECK(t && t->type == "StringTable");
     const Field* strings = t ? t->body.Find("_strings") : nullptr;
     CHECK(strings && strings->isArray && strings->blocks.size() == 48);
