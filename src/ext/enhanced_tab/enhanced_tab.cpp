@@ -67,7 +67,7 @@ const Contribution* const* Contributions(int* n) {
         &AmbientOcclusionEntry(), &BetterTreesEntry(), &BetterWaterEntry(), &WinterIceEntry(), &BetterCloudsEntry(),
         &FancyTerrainEntry(), &DepthOfFieldEntry(), &SharpUiEntry(),
         &BetterCameraEntry(), &CameraAngleEntry(), &FogDistanceEntry(), &MapEdgeFadeEntry(),
-        &MaxShadowResEntry(), &SeamlessLoopsEntry(),
+        &CalendarNamesEntry(), &MaxShadowResEntry(), &SeamlessLoopsEntry(),
         &TextureQualityEntry(), &RenderScaleEntry(), &FpsCapEntry(), &TouchModeEntry(), &TouchPointerEntry(),
         &PhoneMenuEntry(), &DerivedCacheEntry(),
     };
