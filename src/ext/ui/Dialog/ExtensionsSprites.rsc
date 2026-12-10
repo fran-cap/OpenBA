@@ -120,6 +120,7 @@ SpriteSheet resource
 		{ String _name = "ExtensionsGlyph_town_screenshot_take";	String _source = "Sprite/Extensions/Glyph_town_screenshot_take.png"; }
 		{ String _name = "ExtensionsGlyph_terrain_raise";	String _source = "Sprite/Extensions/Glyph_terrain_raise.png"; }
 		{ String _name = "ExtensionsGlyph_terrain_lower";	String _source = "Sprite/Extensions/Glyph_terrain_lower.png"; }
+		{ String _name = "ExtensionsGlyph_minimap_grip";	String _source = "Sprite/Extensions/Glyph_minimap_grip.png"; }	// ext.minimap_resize's grip (MinimapResize.rsc)
 		{ String _name = "ExtensionsGlyph_terrain_flatten";	String _source = "Sprite/Extensions/Glyph_terrain_flatten.png"; }
 		{ String _name = "ExtensionsGlyph_terrain_mountain";	String _source = "Sprite/Extensions/Glyph_terrain_mountain.png"; }
 		{ String _name = "ExtensionsGlyph_terrain_smooth";	String _source = "Sprite/Extensions/Glyph_terrain_smooth.png"; }
@@ -178,5 +179,6 @@ SpriteSheet resource
 		{ String _name = "ExtensionsEntry_load_towns";	String _source = "Sprite/Extensions/Entry_load_towns.png"; }
 		{ String _name = "ExtensionsEntry_farming_info";	String _source = "Sprite/Extensions/Entry_farming_info.png"; }
 		{ String _name = "ExtensionsEntry_map_preview";	String _source = "Sprite/Extensions/Entry_map_preview.png"; }
+		{ String _name = "ExtensionsEntry_minimap_resize";	String _source = "Sprite/Extensions/Entry_minimap_resize.png"; }
 	]
 }

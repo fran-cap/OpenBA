@@ -73,6 +73,7 @@
 #include "ext/map_overlays/map_overlays.h"
 #include "ext/map_overlays/map_window.h"
 #include "ext/map_overlays/overlay_math.h"
+#include "ext/minimap_resize/minimap_resize_ui.h"   // UserSized: a map sized with the grip is not refitted
 #include "ext/registry.h"
 #include "ext/toolbar/toolbar.h"
 #include "ext/ui/find_element.h"
@@ -580,7 +581,9 @@ bool MapWindowController::Build(UI::Element* column) {
     }
     _buttons = buttons;
     if (UI::ImageElement* image = FindElement<UI::ImageElement>(_map->_container, "imageMap")) {
-        _retailSide = image->_height;
+        // EXT SEAM (NOT RETAIL, docs/extensions/handins/MINIMAPRESIZE.md): the picture may already have the
+        // size ext.minimap_resize stored; the side to fit from is the one the window was made with.
+        _retailSide = Ext::MinimapResize::MadeSize(_map, image->_height);
     }
     _materials = CollectMaterials();
     _categories = CollectCategories(_materials);
@@ -863,6 +866,11 @@ void MapWindowController::UpdateLegend(Page& page, const Selection& s) {
 // summed from its buttons, which do not depend on the map: no feedback, and it shrinks back when the buttons do.
 void MapWindowController::FitMap() {
     UI::Element* content = _map->_container;
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/MINIMAPRESIZE.md): a map the user sized with the grip
+    // stays as sized.
+    if (Ext::MinimapResize::UserSized(_map)) {
+        return;
+    }
     if (_buttons == nullptr || content == nullptr || _retailSide <= 0 || _buttons->NeedsSizeCalc()) {
         return;
     }
