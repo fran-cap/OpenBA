@@ -125,7 +125,9 @@ struct Extensions {
     bool map_preview = false;  // class A: src/ext/map_preview/ (docs/extensions/handins/MAPPREVIEW.md)
     // class A: src/ext/minimap_resize/ (docs/extensions/handins/MINIMAPRESIZE.md)
     bool minimap_resize = false;
-    bool calendar_names = false; // class A, live: src/ext/calendar_names/, the status bar's and the Event Log's month names (docs/extensions/handins/CALENDARNAMES.md)
+    // class A: src/ext/calendar_names/, the month names of the status bar and the Event Log
+    // (docs/extensions/handins/CALENDARNAMES.md)
+    bool calendar_names = false;
     bool custom_maps = false;  // class A: src/ext/custom_maps/ (docs/extensions/handins/CUSTOMMAPS.md)
     bool better_camera = false; // class B: src/ext/better_camera/ (docs/extensions/handins/BETTERCAM.md): zoom range 6 .. 200 ("Wider zoom")
     bool camera_angle = false;  // class A, live: src/ext/camera_angle/, the far pitch pair in PlayerToolManager::UpdateCamera (docs/extensions/handins/CAMERAANGLE.md)
@@ -277,7 +279,9 @@ struct Values {
     // ext.minimap_size 0, or 128..1024 (owner minimap_resize): the map window's picture edge in pixels, 0 =
     // the size the window was made with (minimap_resize.h)
     int32_t minimap_size = 0;
-    int32_t calendar_names_mode = 1; // ext.calendar_names_mode 1..4 (owner calendar_names): 1 seasons (northern), 2 months (northern), 3 seasons (southern), 4 months (southern); the Enhanced tab's "Calendar" (Game / mods default is the row off) (CALENDARNAMES.md)
+    // the calendar of calendar_names: 1 seasons (northern), 2 months (northern), 3 seasons (southern),
+    // 4 months (southern); the Enhanced tab's "Calendar" (CALENDARNAMES.md)
+    int32_t calendar_names_mode = 1;
     int32_t sharp_ui_icons = 0; // ext.sharp_ui_icons 0..1 (owner sharp_ui): 1 = the dialog and Extensions sheets drawn from their magnified copies with our art (SHARP_SPRITES.md); 0 = the text only (the default, the user 2026-11-04)
     int32_t depth_blur = 0;         // ext.depth_blur 0..1 (owner depth_of_field): the Enhanced tab's "Depth blur", 0 Off (the default), 1 On (docs/extensions/DOF.md)
     int32_t better_clouds_mode = 1; // ext.better_clouds_mode 1..2 (owner better_clouds): 1 On (the drifting clouds in the sky), 2 Fancy (+ their shadows on the ground) (BETTERCLOUDS.md)

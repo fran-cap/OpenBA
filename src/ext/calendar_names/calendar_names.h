@@ -15,10 +15,11 @@ namespace Ext {
 namespace CalendarNames {
 
 constexpr int32_t kMonths = 12;
-constexpr int32_t kCalendars = 4;    // 1 seasons (northern), 2 months (northern), 3 seasons (southern), 4 months (southern)
+// 1 seasons (northern), 2 months (northern), 3 seasons (southern), 4 months (southern).
+constexpr int32_t kCalendars = 4;
 
-// The month index the game uses (StatusBarUI::OnUpdate, EventLog::SeasonString): (int)(yearSeconds / 3600 * 12),
-// 12 or more becomes 0. A negative, NaN or huge time is a bad clock, not a month: 0.
+// The month index the game uses (StatusBarUI::OnUpdate, EventLog::SeasonString):
+// (int)(yearSeconds / 3600 * 12), 12 or more becomes 0. A negative, NaN or huge time is a bad clock, not a month: 0.
 inline int32_t MonthFromSeconds(float yearSeconds) {
     if (!(yearSeconds >= 0.0f)) return 0;                 // negative and NaN
     const float idx = yearSeconds / 3600.0f * 12.0f;
@@ -26,15 +27,15 @@ inline int32_t MonthFromSeconds(float yearSeconds) {
     return static_cast<int32_t>(idx);
 }
 
-// Where the name of `month` (0..11) in `calendar` (1..4) sits in Dialog/CalendarNames.rsc:calendarNames (key
+// Where the name of `month` (0..11) in `calendar` (1..4) sits in Dialog/CalendarNames.rsc:resource (key
 // "Name<index>"); -1 for calendar 0 ("Game / mods default": no name of ours) or anything out of range.
 inline int32_t NameIndex(int32_t calendar, int32_t month) {
     if (calendar < 1 || calendar > kCalendars || month < 0 || month >= kMonths) return -1;
     return (calendar - 1) * kMonths + month;
 }
 
-// The Enhanced tab's "Calendar" combo: item 0 is "Game / mods default" = the row off; items 1..4 are the row on
-// with calendar_names_mode 1..4. The mode is kept while the row is off, so Off and back restores it.
+// The Enhanced tab's "Calendar" combo: item 0 is "Game / mods default" = the row off; items 1..4 are the
+// row on with calendar_names_mode 1..4. The mode is kept while the row is off, so Off and back restores it.
 inline int32_t ModeOf(int32_t item) { return item < 1 ? 1 : (item > kCalendars ? kCalendars : item); }
 inline bool    OnOf(int32_t item) { return item >= 1; }
 inline int32_t ItemOf(bool on, int32_t mode) { return on ? ModeOf(mode) : 0; }

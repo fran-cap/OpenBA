@@ -56,7 +56,8 @@ bool StatusText(int32_t month, UI::String* out) {
     if (index < 0 || out == nullptr) return false;
     UI::StringTable* table = Table();
     if (table == nullptr) return false;
-    const UI::String text(Object::ExternalPtr<UI::StringTable>(table), System::String::Format("Name%i", index));
+    const UI::String text(Object::ExternalPtr<UI::StringTable>(table),
+                          System::String::Format("Name%i", index));
     if (!text.IsValid()) return false;
     *out = text;
     return true;

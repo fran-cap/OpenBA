@@ -170,7 +170,9 @@ std::string MonthName(int month) {
     // ext.calendar_names: with the row on and a calendar chosen, its name (the status bar and the event log
     // show the same); false leaves the game's table below.
     System::String chosen;
-    if (::Ext::CalendarNames::SeasonText(month, &chosen) && chosen._data != nullptr) return std::string(chosen._data);
+    if (::Ext::CalendarNames::SeasonText(month, &chosen) && chosen._data != nullptr) {
+        return std::string(chosen._data);
+    }
     GameUpdateLoop* g = GameUpdateLoop::_singleton;
     if (g == nullptr || g->m_eventNotifier == nullptr) return std::string();
     UI::StringTable* seasons = g->m_eventNotifier->seasons;

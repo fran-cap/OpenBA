@@ -83,19 +83,23 @@ UNIT_TEST(ext_calendar_names_row_is_class_a_default_off) {
 
 UNIT_TEST(ext_calendar_names_mode_is_clamped) {
     CHECK(ResolveText("ext.calendar_names_mode=3\n").val.calendar_names_mode == 3);
-    CHECK(ResolveText("ext.calendar_names_mode=0\n").val.calendar_names_mode >= 1);     // a hand edit: back inside 1..4
+    // a hand edit: back inside 1..4
+    CHECK(ResolveText("ext.calendar_names_mode=0\n").val.calendar_names_mode >= 1);
     CHECK(ResolveText("ext.calendar_names_mode=0\n").val.calendar_names_mode <= 4);
     CHECK(ResolveText("ext.calendar_names_mode=99\n").val.calendar_names_mode == 4);
     CHECK(ResolveText("ext.calendar_names_mode=-1\n").val.calendar_names_mode >= 1);
-    CHECK(ResolveText("ext.calendar_names_mode=junk\n").val.calendar_names_mode == 1);  // not a number: the default
+    // not a number: the default
+    CHECK(ResolveText("ext.calendar_names_mode=junk\n").val.calendar_names_mode == 1);
     CHECK(ResolveText("").val.calendar_names_mode == 1);
 }
 
 UNIT_TEST(ext_calendar_names_combo_item_mapping) {
-    CHECK(ItemOf(false, 3) == 0);                  // the row off: "Game / mods default", whatever the kept calendar
+    // the row off: "Game / mods default", whatever the kept calendar
+    CHECK(ItemOf(false, 3) == 0);
     CHECK(ItemOf(true, 1) == 1 && ItemOf(true, 3) == 3 && ItemOf(true, 4) == 4);
     CHECK(ItemOf(true, 99) == 4 && ItemOf(true, 0) == 1 && ItemOf(true, -7) == 1);
     CHECK(!OnOf(0) && OnOf(1) && OnOf(4));
     CHECK(ModeOf(2) == 2 && ModeOf(4) == 4);
-    CHECK(ModeOf(0) == 1 && ModeOf(-1) == 1 && ModeOf(9) == 4);   // the combo's own bounds are 0..4, but never read out of range
+    // the combo's own bounds are 0..4, but never read out of range
+    CHECK(ModeOf(0) == 1 && ModeOf(-1) == 1 && ModeOf(9) == 4);
 }
