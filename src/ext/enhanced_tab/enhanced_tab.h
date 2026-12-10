@@ -78,7 +78,7 @@ const Contribution& SharpUiEntry();      // src/ext/sharp_ui/enhanced_entry.cpp:
 const Contribution& BetterWaterEntry();   // src/ext/better_water/enhanced_entry.cpp: ext.better_water (BETTERWATER)
 const Contribution& WinterIceEntry();     // src/ext/winter_ice/enhanced_entry.cpp: ext.winter_ice (WINTERICE)
 const Contribution& BetterCloudsEntry();  // src/ext/better_clouds/enhanced_entry.cpp: ext.better_clouds (BETTERCLOUDS)
-const Contribution& CalendarNamesEntry(); // calendar_names/enhanced_entry.cpp: ext.calendar_names (CALENDARNAMES)
+const Contribution& CalendarNamesEntry(); // calendar_names/enhanced_entry.cpp (CALENDARNAMES)
 const Contribution& FancyTerrainEntry();  // src/ext/fancy_terrain/enhanced_entry.cpp: ext.fancy_terrain (FANCYTERRAIN)
 const Contribution& DepthOfFieldEntry();  // src/ext/depth_of_field/enhanced_entry.cpp: ext.depth_of_field (DOF.md)
 const Contribution& BetterCameraEntry();  // src/ext/better_camera/enhanced_entry.cpp: ext.better_camera, "Wider zoom" (BETTERCAM)

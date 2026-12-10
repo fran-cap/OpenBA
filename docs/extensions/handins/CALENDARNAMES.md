@@ -21,17 +21,19 @@
 | `src/ext/ui/Dialog/CalendarNames.rsc` | the 48 names |
 | `src/ext/ui/Dialog/EnhancedOptions.rsc` | the label, the combo and its five items (row 22 of the page's table; the rows below moved down by one) |
 | `registry.*` | the row `calendar_names` and the range key `calendar_names_mode` |
-| `tools/ext_icons/calendarnames.py` | the row's icon, generated; no game content is used |
+| `tools/ext_icons/calendarnames.py` | the row's icon, generated |
 
 ## 3. Seams
 
 | place | change |
 |---|---|
-| `src/game/Dialog/statusbarui.cpp`, `OnUpdate`, the month text | `StatusText`: with the row on, `SetText` gets our string; otherwise the game's key as before |
-| `src/game/Game/eventlog.cpp`, `EventLog::SeasonString` | `SeasonText` first; otherwise the game's table as before |
+| `src/game/Dialog/statusbarui.cpp`, `OnUpdate`, the month text | one call before `SetText`: `StatusText` replaces the game's `UI::String` with ours when the row is on, and leaves it alone otherwise |
+| `src/game/Game/eventlog.cpp`, `EventLog::SeasonString` | one call after the table read: `SeasonText` replaces the text with ours when the row is on |
 | `src/ext/family_tree/toolbar_page.cpp`, `MonthName` | `SeasonText` first (this one reads the game's `seasons` table itself); otherwise as before |
 
 With the row off each call returns first on `Ext().calendar_names`.
+
+Rule 7 (no game content): the icon is drawn by `tools/ext_icons/calendarnames.py`. The twelve season words are the game's own words, typed into our table as text; no file of the game is copied.
 
 ## 4. Not done, not known
 

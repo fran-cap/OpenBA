@@ -46,7 +46,7 @@
 #include "Game/PlayerToolManager.h"
 #include "system/MemoryAllocator.h"   // System::MemoryAllocator
 #include "ext/registry.h"              // Ext::Fix().statusbar_empty_town
-#include "ext/calendar_names/calendar_names_ui.h"   // ext.calendar_names: the month's name
+#include "ext/calendar_names/calendar_names_ui.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/CALENDARNAMES.md)
 
 // CitizenUI_UpdateIconDisplay_Impl is in the shared header Dialog/citizen_icon_helpers.h;
 // the icon group's Init (0x14006abf0) is TownHall_GroupRatingInit (Dialog/RatingGroup.h).
@@ -303,13 +303,10 @@ void StatusBarUI::OnUpdateLayout() {
         // nor its table (the UI::String ctor on [+0x38]+0xd8, then
         // TextElement::SetText on [+0x38]); the guard that stood here is gone.
         UI::String month(textSeason->_text.GetStringTable(), monthKey);
-        // ext.calendar_names (OpenBA, not retail): with the row on and a calendar chosen, the month's name
-        // is one of ours (a string of CalendarNames.rsc); false leaves the game's (or a mod's) text.
-        UI::String custom;
-        if (::Ext::CalendarNames::StatusText(static_cast<int32_t>(monthIdx), &custom))
-            textSeason->SetText(&custom);
-        else
-            textSeason->SetText(&month);
+        // EXT SEAM (NOT RETAIL, docs/extensions/handins/CALENDARNAMES.md): with the row on, month becomes
+        // the chosen calendar's name.
+        ::Ext::CalendarNames::StatusText(static_cast<int32_t>(monthIdx), &month);
+        textSeason->SetText(&month);
     }
 
     // --- Update temperature ---

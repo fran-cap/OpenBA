@@ -19,7 +19,8 @@ constexpr int32_t kMonths = 12;
 constexpr int32_t kCalendars = 4;
 
 // The month index the game uses (StatusBarUI::OnUpdate, EventLog::SeasonString):
-// (int)(yearSeconds / 3600 * 12), 12 or more becomes 0. A negative, NaN or huge time is a bad clock, not a month: 0.
+// (int)(yearSeconds / 3600 * 12), 12 or more becomes 0. A negative, NaN or huge time is a bad clock, not a
+// month: 0.
 inline int32_t MonthFromSeconds(float yearSeconds) {
     if (!(yearSeconds >= 0.0f)) return 0;                 // negative and NaN
     const float idx = yearSeconds / 3600.0f * 12.0f;

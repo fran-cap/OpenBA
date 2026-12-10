@@ -685,8 +685,9 @@ UNIT_TEST(ext_rsc_text_calendar_names_table) {
     CHECK(name[12] == "March" && name[23] == "February");            // northern months start at March
     CHECK(name[36] == "September" && name[47] == "August");          // southern months start at September
     for (int i = 0; i < 12; ++i) {
-        CHECK(name[24 + i] == name[(i + 6) % 12]);                   // southern seasons: the same list, six on
-        CHECK(name[36 + i] == name[12 + (i + 6) % 12]);              // southern months: the same list, six on
+        // southern seasons and months: the same lists, six on
+        CHECK(name[24 + i] == name[(i + 6) % 12]);
+        CHECK(name[36 + i] == name[12 + (i + 6) % 12]);
     }
 }
 
