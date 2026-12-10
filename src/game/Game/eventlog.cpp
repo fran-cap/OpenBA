@@ -32,7 +32,7 @@
 #include "Game/Calendar.h"   // m_dayCounter's class (B.4 GAME-a)
 #include "Game/Map.h"   // m_game's class (B.4 GAME-a)
 #include "Game/EventLog.h"   // the class these bodies are members of (B.4 GAME-a)
-#include "ext/calendar_names/calendar_names_ui.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/CALENDARNAMES.md)
+#include "ext/calendar_names/calendar_names_ui.h"   // EXT SEAM (NOT RETAIL, handins/CALENDARNAMES.md)
 #include "Game/PlayerToolManager.h"   // m_toolManager (the speed tail)
 #include "Component/MapComponent.h"   // the tile index's footprint
 #include "object/Internal.h"

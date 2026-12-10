@@ -46,7 +46,7 @@
 #include "Game/PlayerToolManager.h"
 #include "system/MemoryAllocator.h"   // System::MemoryAllocator
 #include "ext/registry.h"              // Ext::Fix().statusbar_empty_town
-#include "ext/calendar_names/calendar_names_ui.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/CALENDARNAMES.md)
+#include "ext/calendar_names/calendar_names_ui.h"   // EXT SEAM (NOT RETAIL, handins/CALENDARNAMES.md)
 
 // CitizenUI_UpdateIconDisplay_Impl is in the shared header Dialog/citizen_icon_helpers.h;
 // the icon group's Init (0x14006abf0) is TownHall_GroupRatingInit (Dialog/RatingGroup.h).
