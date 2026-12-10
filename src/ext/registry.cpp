@@ -1051,6 +1051,15 @@ const Entry kEntries[] = {
       "Adds a grip to the corner of the map window: drag it to make the map bigger or smaller. A right click "
       "on the grip goes back to the usual size.",
       0, [](State& s) -> bool& { return s.ext.minimap_resize; } },
+    // CALENDARNAMES (docs/extensions/handins/CALENDARNAMES.md): the status bar and the Event Log name the
+    // twelve months from a calendar of ours (seasons or months, northern or southern) instead of the game's
+    // (or a mod's) strings; the Enhanced tab's "Calendar" picks it. Class A: display only, nothing saved,
+    // live. OFF by default: it changes words the player has not asked to change.
+    { "calendar_names", Tier::Extension, Class::A, false,
+      "Calendar names",
+      "Shows the month on the status bar and in the Event Log as seasons or as month names, for the northern "
+      "or the southern half of the world. Pick the calendar on the Enhanced tab. It changes only the words.",
+      0, [](State& s) -> bool& { return s.ext.calendar_names; } },
     // RENAMEDMODS (docs/extensions/handins/RENAMEDMODS.md): the game finds a mod's content list by the
     // name of its .pkm file, so a renamed file's new content never appears. With the row on, a mod
     // whose list is not found by that name is loaded by the list its package holds. Class B: no
@@ -1297,6 +1306,11 @@ const ValueKey kValueKeys[] = {
     // control.
     { "minimap_size", "minimap_resize", 0, 1024, 0,
       [](State& s) -> int32_t& { return s.val.minimap_size; }, nullptr, 0 },
+    // CALENDARNAMES.md: the calendar the row calendar_names shows, the Enhanced tab's "Calendar" (Game / mods
+    // default is the row off): 1 seasons (northern), 2 months (northern), 3 seasons (southern), 4 months
+    // (southern). Kept while the row is off, so Off and back restores it.
+    { "calendar_names_mode", "calendar_names", 1, 4, 1,
+      [](State& s) -> int32_t& { return s.val.calendar_names_mode; }, nullptr, 0 },
     // SHARP_SPRITES.md: Sharp UI's level, the Enhanced tab's "Sharp UI" Text / Text + icons (Off is the row).
     // 0 = the text only (scale-matched fonts, whole-pixel quads); 1 = also the magnified sprite sheets.
     { "sharp_ui_icons", "sharp_ui", 0, 1, 0,

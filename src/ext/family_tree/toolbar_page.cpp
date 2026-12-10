@@ -31,6 +31,7 @@
 #include "ui/StringTable.h"
 #include "ui/String.h"
 #include "ui/Dialog.h"
+#include "ext/calendar_names/calendar_names_ui.h"   // ext.calendar_names: the month's name
 #include "object/External.h"
 #include "object/Internal.h"
 #include "object/TypeInfo.h"
@@ -166,6 +167,10 @@ Object::InternalPtr<UI::Element> g_title;
 // (Dialog/StringTable.rsc:seasons, keys Month0..Month11) that the status bar and the event log read, so a mod
 // that renames the months renames them here too. Empty when the table is not there or the entry is blank.
 std::string MonthName(int month) {
+    // ext.calendar_names: with the row on and a calendar chosen, its name (the status bar and the event log
+    // show the same); false leaves the game's table below.
+    System::String chosen;
+    if (::Ext::CalendarNames::SeasonText(month, &chosen) && chosen._data != nullptr) return std::string(chosen._data);
     GameUpdateLoop* g = GameUpdateLoop::_singleton;
     if (g == nullptr || g->m_eventNotifier == nullptr) return std::string();
     UI::StringTable* seasons = g->m_eventNotifier->seasons;

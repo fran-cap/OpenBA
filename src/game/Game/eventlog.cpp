@@ -32,6 +32,7 @@
 #include "Game/Calendar.h"   // m_dayCounter's class (B.4 GAME-a)
 #include "Game/Map.h"   // m_game's class (B.4 GAME-a)
 #include "Game/EventLog.h"   // the class these bodies are members of (B.4 GAME-a)
+#include "ext/calendar_names/calendar_names_ui.h"   // ext.calendar_names: the season word
 #include "Game/PlayerToolManager.h"   // m_toolManager (the speed tail)
 #include "Component/MapComponent.h"   // the tile index's footprint
 #include "object/Internal.h"
@@ -137,6 +138,10 @@ System::String EventLog::SeasonString() const {
     Calendar* clock = GameUpdateLoop::_singleton->m_dayCounter;   // 0x140095259 [0x1401c3dd8]
     int idx = (int)(clock->yearTime.AsSeconds() / 3600.0f * 12.0f);
     if (idx >= 12) idx = 0;
+    // ext.calendar_names (OpenBA, not retail): with the row on and a calendar chosen, the season word is one
+    // of ours; false leaves the game's (or a mod's) table.
+    System::String custom;
+    if (::Ext::CalendarNames::SeasonText(idx, &custom)) return custom;
     return seasons->GetText(idx);
 }
 
