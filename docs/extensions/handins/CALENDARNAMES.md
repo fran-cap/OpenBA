@@ -2,7 +2,7 @@
 
 `ext.calendar_names`: a "Calendar" drop-down on the Enhanced tab picks how the game names the twelve months of its year, on the status bar and in the Event Log: the game's own seasons ("Early Spring"), or months ("March"), for the northern or the southern half of the world. It changes only words: the clock, the weather, growth and harvest do not read them. One class A toggle, **off by default**, no serialized state, no lock, live. The calendar is the per-user setting `ext.calendar_names_mode` (1 to 4) in `settings.cfg`.
 
-**Status (2026-12-10): built and unit-run; not yet looked at in a game.** Based on `main` 34684bc4d. The rules, the 48 names and the registry rows are covered by `tests/unit/ext_calendar_names_test.cpp` and `ext_rsc_text_test.cpp`; the two seams and the drop-down need a running game and are checked by looking at them.
+**Status (2026-12-10): built, unit-run (2604 tests, 0 failures) and played on Windows (DX11 build): the drop-down changes the status bar live.** Based on `main` 34684bc4d. The rules, the 48 names and the registry rows are covered by `tests/unit/ext_calendar_names_test.cpp` and `ext_rsc_text_test.cpp`; the two seams and the drop-down need a running game and are checked by looking at them.
 
 ## 1. What it does
 
@@ -35,7 +35,7 @@ With the row off each call returns first on `Ext().calendar_names`.
 
 ## 4. Not done, not known
 
-- **Not looked at in a game yet.** The five entries, the next-frame change, a loaded save, and a mod that renames the months with the drop-down on "Game / mods default" are to be checked by hand.
+- **Looked at so far:** the drop-down and the status bar change live in a new game. Not looked at: every one of the four calendars in the Event Log and Family Tree, a loaded save, a mod that renames the months with "Game / mods default", other platforms and renderers.
 - **Event Log history.** Lines written before a switch keep their old word (above).
 - **Other readers.** Anything else that reads the game's `seasons` table or the status bar's `Month<i>` strings directly (not through these two places) is not changed; a search of `src/` found only the Family Tree's `MonthName` (handled above); the disease and boat notices go through `EventLog::SeasonString`.
 - **Not done:** calendars from a file the player writes, other languages, a calendar that follows the map's hemisphere.
