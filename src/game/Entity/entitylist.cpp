@@ -1136,18 +1136,20 @@ static void EntityList_ClearToolSelectionForDyingEntities() {
     EditTool* tool = static_cast<EditTool*>(currentTool);   // after the type check (B10)
 
     // Selected-entity IBP at EditTool+0x30 (the outline-follow target).
-    if (tool->lastEntityRef == 0) return;
-    uintptr_t ent = reinterpret_cast<uintptr_t>(tool->lastEntityRef);   // CAST-OK: ptr_int (the tree's address-range probe below)
-    if (ent < 0x10000 || ent > 0x00007FFFFFFFFFFFULL) return;
+    // +0x30 holds null or the entity SelectEntity stored (edittool_select.cpp). No
+    // address-range test: one rejected every valid entity above 0x7FFFFFFFFFFF (an
+    // arm64 mmap address, issue #364).
+    ComponentEntity* ent = tool->lastEntityRef;
+    if (ent == nullptr) return;
     // ComponentEntity +0x40
-    if ((tool->lastEntityRef->_entityFlags & Bits(ComponentFlags::MarkedForRemoval)) == 0) return;
+    if ((ent->_entityFlags & Bits(ComponentFlags::MarkedForRemoval)) == 0) return;
 
     // Drop both the dialog ref (+0x28) and the selected-entity ref (+0x30), exactly as
     // EditTool::CloseInfoDialog does — leaving +0x30 set would keep the follow chasing it.
     tool->entityRef = 0;
     tool->lastEntityRef = 0;
     printf("[EntityList] cleared EditTool selection on dying (marked-for-removal) "
-           "entity %p\n", reinterpret_cast<void*>(ent));
+           "entity %p\n", static_cast<void*>(ent));
 }
 
 // ============================================================
@@ -1189,7 +1191,7 @@ static void EntityList_ClearToolSelectionForDyingEntities() {
 // info dialogs hold retail's strong data-source reference (EntityUI, Dialog/entityui*.cpp)
 // and the drain moves back to the end of the same frame (0x1400c4090's tail).
 static void AuditDyingEntity(ComponentEntity* entity) {
-    if (reinterpret_cast<uintptr_t>(entity) < 0x10000) return;  // CAST-OK: ptr_int
+    if (entity == nullptr) return;
 
     const uint32_t s_tidModel = ModelComponent::TypeId();   // caller batch CB6: was a lazy by-name cache
 
@@ -1200,7 +1202,7 @@ static void AuditDyingEntity(ComponentEntity* entity) {
     if (s_tidModel && s_tidModel != 0xFFFFFFFFu) {
         for (int i = 0; i < n && arr; ++i) {
             Component* c = arr[i].Get();
-            if (reinterpret_cast<uintptr_t>(c) < 0x10000) continue;  // CAST-OK: ptr_int
+            if (c == nullptr) continue;
             if (!::Object::IsDerivedFromNullSafe(c, s_tidModel)) continue;
             ModelComponent* model = static_cast<ModelComponent*>(c);
             ++models;

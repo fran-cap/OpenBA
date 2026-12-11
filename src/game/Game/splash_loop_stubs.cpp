@@ -75,8 +75,7 @@ namespace {
 // Retail cycles this every 2.0s (DAT_140172174) off the self+0xB58 timer; the
 // caller drives the timing. This helper just sets one tip. Fully defensive: it
 // no-ops if the dialog/element/table is missing (e.g.
-// ShiningRock.rsc has no descText — FindElement then returns the missing-element
-// sentinel, which we normalise to null and skip).
+// ShiningRock.rsc has no descText — FindElement then returns null).
 // Diagnostic: name the gate that stopped us. A silent no-op here is
 // indistinguishable from "the tip rendered but is blank".
 static void TipBail(const char* why, const void* p) {
@@ -93,13 +92,9 @@ void SetRandomLoadingTip(GameLoadDialogLoopT* self) {
     const System::String nameStr("descText");
     const Object::InternalPtr<UI::Element> found = self->_dialogInstance->FindElement(nameStr);
 
-    // Normalise the missing-element sentinel (0xffffffff........) to null.
+    // A missing element is null (Element::FindElement); retail has no test of its own
+    // here (0x140098e8f) and lets the null-safe IsDerivedFrom below reject it.
     UI::Element* elem = found.Get();
-    uintptr_t raw = reinterpret_cast<uintptr_t>(elem);  // CAST-OK: ptr_int
-    if (raw < 0x10000 || raw > 0x00007FFFFFFFFFFFULL) {
-        TipBail("descText not found (FindElement sentinel)", elem);
-        return;
-    }
 
     // Retail gates on the TEXTELEMENT type id, read from exref 0x140151508
     // (Ghidra labels that global `fn_LabelElement_SetSprite` -- a misnamed
@@ -107,7 +102,7 @@ void SetRandomLoadingTip(GameLoadDialogLoopT* self) {
     // descText is a TextDescription, so IsDerivedFrom(elem, LabelElement)
     // was FALSE and the tip was skipped on every game-load splash.
     if (!Object::IsDerivedFromNullSafe(elem, UI::TextElement::TypeId())) {   // ENDGAME B.3.9 TR
-        TipBail("descText is not a TextElement", elem);
+        TipBail("descText missing or not a TextElement", elem);
         return;
     }
 

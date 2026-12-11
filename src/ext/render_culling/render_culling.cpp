@@ -58,15 +58,14 @@ bool* RootOnlyByte() { return &::Graphics::MeshInstance::_rootOnlyUpdates; }
 void RefreshFrustum(::Graphics::Renderer* renderer) {
     s_haveFrustum = false;
     if (!renderer) return;
-    // Renderer::GetCullCamera returns a reference into the camera object; before the first
-    // Draw the pointer it adjusts is null, so the "reference" is a small negative address
-    // (-0x110 seen live). Anything outside user space is "no camera yet". Taking the
-    // address of the returned reference does not dereference it, so the range test below
-    // still runs before any load.
-    const ::Graphics::Camera* camera =
-        &renderer->GetCullCamera();
-    if (reinterpret_cast<intptr_t>(camera) <= 0x10000 ||  // CAST-OK: ptr_int
-        reinterpret_cast<uintptr_t>(camera) >= 0x00007fffffff0000ull) return;  // CAST-OK: ptr_int
+    // Renderer::GetCullCamera reads _drawGroups[_currentDrawGroup]; outside a draw group
+    // (the ctor's and Reset's -1, before the first BeginDrawGroup) there is no camera yet,
+    // and the "reference" would be -0x110 off a null array. Test that state, not the
+    // address: an address-range test rejected every valid camera on an arm64 kernel whose
+    // mmap addresses sit above 0x7fffffff0000 (issue #364), so culling never ran there.
+    if (renderer->_currentDrawGroup < 0 || renderer->_currentDrawGroup >= renderer->_drawGroups.GetSize())
+        return;
+    const ::Graphics::Camera* camera = &renderer->GetCullCamera();
     alignas(16) uint8_t camFrustum[256] = {0};
     ::Frustum worldFrustum = {};   // as geometry_draw.cpp's: the body constructs into it
     // B.3.5: the retslot door's body moved to the call site — exactly one
