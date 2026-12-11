@@ -38,7 +38,7 @@ Rule 7 (no game content): the icon is drawn by `tools/ext_icons/calendarnames.py
 
 ## 4. Not done, not known
 
-- **Looked at so far:** the drop-down, the status bar, the Event Log and the Family Tree in a new game. Not looked at: the Town Hall's Overview tab, a loaded save, a mod that renames the months with "Game / mods default", other platforms and renderers.
+- **Looked at so far:** the drop-down, the status bar, the Town Hall's Overview tab, the Event Log and the Family Tree in a new game, and the chosen calendar still set after a save is loaded. Not looked at: a mod that renames the months with "Game / mods default", other platforms and renderers.
 - **Event Log history.** Lines written before a switch keep their old word (above).
 - **Other readers.** Anything else that reads the game's `seasons` table or the status bar's `Month<i>` strings directly (not through these places) is not changed; a search of `src/` found only the Family Tree's `MonthName` and the Town Hall's month text (both handled above); the disease and boat notices go through `EventLog::SeasonString`.
 - **Not done:** calendars from a file the player writes, other languages, a calendar that follows the map's hemisphere.
