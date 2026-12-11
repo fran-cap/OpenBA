@@ -14,6 +14,7 @@
 // floats, three links and the action-stack top per citizen, and the EntityList count; it never writes.
 
 #include "citizen_vitals.h"
+#include "addr_probe.h"
 #include "options.h"
 #include "Game/GameUpdateLoop.h"            // B4: m_citizenList / m_entityList
 #include "Entity/CitizenBehavior.h"
@@ -32,8 +33,7 @@ bool Enabled() {
 }
 
 bool Readable(const void* p) {
-    const uintptr_t a = reinterpret_cast<uintptr_t>(p);  // CAST-OK: ptr_int
-    return a >= 0x10000 && a < 0x00007FFFFFFFFFFFULL;
+    return Diag::AddrPlausible(p);
 }
 
 } // namespace
