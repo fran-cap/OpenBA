@@ -1431,3 +1431,16 @@ the description cache (+0x288), the profession and the entity as retail does.
 ProfessionList, the profession and the name, so the profession and name text was skipped on those
 kernels. The guards are removed, with the residence panel's fallback to the component's own
 description (retail reads only +0x288).
+
+**The entity-tree guard.** `EntityList` (`src/game/Entity/entitylist.cpp`) screened every link of its
+update and post-update tree walks, and every node its staging loops handed to the AVL delete, with
+`PtrCorrupt`: a non-null pointer was refused when misaligned, or when its high dword was set and its low
+dword below 0x10000. The second test also refuses a valid node in the first 64 KiB past any 4 GiB
+boundary, on every 64-bit target, and a refusal ends that frame's walk early or skips the removal.
+The guard (on by default, `BANISHED_TREE_GUARDS`) was added for two writers that half-overwrote tree
+links; both are fixed (the pathfinder's locked result commit, d4b06fad8; the tutorial dialogs'
+destructors, 476f93c31). Retail has no counterpart: `Update` (0x1400c4090), `PostUpdate` (0x1400c43d0),
+`PreUpdate` (0x1400c3bd0) and `PostUpdateStaging` (0x1400c3ab0) call only `CheckPtr` (a bare `RET`)
+and dereference directly, and the staging searches hand the found node straight to the AVL delete
+(0x14001a6e0). The guard, its `[TreeGuard]` reports and the flag are removed; the walks and removals
+read as retail does.
