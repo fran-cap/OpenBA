@@ -75,7 +75,7 @@
 #include "ext/storage_metrics/storage_metrics.h"
 // EXT SEAM (NOT RETAIL, docs/extensions/handins/FARMINGINFO.md)
 #include "ext/farming_info/farming_info_tab.h"
-// EXT SEAM (NOT RETAIL, docs/extensions/handins/CALENDARNAMES.md): ext.calendar_names (class A), the month's name
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/CALENDARNAMES.md): ext.calendar_names (class A)
 #include "ext/calendar_names/calendar_names_ui.h"
 
 // ============================================================
