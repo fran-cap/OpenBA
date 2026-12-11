@@ -56,15 +56,6 @@
 #ifdef _DEBUG
 #endif
 
-// Range check for pointers a standalone citizen may leave uninitialized. A rostered
-// CitizenComponent in standalone can have a garbage description cache (+0x288) or an
-// unset name String; the raw derefs the faithful retail port does would fault (MinGW
-// has no __try/__except to catch it). Same idea as CitUI_OkPtr in citizenui.cpp.
-static inline bool RUI_OkPtr(const void* ptr) {   // LEFT: void* is a raw address (diagnostic probe), not an object: checks it lies in [0x10000, 0x7FFFFFFFFFFF] (description cache / name String pointers)
-    uintptr_t p = reinterpret_cast<uintptr_t>(ptr);  // CAST-OK: ptr_int
-    return p >= 0x10000 && p <= 0x00007FFFFFFFFFFFULL;
-}
-
 // Helper: find an element by name under a parent element, as the UI class it
 // is read as (Original pattern: FindElement → CheckPtr → deref)
 template <class T>
@@ -299,12 +290,9 @@ void ResidenceUI::OnUpdateLayout() {
                     if (imageMale) imageMale->SetFlagsOnOff((uint32_t)!isMale, (uint32_t)isMale);
 
                     // Set name text: citizen+0x28 is the name String
+                    // The name String is passed as is, as retail (0x1400b5388).
                     UI::TextElement* textName = row.textName;
-                    // SA safety: the name String buffer (citizen+0x28) may be unset on a
-                    // standalone citizen; SetParameter refcounts the source buffer and
-                    // would fault on garbage. 0 (empty String) is fine.
-                    uintptr_t nameBuf = reinterpret_cast<uintptr_t>(citizen->name._data);  // CAST-OK: ptr_int
-                    if (textName && (nameBuf == 0 || RUI_OkPtr(reinterpret_cast<const void*>(nameBuf))))  // CAST-OK: ptr_int
+                    if (textName)
                         textName->SetParameter(0, citizen->name);
 
                     // Set age text: (int)(age * 5.0f) formatted as "%i"
@@ -319,50 +307,36 @@ void ResidenceUI::OnUpdateLayout() {
                     //       school != 0 -> ProfessionList+0x48 (student label)
                     //   else (adult, not at school) -> the citizen's own profession (+0x1f0)
                     // (The prior port had these branches scrambled and read +0x208 as a
-                    //  "dead" flag; corrected here.) Every deref is range-guarded so a
-                    // standalone citizen with a garbage description cache can't fault.
+                    //  "dead" flag; corrected here.) Every deref is unguarded, as retail.
                     UI::TextElement* textProfession = row.textProfession;
 
                     float age = citizen->age;
                     AttendanceComponent* jobEntity = citizen->school.Get();
 
-                    // Child-age threshold from the citizen description (+0x288 cache;
-                    // fall back to the component's own description at +0x18 when the
-                    // cache is garbage in standalone).
-                    // (the fallback is the Component's Description, read as the
-                    // CitizenDescription it is on a citizen: the cache's own class)
-                    const Description* descPtr = citizen->description;
-                    if (!RUI_OkPtr(descPtr)) descPtr = citizen->_description;
-                    float oldAgeThreshold = RUI_OkPtr(descPtr)
-                                          ? static_cast<const CitizenDescription*>(descPtr)->adultAge : 1e30f;
+                    // Child-age threshold from the citizen description cache (+0x288,
+                    // set by CitizenComponent::Startup), read unguarded as retail (0x1400b53fa).
+                    float oldAgeThreshold = citizen->description->adultAge;
 
                     // UI::String ctor needs 3 args: (retbuf, externalPtr at +0x20,
                     // stringName at +0x30); the Ghidra decompile drops R8 (the +0x30
                     // name) on the call.
                     UI::String uiStr;
-                    bool builtProf = false;
                     if (age < oldAgeThreshold || jobEntity != nullptr) {
                         // Child (not at school) -> ProfessionList::childProfession (+0x40);
                         // at school -> ProfessionList::studentProfession (+0x48).
-                        GameUpdateLoop* world = GameUpdateLoop::_singleton;
-                        ProfessionList* profList = world ? world->m_professionList : nullptr;
-                        if (RUI_OkPtr(profList)) {
-                            Profession* entry = (jobEntity == nullptr) ? profList->childProfession
-                                                                 : profList->studentProfession;
-                            if (RUI_OkPtr(entry)) {
-                                uiStr = UI::String(entry->stringTable, entry->stringName);
-                                builtProf = true;
-                            }
-                        }
+                        // The list (game +0xB0) and its entries are unguarded, as retail
+                        // (0x1400b5476 / 0x1400b547f / 0x1400b54ae).
+                        ProfessionList* profList = GameUpdateLoop::_singleton->m_professionList;
+                        Profession* entry = (jobEntity == nullptr) ? profList->childProfession
+                                                                   : profList->studentProfession;
+                        uiStr = UI::String(entry->stringTable, entry->stringName);
                     } else {
-                        // Adult laborer: the citizen's own profession object (+0x1f0).
+                        // Adult laborer: the citizen's own profession object (+0x1f0),
+                        // unguarded as retail (0x1400b5424).
                         Profession* profDesc = citizen->profession;
-                        if (RUI_OkPtr(profDesc)) {
-                            uiStr = UI::String(Object::ExternalPtr<UI::StringTable>(profDesc->stringTable), profDesc->stringName);
-                            builtProf = true;
-                        }
+                        uiStr = UI::String(Object::ExternalPtr<UI::StringTable>(profDesc->stringTable), profDesc->stringName);
                     }
-                    if (textProfession && builtProf) textProfession->SetText(&uiStr);
+                    if (textProfession) textProfession->SetText(&uiStr);
 
                     // Enable buttonGoto: retail 0x1400b54f6 `MOV DL,0x1` before
                     // `CALL [RAX+0x40]` (the call used to leave RDX unset).

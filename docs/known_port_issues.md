@@ -1395,3 +1395,52 @@ storage location, so the founding houses start empty and the families carry food
 from the barn and the stockpile.
 
 **Fix.** The stand-in is removed, along with its three counters in the start-town summary line.
+
+## 21. Address-range "plausibility" guards rejected every valid pointer on a 48-bit arm64 kernel — FIXED (issue #364)
+
+**What.** Guards the port added in front of retail's reads accepted a pointer only inside
+`[0x10000, 0x7FFFFFFFFFFF]`, the user half of a Win64 address space, and skipped the work (or handed
+on a null) otherwise. The engine allocator maps its regions with `mmap` on Linux, macOS and Android
+(`src/platform/posix/allocator_posix.cpp`); on an arm64 kernel with a 48-bit user address space those
+addresses sit above `0x7FFFFFFFFFFF`, and Android's heap also tags the top byte. Every valid object
+failed the test there. Reported on the v1.0.4 Android apk (a Pixel 6 on Android 17): clicking a
+citizen crashed the game.
+
+**Retail.** None of the guarded reads has an address test. Where retail tests at all it is a null
+test, kept as one with its address.
+
+**Fix.** Game and extension code: the guards are deleted and retail's reads restored
+(`EditTool::HighlightClear` 0x1400fcb40, `EditTool::OnKey` 0x1400fd030,
+`WorkPlaceComponent::SetMaxWorkers` 0x14012fb00, the loading-tip block of 0x140098da0, the
+status icon's component finder after 0x140003f60 / 0x140004740), or replaced by a null test where the
+body is the port's own (`EntityList`'s dying-entity selection clear and scene audit, the outline
+follow, `ext.load_progress`'s line lookup). `ext.render_culling` tests the renderer's draw-group state
+instead of the camera's address. The diagnostics that screen a raw address before reading through it
+(`scene_watch`, `citizen_vitals`, the stress harness) call one helper, `Diag::AddrPlausible`
+(`src/diag/addr_probe.h`), whose range is right on each target (x86-64 47 bits; arm64 up to 52 bits
+with the top-byte tag stripped), with a unit test per target.
+
+**The citizen panel (the reported crash).** `CitizenUI` (`src/game/Dialog/citizenui.cpp`) passed every
+element it looked up through the range test, so `groupHearts` became null and
+`TownHall_GroupRatingInit` (0x14006abf0) read through it on any citizen click. The four `CitUI_Ok*`
+helpers are removed; `OnCreated` (0x1400651a0) and `OnUpdateLayout` (0x140064ae0) read the elements,
+the description cache (+0x288), the profession and the entity as retail does.
+
+**The Follow dialog and the residence panel.** `FollowDialog::OnUpdateLayout` (0x140068f70) and
+`ResidenceUI::OnUpdateLayout` (0x1400b51f0) range-tested the citizen's description, the
+ProfessionList, the profession and the name, so the profession and name text was skipped on those
+kernels. The guards are removed, with the residence panel's fallback to the component's own
+description (retail reads only +0x288).
+
+**The entity-tree guard.** `EntityList` (`src/game/Entity/entitylist.cpp`) screened every link of its
+update and post-update tree walks, and every node its staging loops handed to the AVL delete, with
+`PtrCorrupt`: a non-null pointer was refused when misaligned, or when its high dword was set and its low
+dword below 0x10000. The second test also refuses a valid node in the first 64 KiB past any 4 GiB
+boundary, on every 64-bit target, and a refusal ends that frame's walk early or skips the removal.
+The guard (on by default, `BANISHED_TREE_GUARDS`) was added for two writers that half-overwrote tree
+links; both are fixed (the pathfinder's locked result commit, d4b06fad8; the tutorial dialogs'
+destructors, 476f93c31). Retail has no counterpart: `Update` (0x1400c4090), `PostUpdate` (0x1400c43d0),
+`PreUpdate` (0x1400c3bd0) and `PostUpdateStaging` (0x1400c3ab0) call only `CheckPtr` (a bare `RET`)
+and dereference directly, and the staging searches hand the found node straight to the AVL delete
+(0x14001a6e0). The guard, its `[TreeGuard]` reports and the flag are removed; the walks and removals
+read as retail does.

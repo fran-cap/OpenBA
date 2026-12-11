@@ -76,14 +76,11 @@ int32_t EnabledMods() {
     return enabled;
 }
 
-// Dialog/Loading.rsc's "descText", or null. FindElement answers a miss with a
-// sentinel, not null (SetRandomLoadingTip, splash_loop_stubs.cpp, normalises it the same way).
+// Dialog/Loading.rsc's "descText", or null. FindElement answers a miss with null
+// (Element::FindElement), which the null-safe type test rejects.
 UI::TextElement* FindLine(UI::DialogInstance* dialog) {
     const Object::InternalPtr<UI::Element> found = dialog->FindElement(System::String("descText"));
     UI::Element* e = found.Get();
-    const uintptr_t raw = reinterpret_cast<uintptr_t>(e);   // CAST-OK: ptr_int
-    if (raw < 0x10000 || raw > 0x00007FFFFFFFFFFFULL)
-        return nullptr;
     if (!Object::IsDerivedFromNullSafe(e, UI::TextElement::TypeId()))
         return nullptr;
     return static_cast<UI::TextElement*>(e);

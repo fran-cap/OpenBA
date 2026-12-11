@@ -162,42 +162,6 @@ void ComponentEntity::PostUpdateComponents() {
 // are gone with it. Both bodies are ported (the AVL templates in
 // src/game/Work/KeyBst.h), so the fallback never ran; nothing else called them.)
 
-// ============================================================
-// Tree-walk corruption guard + diagnostics
-// ============================================================
-// The in-order walk (TreeMinimum/TreeSuccessor) intermittently faults reading
-// a node's child/parent pointer through a HALF-CORRUPTED value — high dword a
-// valid heap segment, low dword small garbage (e.g. 0x00000258_0000F1FA). Every real node is
-// allocated 8-byte aligned (fn_MemAlloc(...,0x28,8)) with a heap address in the
-// low-4GB..high range, so a non-null pointer that is MISALIGNED or has a set
-// high dword with a tiny low dword cannot be a live node — it is corruption.
-// We refuse to dereference it (converting the hard crash into a safe early
-// stop) and record where it came from so the root cause can be pinned down.
-// A non-null 64-bit value that cannot be a live heap pointer: misaligned, or
-// a half-written pointer (valid high dword, tiny low dword — the freelist-link
-// pattern left in a freed block, e.g. 0x000001AC_0000D661).
-// PERF A/B (2026-09-04): BANISHED_TREE_GUARDS=0 turns the corruption guards into no-ops
-// so their walk cost can be measured against the faithful (unguarded) retail walk.
-static const bool g_treeGuards = [] {
-    const char* e = Opt().treeGuards;
-    return !(e && e[0] == '0');
-}();
-static inline bool PtrCorrupt(const void* pv) {   // LEFT: void* is a raw address (diagnostic probe), not an object: misaligned or half-written tree links (Opt().treeGuards)
-    if (!g_treeGuards) return false;
-    const uintptr_t p = reinterpret_cast<uintptr_t>(pv);  // CAST-OK: ptr_int
-    if (p == 0) return false;                 // null = legitimate terminator / cleared slot
-    if (p & 0x7) return true;                 // heap objects are 8-byte aligned
-    if ((uint32_t)(p >> 32) != 0 && (uint32_t)p < 0x10000) return true; // half-written
-    return false;
-}
-
-// A non-null pointer that cannot be a live tree node.
-static inline bool NodeCorrupt(const EntityTreeNode* n) {
-    return PtrCorrupt(n);
-}
-
-// Set when a walk refuses a corrupt pointer; caller logs + continues.
-static bool             g_treeCorrupt = false;
 // PERF A/B: successor prefetch in the update-tree walk. OFF by default — measured
 // 2026-09-04 at 800x10: no prefetch 0.25 ms/iter, one level 0.26, two levels 0.27; the
 // extra TreeSuccessor walk costs more than the hidden miss. BANISHED_TREE_PREFETCH=1 enables.
@@ -205,131 +169,15 @@ static const bool       g_treePrefetch = [] {
     const char* e = Opt().treePrefetch;
     return e && e[0] == '1';
 }();
-static const char*      g_treeCorruptSite = nullptr;   // which deref tripped
-static EntityTreeNode*  g_treeCorruptFrom = nullptr;   // node holding the bad field
-static const void*      g_treeCorruptBad  = nullptr;   // the refused pointer value
-
-static void FlagTreeCorrupt(const char* site, EntityTreeNode* from, const void* bad) {
-    g_treeCorrupt = true;
-    g_treeCorruptSite = site;
-    g_treeCorruptFrom = from;
-    g_treeCorruptBad = bad;
-}
-
-// Dump the captured corruption context. `from` is a live node whose child/parent
-// field held the bad pointer — its full contents reveal whether the whole node
-// was trashed (freed+reused) or just one field (partial write).
-// Guard for the STAGING search/remove path (PreUpdate/PostUpdate staging loops).
-//
-// The always-on [TreeGuard] above covers the in-order WALK (TreeMinimum /
-// TreeSuccessor / the walk body's entityIBP key). It does NOT cover the staging
-// loops' own key-search, nor the AVL delete they call
-// (WorkBST_BSTRemove_a6e0 -> WorkBST_Retrace, in
-// src/game/Work/KeyBst.h — a faithful 1:1 port of 0x14001a6e0 that
-// dereferences node->parent unguarded, exactly as retail does).
-//
-// So the SAME corruption the walk guard was built for still crashed here
-// (2026-09-04, tutorial run): ACCESS_VIOLATION reading 0x00000235_00006D1C — the
-// documented half-written signature, high dword a live heap segment, low dword a
-// small cell-index-like value, landing on a node's +0x08 parent field. Stack was
-// SimpleBST_Retrace <- WorkBST_BSTRemove_a6e0 <- EntityList_PostUpdateStaging.
-// One such writer was root-caused (the pathfinder worker's unlocked async result
-// commit, fixed 17g) and this is either a second writer or an uncovered path for
-// the same class.
-//
-// Refusing the remove here is NOT masking a faithful retail crash: retail never
-// has the corrupt pointer. It converts a run-ending AV into a logged event that
-// carries the forensics needed to name the writer, and it is the same
-// defense-in-depth policy already applied to the walk. BANISHED_TREE_GUARDS=0
-// still turns it off for a faithful A/B.
-//
-// Returns true when the node is safe to hand to the AVL delete.
-static bool StagingNodeRemovable(EntityTreeNode* node) {
-    if (NodeCorrupt(node)) return false;
-    if (PtrCorrupt(node->parent)) return false;
-    if (PtrCorrupt(node->left))   return false;
-    if (PtrCorrupt(node->right))  return false;
-    if (PtrCorrupt(node->element)) return false;
-    return true;
-}
-
-static void ReportStagingCorrupt(const char* which, EntityList* self, EntityTreeNode* node) {
-    // Rate-limited on the node identity: an isolated corrupt node re-trips every
-    // frame until something unlinks it, and an unbuffered flood is its own bug.
-    static EntityTreeNode* lastNode = nullptr;
-    if (node == lastNode) return;
-    lastNode = node;
-
-    printf("[TreeGuard] CORRUPT node refused during %s staging REMOVE: node=%p\n", which, (void*)node);
-    if (node && !NodeCorrupt(node)) {
-        printf("[TreeGuard]   node entityIBP=%p parent=%p left=%p right=%p bal=%d ht=%d\n",
-               static_cast<void*>(node->element), static_cast<void*>(node->parent),
-               static_cast<void*>(node->left), static_cast<void*>(node->right),
-               (int)node->balance, (int)node->height);
-    }
-    printf("[TreeGuard]   postUpdateRoot=%p (cnt=%lld)  updateRoot=%p (cnt=%lld)\n",
-           (void*)self->postUpdateTree._root, (long long)self->postUpdateTree._count,
-           (void*)self->updateTree._root, (long long)self->updateTree._count);
-    fflush(stdout);
-}
-
-static void ReportTreeCorrupt(const char* walk, EntityList* self, EntityTreeNode* prev) {
-    // Rate-limit: the same isolated corruption re-trips every frame. Log the
-    // full context only when the (site, from-node, bad-ptr) tuple changes.
-    static const char*     lastSite = nullptr;
-    static EntityTreeNode*  lastFrom = nullptr;
-    static const void*      lastBad  = nullptr;
-    if (g_treeCorruptSite == lastSite && g_treeCorruptFrom == lastFrom &&
-        g_treeCorruptBad == lastBad) {
-        return;
-    }
-    lastSite = g_treeCorruptSite; lastFrom = g_treeCorruptFrom; lastBad = g_treeCorruptBad;
-
-    printf("[TreeGuard] CORRUPT node refused during %s walk: site=%s bad=%p\n",
-           walk, g_treeCorruptSite ? g_treeCorruptSite : "?", g_treeCorruptBad);
-    EntityTreeNode* f = g_treeCorruptFrom;
-    if (f && !NodeCorrupt(f)) {
-        printf("[TreeGuard]   from-node=%p  entityIBP=%p parent=%p left=%p right=%p bal=%d ht=%d\n",
-               static_cast<void*>(f), static_cast<void*>(f->element),
-               static_cast<void*>(f->parent), static_cast<void*>(f->left),
-               static_cast<void*>(f->right), (int)f->balance, (int)f->height);
-    }
-    if (prev && !NodeCorrupt(prev) && prev != f) {
-        printf("[TreeGuard]   prev-node=%p  entityIBP=%p parent=%p left=%p right=%p\n",
-               static_cast<void*>(prev), static_cast<void*>(prev->element),
-               static_cast<void*>(prev->parent), static_cast<void*>(prev->left),
-               static_cast<void*>(prev->right));
-    }
-    printf("[TreeGuard]   postUpdateRoot=%p (cnt=%lld)  updateRoot=%p (cnt=%lld)\n",
-           (void*)self->postUpdateTree._root, (long long)self->postUpdateTree._count,
-           (void*)self->updateTree._root, (long long)self->updateTree._count);
-    fflush(stdout);
-
-    // The corruption is always the same shape: a fully live node (valid entityIBP,
-    // valid children, sane balance/height, real parent linking down to it) whose
-    // parent field at +0x08 has had only its LOW 32 BITS overwritten with a small
-    // value (0x096d, 0x3ccb, 0x41f8, 0x6d63, 0x6d7f, 0x6d86 …) while the high dword
-    // keeps the live heap segment. So it is an EXTERNAL 32-bit store landing on
-    // node+0x08, not anything entitylist.cpp does — our tree code only ever writes
-    // that field as a full 64-bit pointer.
-    //
-    // One writer of this class was root-caused and fixed in July (async pathfinder
-    // result commit).
-    // This is a second one, and it is not confined to tree nodes: the 2026-09-04
-    // tutorial crash was UI::Element::Enable walking a child whose vtable had been
-    // zeroed, with RCX=0x00000171_000045F6 — the identical half-written signature on
-    // a UI object.
-}
 
 // ============================================================
-// Helper: In-order tree traversal (corruption-guarded)
+// Helper: In-order tree traversal
 // ============================================================
 // Finds the leftmost node in the tree (minimum).
 static EntityTreeNode* TreeMinimum(EntityTreeNode* node) {
     if (!node) return nullptr;
     for (;;) {
         EntityTreeNode* l = node->left;
-        if (NodeCorrupt(l)) { FlagTreeCorrupt("min.left", node, l); return node; }
         if (!l) return node;
         node = l;
     }
@@ -341,18 +189,15 @@ static EntityTreeNode* TreeSuccessor(EntityTreeNode* node) {
 
     // If right child exists, successor is leftmost of right subtree
     EntityTreeNode* r = node->right;
-    if (NodeCorrupt(r)) { FlagTreeCorrupt("succ.right", node, r); return nullptr; }
     if (r) {
         return TreeMinimum(r);
     }
 
     // Walk up until we find a node that is a left child of its parent
     EntityTreeNode* parent = node->parent;
-    if (NodeCorrupt(parent)) { FlagTreeCorrupt("succ.parent", node, parent); return nullptr; }
     while (parent && parent->right == node) {
         node = parent;
         parent = node->parent;
-        if (NodeCorrupt(parent)) { FlagTreeCorrupt("succ.up-parent", node, parent); return nullptr; }
     }
     return parent;
 }
@@ -424,7 +269,7 @@ void EntityList_TickListInvalidate(const ComponentEntity* entity) {
 // copy keeps its single inlined std::vector::reserve and compiles as before (WALKBATCH.md
 // section 6). The snapshot built is the same either way.
 template <bool kReserve>
-[[gnu::always_inline]] static inline bool RebuildWalkSnapshot(EntityList* self) {
+[[gnu::always_inline]] static inline void RebuildWalkSnapshot(EntityList* self) {
     s_walkSnap.clear();
     s_tickList.clear();
     s_tickSorted = false;
@@ -432,23 +277,14 @@ template <bool kReserve>
     s_walkOwner = self;
     s_walkCountAtBuild = self->updateTree._count;
     EntityTreeNode* treeRoot = self->updateTree._root;
-    if (!treeRoot) { s_walkDirty = false; Ext::RenderCulling::OnWalkSnapshot(nullptr, 0, true); return true; }
-    g_treeCorrupt = false;
+    if (!treeRoot) { s_walkDirty = false; Ext::RenderCulling::OnWalkSnapshot(nullptr, 0, true); return; }
     EntityTreeNode* node = TreeMinimum(treeRoot);
-    EntityTreeNode* prev = nullptr;
     if constexpr (kReserve)
         s_walkSnap.reserve((size_t)(self->updateTree._count > 0 ? self->updateTree._count : 16));
-    while (node && !g_treeCorrupt) {
+    while (node) {
         ComponentEntity* entity = node->element;
-        if (PtrCorrupt(entity)) { FlagTreeCorrupt("snap.entityIBP", node, entity); break; }
         s_walkSnap.push_back(entity);
-        prev = node;
         node = TreeSuccessor(node);
-    }
-    if (g_treeCorrupt) {
-        ReportTreeCorrupt("Snapshot", self, prev); s_walkSnap.clear();
-        Ext::RenderCulling::OnWalkSnapshot(nullptr, 0, false);   // PERFXTBL: no side table on the tree walk
-        return false;
     }
     s_tickList.assign(s_walkSnap.size(), TickList::Entry{nullptr, 0, TickList::kStale, 0, {0, 0, 0, 0}});
     s_tickSorted = TickList::StrictlyAscending(s_walkSnap.data(), s_walkSnap.size());
@@ -457,7 +293,6 @@ template <bool kReserve>
     // PerfX's hash table.
     Ext::RenderCulling::OnWalkSnapshot(s_walkSnap.data(), s_walkSnap.size(), s_tickSorted);
     s_walkDirty = false;
-    return true;
 }
 
 // [PerfX PREFETCH -- NON-RETAIL hints only, IDENTICAL ticks] (docs/extensions/handins/
@@ -706,7 +541,7 @@ template <int kWalk, bool kIdOrder>
 static bool WalkUpdateTreeSnapshot(EntityList* self, const System::Time* time, bool prof) {
     if (!kTreeSnapshot) return false;
     if (s_walkDirty || s_walkOwner != self || s_walkCountAtBuild != self->updateTree._count) {
-        if (!RebuildWalkSnapshot<kWalk == Ext::WalkBatch::kWalkFaithful>(self)) return false;   // corrupt: fall back to the tree walk
+        RebuildWalkSnapshot<kWalk == Ext::WalkBatch::kWalkFaithful>(self);
     }
     const size_t n = s_walkSnap.size();
     ComponentEntity* const* arr = s_walkSnap.data();
@@ -880,31 +715,22 @@ template <int kWalk>
     // Step 3: In-order traversal of update tree (+0x68)
     EntityTreeNode* treeRoot = updateTree._root;
     // [ext.walk_batch / ext.walk_batch_grid] kWalk: the batched snapshot walks. The tree walk
-    // below (the snapshot's corrupt-tree fallback) is retail's in every instantiation.
+    // below (the walk when kTreeSnapshot is off) is retail's in every instantiation.
     // FIX stable_order (NOT RETAIL, docs/extensions/handins/STABLEORDER.md): the row is read once per
     // Update; with it on the snapshot walk visits the entities by EntityList id, else retail's order.
-    // The corrupt-tree fallback below stays retail's pointer order either way.
+    // The tree walk below stays retail's pointer order either way.
     const bool idOrder = Ext::Fix().stable_order;
     if (treeRoot && (idOrder ? WalkUpdateTreeSnapshotById<kWalk>(this, time, prof)
                              : WalkUpdateTreeSnapshot<kWalk, false>(this, time, prof))) {
         treeRoot = nullptr;   // [PerfX] flat snapshot walk ran -- identical order, no tree chase
     }
     if (treeRoot) {
-        g_treeCorrupt = false;
-
         // Find leftmost node (in-order start)
         EntityTreeNode* node = TreeMinimum(treeRoot);
-        EntityTreeNode* prev = nullptr;
 
-        while (node && !g_treeCorrupt) {
+        while (node) {
             // CheckPtr on the node (it's an IBP)
-
-            // Guard the node's entity-IBP key against a freelist link (UAF node).
             ComponentEntity* entity = node->element;
-            if (PtrCorrupt(entity)) {
-                FlagTreeCorrupt("entityIBP", node, entity);
-                break;
-            }
 
             // Prefetch the in-order successor's entity header + component array before
             // ticking this one (PERF 2026-09-04: the walk is a pointer chase — node ->
@@ -914,7 +740,7 @@ template <int kWalk>
             // inserts as our successor is not skipped; this is a hint only.
             if (g_treePrefetch) {
                 EntityTreeNode* pf = TreeSuccessor(node);
-                if (pf && !PtrCorrupt(pf->element)) {
+                if (pf) {
                     const ComponentEntity* pe = pf->element;
                     __builtin_prefetch(&pe->_components);
                     const Object::InternalPtr<Component>* comps = pe->_components._data;
@@ -929,12 +755,9 @@ template <int kWalk>
             }
 
             // Move to in-order successor
-            prev = node;
             node = TreeSuccessor(node);
             if (prof) ++g_elProfTreeNodes;
         }
-
-        if (g_treeCorrupt) ReportTreeCorrupt("Update", this, prev);
     }
     if (prof) { Platform::PerfCounter(&pq1); g_elProfTreeTicks += pq1 - pq0; pq0 = pq1; }
 
@@ -1136,18 +959,20 @@ static void EntityList_ClearToolSelectionForDyingEntities() {
     EditTool* tool = static_cast<EditTool*>(currentTool);   // after the type check (B10)
 
     // Selected-entity IBP at EditTool+0x30 (the outline-follow target).
-    if (tool->lastEntityRef == 0) return;
-    uintptr_t ent = reinterpret_cast<uintptr_t>(tool->lastEntityRef);   // CAST-OK: ptr_int (the tree's address-range probe below)
-    if (ent < 0x10000 || ent > 0x00007FFFFFFFFFFFULL) return;
+    // +0x30 holds null or the entity SelectEntity stored (edittool_select.cpp). No
+    // address-range test: one rejected every valid entity above 0x7FFFFFFFFFFF (an
+    // arm64 mmap address, issue #364).
+    ComponentEntity* ent = tool->lastEntityRef;
+    if (ent == nullptr) return;
     // ComponentEntity +0x40
-    if ((tool->lastEntityRef->_entityFlags & Bits(ComponentFlags::MarkedForRemoval)) == 0) return;
+    if ((ent->_entityFlags & Bits(ComponentFlags::MarkedForRemoval)) == 0) return;
 
     // Drop both the dialog ref (+0x28) and the selected-entity ref (+0x30), exactly as
     // EditTool::CloseInfoDialog does — leaving +0x30 set would keep the follow chasing it.
     tool->entityRef = 0;
     tool->lastEntityRef = 0;
     printf("[EntityList] cleared EditTool selection on dying (marked-for-removal) "
-           "entity %p\n", reinterpret_cast<void*>(ent));
+           "entity %p\n", static_cast<void*>(ent));
 }
 
 // ============================================================
@@ -1189,7 +1014,7 @@ static void EntityList_ClearToolSelectionForDyingEntities() {
 // info dialogs hold retail's strong data-source reference (EntityUI, Dialog/entityui*.cpp)
 // and the drain moves back to the end of the same frame (0x1400c4090's tail).
 static void AuditDyingEntity(ComponentEntity* entity) {
-    if (reinterpret_cast<uintptr_t>(entity) < 0x10000) return;  // CAST-OK: ptr_int
+    if (entity == nullptr) return;
 
     const uint32_t s_tidModel = ModelComponent::TypeId();   // caller batch CB6: was a lazy by-name cache
 
@@ -1200,7 +1025,7 @@ static void AuditDyingEntity(ComponentEntity* entity) {
     if (s_tidModel && s_tidModel != 0xFFFFFFFFu) {
         for (int i = 0; i < n && arr; ++i) {
             Component* c = arr[i].Get();
-            if (reinterpret_cast<uintptr_t>(c) < 0x10000) continue;  // CAST-OK: ptr_int
+            if (c == nullptr) continue;
             if (!::Object::IsDerivedFromNullSafe(c, s_tidModel)) continue;
             ModelComponent* model = static_cast<ModelComponent*>(c);
             ++models;
@@ -1306,13 +1131,7 @@ void EntityList::PreUpdate() {
                     node = node->left;
                 } else {
                     if (ibpVal <= node->element) {
-                        // Found — remove from tree
-                        // Validate first: the AVL delete derefs node->parent
-                        // unguarded (faithful to retail 0x14001a6e0).
-                        if (!StagingNodeRemovable(node)) {
-                            ReportStagingCorrupt("PreUpdate", this, node);
-                            break;
-                        }
+                        // Found — remove from tree (0x1400c3caa CALL 0x14001a6e0)
                         WorkBST_BSTRemove_a6e0(&updateTree, node);
                         EntityList_MarkUpdateTreeDirty();
                         break;
@@ -1366,13 +1185,7 @@ void EntityList::PostUpdateStaging() {
                     node = node->left;
                 } else {
                     if (ibpVal <= node->element) {
-                        // Found — remove from tree
-                        // Same guard as PreUpdate. This is the path that actually
-                        // crashed on the 2026-09-04 tutorial run.
-                        if (!StagingNodeRemovable(node)) {
-                            ReportStagingCorrupt("PostUpdate", this, node);
-                            break;
-                        }
+                        // Found — remove from tree (0x1400c3b8a CALL 0x14001a6e0)
                         WorkBST_BSTRemove_a6e0(&postUpdateTree, node);
                         break;
                     }
@@ -1402,22 +1215,12 @@ void EntityList::PostUpdate() {
     EntityTreeNode* treeRoot = postUpdateTree._root;
     if (!treeRoot) return;
 
-    g_treeCorrupt = false;
-
     // Find leftmost node (in-order start)
     EntityTreeNode* node = TreeMinimum(treeRoot);
-    EntityTreeNode* prev = nullptr;
 
-    while (node && !g_treeCorrupt) {
+    while (node) {
         // CheckPtr on the node
-
-        // Guard the node's entity-IBP key: a freed-but-still-linked node has a
-        // freelist link written over +0x00, so dereferencing it faults.
         ComponentEntity* entity = node->element;
-        if (PtrCorrupt(entity)) {
-            FlagTreeCorrupt("entityIBP", node, entity);
-            break;
-        }
 
         // Check entity not deleted (bit 10 of flags at entity+0x40)
         if (!(entity->_entityFlags & Bits(ComponentFlags::MarkedForRemoval))) {
@@ -1425,11 +1228,8 @@ void EntityList::PostUpdate() {
         }
 
         // Move to in-order successor
-        prev = node;
         node = TreeSuccessor(node);
     }
-
-    if (g_treeCorrupt) ReportTreeCorrupt("PostUpdate", this, prev);
 }
 
 // ============================================================
