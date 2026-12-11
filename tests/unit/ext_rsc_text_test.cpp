@@ -39,7 +39,7 @@ bool ParseEmbedded(const char* path, File& f) {
 }  // namespace
 
 UNIT_TEST(ext_rsc_text_embedded_files) {
-    CHECK(kEmbeddedCount == 33);
+    CHECK(kEmbeddedCount == 34);   // + Dialog/CalendarNames.rsc (ext.calendar_names)
     CHECK(Embedded("Dialog/Extensions.rsc") != nullptr);
     CHECK(Embedded("Dialog/EnhancedOptions.rsc") != nullptr);
     CHECK(Embedded("Dialog/ExtensionsStringTable.rsc") != nullptr);
@@ -192,7 +192,15 @@ UNIT_TEST(ext_rsc_text_parse_enhanced_and_strings) {
     CHECK(page && page->body.Find("_content") &&
           page->body.Find("_content")->tokens[0].text == "enhancedOptionsTable");
     const Object* table = e.Find("enhancedOptionsTable");
-    CHECK(table && table->body.Find("_items") && table->body.Find("_items")->blocks.size() == 57);   // twenty-eight labels, twenty-seven controls (DOF.md: depth blur; FANCYTERRAIN: fancy terrain; BETTERCAM: wider zoom; CAMERAANGLE: camera angle; NOFOG: fog distance; SHADOWZOOM: adaptive shadow map; BETTERWATER: better water; WINTERICE: better ice; BETTERCLOUDS: better clouds; SHARP_SPRITES: Sharp UI; NATURAL_GROWTH.md: natural tree growth; COMPRESSAO: the cache size and, under it, its button; TEXQUALITY: texture quality; P8: render scale, frame rate cap; TOUCHMODE: touch controls; P11b: touch pointer; issue #96: the "Touch screen" and "General" headers, camera pad, placement bar, screen edge margin; the reporter's follow-up: corner camera buttons)
+    // twenty-nine labels, twenty-eight controls (CALENDARNAMES: calendar; DOF.md: depth blur; FANCYTERRAIN:
+    //   fancy terrain; BETTERCAM: wider zoom; CAMERAANGLE: camera angle; NOFOG: fog distance; SHADOWZOOM:
+    //   adaptive shadow map; BETTERWATER: better water; WINTERICE: better ice; BETTERCLOUDS: better clouds;
+    //   SHARP_SPRITES: Sharp UI; NATURAL_GROWTH.md: natural tree growth; COMPRESSAO: the cache size and,
+    //   under it, its button; TEXQUALITY: texture quality; P8: render scale, frame rate cap; TOUCHMODE:
+    //   touch controls; P11b: touch pointer; issue #96: the "Touch screen" and "General" headers, camera
+    //   pad, placement bar, screen edge margin; the reporter's follow-up: corner camera buttons)
+    CHECK(table && table->body.Find("_items") &&
+          table->body.Find("_items")->blocks.size() == 59);
     // Issue #96: one combo item per choice of its value key (registry.cpp), in the key's order.
     const char* const keyCombos[][2] = {{"touchPadItems", "touch_mode_pad_scale"},
                                         {"touchCameraButtonItems", "touch_mode_camera_buttons"},
@@ -654,6 +662,55 @@ UNIT_TEST(ext_rsc_text_parse_professions_window) {
     CheckKnownTypes(w, "ProfessionsWindow.rsc");
 }
 
+UNIT_TEST(ext_rsc_text_calendar_names_table) {
+    File f;
+    CHECK(ParseEmbedded("Dialog/CalendarNames.rsc", f));
+    const Object* t = f.Find("resource");
+    CHECK(t && t->type == "StringTable");
+    const Field* strings = t ? t->body.Find("_strings") : nullptr;
+    CHECK(strings && strings->isArray && strings->blocks.size() == 48);
+    if (!strings || strings->blocks.size() != 48) return;
+    std::string name[48];
+    for (int i = 0; i < 48; ++i) {
+        const Field* n = strings->blocks[i].Find("_name");
+        const Field* x = strings->blocks[i].Find("_text");
+        CHECK(n && !n->tokens.empty() && n->tokens[0].text == "Name" + std::to_string(i));
+        CHECK(x && !x->tokens.empty() && !x->tokens[0].text.empty());
+        if (x && !x->tokens.empty()) name[i] = x->tokens[0].text;
+    }
+    for (int c = 0; c < 4; ++c)                       // the twelve names of a calendar are distinct
+        for (int a = 0; a < 12; ++a)
+            for (int b = a + 1; b < 12; ++b) CHECK(name[c * 12 + a] != name[c * 12 + b]);
+    CHECK(name[0] == "Early Spring" && name[11] == "Late Winter");   // the game's own words, month 0 first
+    CHECK(name[12] == "March" && name[23] == "February");            // northern months start at March
+    CHECK(name[36] == "September" && name[47] == "August");          // southern months start at September
+    for (int i = 0; i < 12; ++i) {
+        // southern seasons and months: the same lists, six on
+        CHECK(name[24 + i] == name[(i + 6) % 12]);
+        CHECK(name[36 + i] == name[12 + (i + 6) % 12]);
+    }
+}
+
+UNIT_TEST(ext_rsc_text_calendar_combo_has_five_items) {
+    File e;
+    CHECK(ParseEmbedded("Dialog/EnhancedOptions.rsc", e));
+    const Object* combo = e.Find("comboCalendarNames");
+    CHECK(combo && combo->type == "ComboDescription");
+    CHECK(e.Find("textCalendarNames") && e.Find("textCalendarNames")->type == "TextDescription");
+    const Object* items = e.Find("calendarNamesItems");
+    CHECK(items && items->type == "StringTable");
+    const Field* strings = items ? items->body.Find("_strings") : nullptr;
+    CHECK(strings && strings->isArray && strings->blocks.size() == 5);
+    if (!strings || strings->blocks.size() != 5) return;
+    const char* want[5] = { "Game / mods default", "Seasons (northern)", "Months (northern)",
+                            "Seasons (southern)", "Months (southern)" };
+    for (int i = 0; i < 5; ++i) {
+        const Field* n = strings->blocks[i].Find("_name");
+        const Field* x = strings->blocks[i].Find("_text");
+        CHECK(n && !n->tokens.empty() && n->tokens[0].text == "Item" + std::to_string(i));
+        CHECK(x && !x->tokens.empty() && x->tokens[0].text == want[i]);
+    }
+}
 UNIT_TEST(ext_rsc_text_parse_show_grid_page) {
     File f;
     CHECK(ParseEmbedded("Dialog/ShowGridPage.rsc", f));

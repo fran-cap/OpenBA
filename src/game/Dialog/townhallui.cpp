@@ -75,6 +75,8 @@
 #include "ext/storage_metrics/storage_metrics.h"
 // EXT SEAM (NOT RETAIL, docs/extensions/handins/FARMINGINFO.md)
 #include "ext/farming_info/farming_info_tab.h"
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/CALENDARNAMES.md): ext.calendar_names (class A)
+#include "ext/calendar_names/calendar_names_ui.h"
 
 // ============================================================
 // Helpers
@@ -886,6 +888,9 @@ void TownHallUI::UpdateGeneral() {
 
     UI::String monthStr(textMonth->_text.GetStringTable(), monthIdx);
     UI::String monthCopy = monthStr;
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/CALENDARNAMES.md): with the row on, monthCopy becomes
+    // the chosen calendar's name.
+    ::Ext::CalendarNames::StatusText(monthIdx, &monthCopy);
     textMonth->SetText(&monthCopy);
 
     // Home count

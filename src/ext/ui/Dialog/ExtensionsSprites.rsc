@@ -180,5 +180,6 @@ SpriteSheet resource
 		{ String _name = "ExtensionsEntry_farming_info";	String _source = "Sprite/Extensions/Entry_farming_info.png"; }
 		{ String _name = "ExtensionsEntry_map_preview";	String _source = "Sprite/Extensions/Entry_map_preview.png"; }
 		{ String _name = "ExtensionsEntry_minimap_resize";	String _source = "Sprite/Extensions/Entry_minimap_resize.png"; }
+		{ String _name = "ExtensionsEntry_calendar_names";	String _source = "Sprite/Extensions/Entry_calendar_names.png"; }
 	]
 }
