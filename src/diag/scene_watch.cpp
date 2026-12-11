@@ -20,6 +20,7 @@
 #include <string>
 #include "options.h"
 #include "append_format.h"   // Diag::AppendFormat: the census lines' bounded builder
+#include "addr_probe.h"      // Diag::AddrPlausible: the pointer screens below
 #include "graphics/Geometry.h"   // Graphics::Geometry::AddDrawItems (B3X W0)
 #include "graphics/Mesh.h"       // RtGraphics_MeshInstance_AddDrawItems (B3R W2-RES)
 #include "Component/ModelComponent.h"   // the owner's meshGroup / meshIndex
@@ -58,7 +59,7 @@ std::unordered_map<uint32_t, Note>& Notes() {
 bool VtableLooksLikeCode(void* vt) {
     static std::unordered_set<uintptr_t> good, bad;
     const uintptr_t v = reinterpret_cast<uintptr_t>(vt);  // CAST-OK: ptr_int
-    if (v < 0x10000 || (v & 7) != 0) return false;
+    if (!Diag::AddrPlausible(vt, 8)) return false;
     if (good.count(v)) return true;
     if (bad.count(v))  return false;
 
@@ -70,8 +71,7 @@ bool VtableLooksLikeCode(void* vt) {
 }
 
 bool Readable(void* p) {
-    const uintptr_t a = reinterpret_cast<uintptr_t>(p);  // CAST-OK: ptr_int
-    return a >= 0x10000 && a < 0x00007FFFFFFFFFFFULL && (a & 7) == 0;
+    return Diag::AddrPlausible(p, 8);
 }
 
 } // namespace

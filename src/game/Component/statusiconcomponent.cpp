@@ -297,72 +297,13 @@ void StatusIconComponent::ClearAllFlags() {
 // lookup below; 0x140004680 -> MapComponent (type 0x1401c79e0).
 // Map::GetTerrainPos (0x14009f3e0) — grid cell -> world position.
 
-// ============================================================
-// [STANDALONE GUARD] component-array entry sanity (1 deviation, kept deliberately)
-// ============================================================
-// Retail's component walks (0x140003f60, 0x140004740, 0x140004680 ...) dereference every
-// entry of the owner entity's component array with NO validation, because in retail the
-// array is always consistent: an entity's removal clears the weak refs that point at it
-// before anything else can walk them. Our removal lifecycle does not guarantee that yet
-// (dangling weak refs after destroy/upgrade teardown are a known open issue), so a
-// half-torn-down building can hand these walks freed memory. Live crash 2026-07-25:
-// pausing a workplace whose upgrade was in flight faulted on READ of 0xa — a small
-// non-pointer value read out of the array and dereferenced as a component pointer.
-//
-// SCOPE (thinned 2026-07-25 after the buildui wrong-finder fix landed and a live pause
-// ran clean with none of these firing). One deviation from the decompile remains (D4,
-// the never-ran-StartupInit sentinel test, was removed in B6):
-//   D2  the array ENTRY walked by StatusIcon_FindCompByName is range/alignment checked
-//       before it is dereferenced — 0xa fails both (below 0x10000 and not 8-aligned),
-//       as does every other small free-list-ish integer a reused block leaves behind.
-//       This is the read that actually faulted, which is why it is the one kept.
-//
-// D2 TESTS ONLY THE ENTRY, AND ONLY AS A DATA POINTER — do not extend it. It briefly also
-// tested the component's vtable pointer and the GetTypeId function pointer at vtable+0x10;
-// that second one was a live-fire bug (2026-07-25, defaults-only build, healthy world):
-// a CODE address has no alignment guarantee, and measured on this build only 30 of 132
-// component GetTypeId functions are 8-aligned — GCC packs these tiny statics with no
-// padding. The check therefore rejected ~77% of all component types and silently skipped
-// LIVE components during the ModelComponent / MultiObjectComponent lookups, which can
-// select the wrong positioning branch. Every component pointer, by contrast, comes from
-// Memory::Allocate(size, 8) and every vtable is an 8-aligned data symbol (66/66 measured),
-// so the entry test cannot misfire the same way.
-// Everything else that was here has been removed and those paths are byte-faithful to
-// retail again: the owner-entity gate that suppressed the scene ops, the self/width/notify
-// plausibility checks, and a whole-array pre-check in front of the exe map finder. That
-// last one was dropped on principle rather than because it was harmless: the SAME array is
-// walked unguarded by every WorkBase_FindComponent_* call site in the tree, so guarding one
-// of them defends nothing systemically — if that corruption returns it will fault
-// elsewhere first, and the fix belongs in the removal lifecycle, not here.
-static inline bool SI_Plausible(const void* p) {   // LEFT: void* is a raw address (diagnostic probe), not an object: in [0x10000, 0x7fffffffffff) and 8-aligned
-    uintptr_t v = reinterpret_cast<uintptr_t>(p);  // CAST-OK: ptr_int
-    return v >= 0x10000 && v < 0x00007fffffffffffull && (v & 7) == 0;
-}
-
-// Bounded "this should never happen" logging: the first few of each category go to
-// standalone_error.log with the operands, then the category goes quiet so a per-tick
-// caller cannot flood the log.
-static bool SI_LogOnce(int* budget) {
-    if (*budget <= 0) return false;
-    --*budget;
-    return true;
-}
-
-// PRECONDITION of D2, not a deviation in its own right: the per-entry check below reads
-// THROUGH the array base, so `arr`/`count` have to be sane for it to mean anything. Retail
-// reads both fields unguarded and so do we — this only rejects the values, it does not add
-// a check the original lacks anywhere the original would have proceeded safely.
-static bool SI_ComponentArray(const ComponentEntity* entity, int* outCount,
-                              Object::InternalPtr<Component>** outArr) {
-    if (!SI_Plausible(entity)) return false;
-    int count = entity->_components._size;
-    Object::InternalPtr<Component>* arr = entity->_components._data;
-    if (count < 0 || count > 4096) return false;
-    if (count > 0 && !SI_Plausible(arr)) return false;
-    if (outCount) *outCount = count;
-    if (outArr) *outArr = arr;
-    return true;
-}
+// The component-array walk below is retail's (0x140003f60, 0x140004740): it reads the
+// owner entity's array and dereferences every entry with no validation. The address-range
+// guard that stood here (D2: [0x10000, 0x7fffffffffff), 8-aligned) is gone (issue #364):
+// it rejected every valid entity on an arm64 kernel whose mmap addresses sit above
+// 0x7fffffffffff, so no lookup found its component there. The 2026-07-25 fault it was
+// added for (an entry of 0xa during an in-flight upgrade) belongs to the removal
+// lifecycle, which every other walk of the same array already relies on.
 
 
 // [7] 0x14012beb0 — the removed-from-world handler, dispatched by MarkForRemoval
@@ -403,41 +344,20 @@ void StatusIconComponent::OnRemove() {
 // (MultiObjectComponent), which compare the .rdata type-id globals DWORD_1401c7a50 / c7ac0.
 //
 // The scan itself is 1:1 with the exe finders (8-byte stride over entity+0x30, compare
-// vtable+0x10 GetTypeId, IsDerivedFrom on the first match). The one deviation is
-// [STANDALONE GUARD D2]: entries that cannot be a live component are SKIPPED instead of
-// dereferenced, so a half-torn-down entity yields "component not found" rather than a
-// fault. Retail would have had a fully-consistent array here.
-// [StatusIcon] GUARD trace budgets (were function-local statics; B6-5).
-static int s_siBadEntryBudget = 8;
+// vtable+0x10 GetTypeId, IsDerivedFrom on the first match).
 
 // B.3.8 CB1b: the caller passes the class's TypeId() (a plain read), which replaces
-// the per-name first-use cache this helper used to keep (B6-5); `typeName` is only
-// for the guard trace.
-static Component* StatusIcon_FindCompByName(const ComponentEntity* entity, uint32_t want, const char* typeName) {
+// the per-name first-use cache this helper used to keep (B6-5).
+static Component* StatusIcon_FindCompByName(const ComponentEntity* entity, uint32_t want) {
     if (!entity) return nullptr;
     if (want == 0 || want == 0xFFFFFFFFu) return nullptr;
 
-    int count = 0;
-    Object::InternalPtr<Component>* arr = nullptr;
-    if (!SI_ComponentArray(entity, &count, &arr)) return nullptr;
+    const int count = entity->_components._size;                          // +0x38
+    Object::InternalPtr<Component>* arr = entity->_components._data;      // +0x30
 
     for (int i = 0; i < count; i++) {
         Component* comp = arr[i].Get();
         if (!comp) continue;
-        // [STANDALONE GUARD D2] the entry must look like a heap pointer before it is
-        // dereferenced. This is the read that faulted on 0xa. A line here now means a
-        // genuinely bad array entry — see the header note: it must NOT be extended to
-        // test the vtable's function pointers.
-        if (!SI_Plausible(comp)) {
-            if (SI_LogOnce(&s_siBadEntryBudget)) {
-                fprintf(stderr, "[StatusIcon] GUARD: entity=%p component[%d/%d]=%p is not a "
-                        "plausible pointer (arr=%p) — skipping it during the %s lookup\n",
-                        static_cast<const void*>(entity), i, count, static_cast<void*>(comp),
-                        static_cast<void*>(arr), typeName);
-                fflush(stderr);
-            }
-            continue;
-        }
         uint32_t tid = TypeCache::TypeOf(comp);   // PERF TYPECACHE: Type(), the same answer
         if (tid == want)
             return Object::IsDerivedFromNullSafe(comp, want) ? comp : nullptr;
@@ -573,7 +493,7 @@ void StatusIconComponent::Tick(const System::Time* /*time*/) {
     if (Ext::RenderCulling::IconLastOnly() && Ext::RenderCulling::RootOnlyNow()) {
         return;
     }
-    Component* model = StatusIcon_FindCompByName(entity, ModelComponent::TypeId(), "ModelComponent");
+    Component* model = StatusIcon_FindCompByName(entity, ModelComponent::TypeId());
     // [ext.render_culling ICON_CULL -- NON-RETAIL] an icon whose owner model is off-screen is not
     // repositioned; the tick is replayed (root-only flag clear) if the sim pauses.
     if (model && Ext::RenderCulling::IconCull() && Ext::RenderCulling::ModelCulled(static_cast<ModelComponent*>(model))) {   // found by ModelComponent::TypeId() (B10)
@@ -589,7 +509,7 @@ void StatusIconComponent::Tick(const System::Time* /*time*/) {
 // tail alone -- no scene add/remove, no opacity, no PerfX shortcuts.
 static void StatusIcon_PlaceIcon(StatusIconComponent* c) {
     ComponentEntity* entity = c->_entity.Get();
-    Component* model = StatusIcon_FindCompByName(entity, ModelComponent::TypeId(), "ModelComponent");
+    Component* model = StatusIcon_FindCompByName(entity, ModelComponent::TypeId());
     StatusIcon_SetIconTransform(c, entity, model);
 }
 
@@ -604,7 +524,7 @@ static void StatusIcon_SetIconTransform(StatusIconComponent* c, ComponentEntity*
     pos[1] = 0.0f;
     pos[2] = desc ? desc->_scale2 : 0.0f;   // base height offset
 
-    Component* multi = StatusIcon_FindCompByName(entity, MultiObjectComponent::TypeId(), "MultiObjectComponent");
+    Component* multi = StatusIcon_FindCompByName(entity, MultiObjectComponent::TypeId());
 
     if (multi == nullptr && model != nullptr) {
         // MODEL-BOUNDS path: the mesh's local bounds (model+0x5c = meshInstance+0x34);

@@ -1395,3 +1395,28 @@ storage location, so the founding houses start empty and the families carry food
 from the barn and the stockpile.
 
 **Fix.** The stand-in is removed, along with its three counters in the start-town summary line.
+
+## 21. Address-range "plausibility" guards rejected every valid pointer on a 48-bit arm64 kernel — FIXED (issue #364)
+
+**What.** Guards the port added in front of retail's reads accepted a pointer only inside
+`[0x10000, 0x7FFFFFFFFFFF]`, the user half of a Win64 address space, and skipped the work (or handed
+on a null) otherwise. The engine allocator maps its regions with `mmap` on Linux, macOS and Android
+(`src/platform/posix/allocator_posix.cpp`); on an arm64 kernel with a 48-bit user address space those
+addresses sit above `0x7FFFFFFFFFFF`, and Android's heap also tags the top byte. Every valid object
+failed the test there. Reported on the v1.0.4 Android apk (a Pixel 6 on Android 17): clicking a
+citizen crashed the game.
+
+**Retail.** None of the guarded reads has an address test. Where retail tests at all it is a null
+test, kept as one with its address.
+
+**Fix.** Game and extension code: the guards are deleted and retail's reads restored
+(`EditTool::HighlightClear` 0x1400fcb40, `EditTool::OnKey` 0x1400fd030,
+`WorkPlaceComponent::SetMaxWorkers` 0x14012fb00, the loading-tip block of 0x140098da0, the
+status icon's component finder after 0x140003f60 / 0x140004740), or replaced by a null test where the
+body is the port's own (`EntityList`'s dying-entity selection clear and scene audit, the outline
+follow, `ext.load_progress`'s line lookup). `ext.render_culling` tests the renderer's draw-group state
+instead of the camera's address. The diagnostics that screen a raw address before reading through it
+(`scene_watch`, `citizen_vitals`, the stress harness) call one helper, `Diag::AddrPlausible`
+(`src/diag/addr_probe.h`), whose range is right on each target (x86-64 47 bits; arm64 up to 52 bits
+with the top-byte tag stripped), with a unit test per target. The citizen and resident dialogs'
+guards are listed below.
