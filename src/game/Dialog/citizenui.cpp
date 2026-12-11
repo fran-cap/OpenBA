@@ -72,61 +72,6 @@
 #include "Game/WorkScheduler.h"        // WorkScheduler::trees (GameUpdateLoop +0x118)
 #include "Game/WorkSchedulerNodes.h"   // WorkSchedulerIdNode
 
-// A partially-initialized standalone citizen can leave CitizenAI description/pointer
-// fields as garbage (0, the -1 unresolved-IBP sentinel, or non-canonical high values
-// like 0xfffffffffffffee7). CitizenUI::OnUpdateLayout dereferences several of these directly
-// (matching the original, which relies on the live game having them resolved). Reject
-// anything that isn't a plausible Win64 user-space heap pointer before dereferencing,
-// so the panel shows what it can instead of faulting.
-static inline bool CitUI_OkAddr(uintptr_t p) {
-    return p >= 0x10000 && p <= 0x00007FFFFFFFFFFFULL;
-}
-static inline bool CitUI_OkPtr(const void* p) {   // LEFT: void* is a raw address (diagnostic probe), not an object: checks it lies in [0x10000, 0x7FFFFFFFFFFF] before a citizen-dialog deref
-    return CitUI_OkAddr((uintptr_t)p);  // CAST-OK: ptr_int
-}
-
-// TextElement::SetParameter (Runtime 0x18011e9b0) writes _params._data[index] but only
-// when index < _params._size. A citizen dialog element that
-// standalone resolves by name can be a partially-initialized TextElement with a positive
-// param count but a garbage param-array pointer — the write then faults. Only
-// call SetParameter when the element genuinely has a valid parameter array.
-// A System::String is an 8-byte pointer to a ref-counted buffer (buffer[-4] = refcount).
-// SetParameter/SetText increment the source String's refcount (write buffer[-4]); an
-// uninitialized citizen field (e.g. the name at CitizenComponent+0x28 is unset in standalone)
-// holds a garbage buffer pointer, faulting there. Accept only a null (empty) or a real
-// buffer pointer.
-static inline bool CitUI_OkString(const System::String* strObj) {
-    if (!CitUI_OkPtr(strObj)) return false;
-    uint64_t buf = reinterpret_cast<uint64_t>(strObj->_data);  // CAST-OK: ptr_int
-    return buf == 0 || CitUI_OkAddr(buf);
-}
-
-static inline bool CitUI_OkTextParam(const UI::TextElement* elem) {
-    if (!CitUI_OkPtr(elem)) return false;
-    int count = elem->_params._size;
-    if (count <= 0) return false;  // SetParameter is a no-op for 0 params anyway
-    const System::String* arr = elem->_params._data;
-    if (!CitUI_OkPtr(arr)) return false;
-    // The destination param slot arr[0] holds the CURRENT System::String (an 8-byte
-    // ref-counted buffer pointer); SetParameter releases it (touches buffer+8) before
-    // assigning the new one. A standalone dialog can allocate the param array but leave
-    // its String entries uninitialized (garbage buffer pointer), faulting in the release.
-    // Require the slot to be null (empty String) or a real pointer.
-    char* cur = arr[0]._data;   // index 0 (all our SetParameter calls use 0)
-    if (cur != nullptr && !CitUI_OkPtr(cur)) return false;
-    // SetParameter also walks the element's _parent chain setting a dirty flag on
-    // each ancestor. A detached / uninitialized standalone element can have a garbage
-    // parent link, faulting in that loop before the (valid) param array is even touched.
-    // Require the whole chain to be well-formed: every link a real pointer, terminating
-    // at 0, within a sane depth. A live tree-attached element always satisfies this.
-    const UI::Element* p = elem;
-    for (int i = 0; i < 64 && p != nullptr; ++i) {
-        if (!CitUI_OkPtr(p)) return false;
-        p = p->_parent;
-    }
-    return p == nullptr;  // reached the root cleanly (not truncated by the depth cap)
-}
-
 // CitizenUI_UpdateIconDisplay_Impl is in the shared header Dialog/citizen_icon_helpers.h;
 // the icon group's Init (0x14006abf0) is TownHall_GroupRatingInit (Dialog/RatingGroup.h).
 
@@ -161,21 +106,17 @@ static Work* WorldGrid_FindEntity_Impl(const WorkScheduler* scheduler, int tileI
 // ============================================================
 // Helper: Find element by name in dialog instance
 // ============================================================
+// A missing element is a null InternalPtr (Element::FindElement, 0x180115650); retail stores
+// the result as found (0x1400651e5..0x140065226), with no address test.
 static UI::Element* FindDialogElem(UI::DialogInstance* dialogInst, const char* name) {
     System::String nameStr(name);
-    UI::Element* result = dialogInst->FindElement(nameStr).Get();
-    // A missing element yields a non-null sentinel / unresolved value here rather than
-    // 0 (seen as 0xffffffff00000000), which defeats the `if (elem)` guards downstream
-    // and faults inside the engine. Normalise anything that isn't a real pointer to 0.
-    return CitUI_OkPtr(result) ? result : nullptr;
+    return dialogInst->FindElement(nameStr).Get();
 }
 
 // Helper: Find element by name in element tree
 static UI::Element* FindElemInTree(UI::Element* elem, const char* name) {
     System::String nameStr(name);
-    UI::Element* result = elem->FindElement(nameStr).Get();
-    // Normalise a missing/unresolved element to 0 (see FindDialogElem).
-    return CitUI_OkPtr(result) ? result : nullptr;
+    return elem->FindElement(nameStr).Get();
 }
 
 // The citizen this panel shows: the data source's CitizenComponent. The generic
@@ -302,16 +243,10 @@ void CitizenUI::OnUpdateLayout() {
     Description* descBase = ai->_description;
     bool isDesc = ::Object::IsDerivedFromNullSafe(descBase, CitizenDescription::TypeId());
     CitizenDescription* citizenDesc = isDesc ? static_cast<CitizenDescription*>(descBase) : nullptr;
-    if (!CitUI_OkPtr(citizenDesc)) citizenDesc = nullptr;
 
-    // CitizenComponent::description (+0x288) caches the CitizenDescription pointer; the
-    // original reads its maxEducation / adultAge directly. In standalone that cache can be
-    // garbage (unresolved) while the Component-base description (validated above as
-    // citizenDesc) is valid. Use +0x288 when it looks like a real pointer, else fall
-    // back to citizenDesc (the same CitizenDescription); 0 if neither is valid.
+    // CitizenComponent::description (+0x288), set by the component's Init from the same
+    // checked cast; retail reads its maxEducation / adultAge with no test (0x140064bde, 0x140064dcf).
     CitizenDescription* aiDesc = ai->description;
-    if (!CitUI_OkPtr(aiDesc)) aiDesc = citizenDesc;
-    if (!CitUI_OkPtr(aiDesc)) aiDesc = nullptr;
 
     // --- Gender icon visibility ---
     // gender (+0x38): 0 = female, nonzero = male
@@ -325,9 +260,8 @@ void CitizenUI::OnUpdateLayout() {
     if (imageMale) imageMale->SetFlagsOnOff(isMale ? 0 : 1, isMale ? 1 : 0);
 
     // --- Education visibility ---
-    // education (+0x210) against the description's maxEducation (+0x118) (aiDesc =
-    // the CitizenDescription; see aiDesc note above). Skip if no description resolved.
-    bool isEducated = aiDesc && (ai->education < aiDesc->maxEducation);
+    // education (+0x210) against the description's maxEducation (+0x118) (0x140064be5).
+    bool isEducated = ai->education < aiDesc->maxEducation;
     if (isEducated) {
         if (textEducatedNo) textEducatedNo->SetFlagsOnOff(0, UI::kElementFlagHidden);  // show textEducatedNo
     } else {
@@ -337,13 +271,8 @@ void CitizenUI::OnUpdateLayout() {
                              isEducated ? 1 : 0, isEducated ? 0 : 1);
 
     // --- Name text ---
-    // Guard both the destination element AND the source name String (+0x28), which is
-    // uninitialized on a standalone citizen and would fault when SetParameter bumps its
-    // ref-count.
-    bool okName = CitUI_OkString(&ai->name);
-    bool okParam = CitUI_OkTextParam(textName);
-    if (okName && okParam)
-        textName->SetParameter(0, ai->name);
+    // TextElement::SetParameter(textName, 0, citizen + 0x28), no test (0x140064c73).
+    textName->SetParameter(0, ai->name);
 
     // --- Age number ---
     float ageFloat = ai->age;
@@ -368,11 +297,10 @@ void CitizenUI::OnUpdateLayout() {
         toolValue = 0;
     } else {
         int toolItem = ai->toolGrade;
-        // The same checked cast of the same _description as citizenDesc above.
-        // desc2 (CitizenDescription) may be null on a partially-initialized standalone
-        // citizen — treat a missing description as "default tool" rather than faulting.
+        // The same checked cast of the same _description as citizenDesc above, read with
+        // no test (0x140064d68).
         CitizenDescription* desc2 = citizenDesc;
-        toolValue = desc2 ? ((toolItem != desc2->toolQuality) + 1) : 1;
+        toolValue = (toolItem != desc2->toolQuality) + 1;
     }
     if (textTool) {
         UI::String text = textTool->_text;
@@ -402,38 +330,30 @@ void CitizenUI::OnUpdateLayout() {
         // gw+0xB0 is the ProfessionList, read directly off the GameWorld base
         // (single deref) — matching retail (0x140064AE0).
         GameUpdateLoop* gwBase = GameUpdateLoop::_singleton;
-        ProfessionList* profListBase = CitUI_OkPtr(gwBase) ? gwBase->m_professionList : nullptr;
+        ProfessionList* profListBase = gwBase->m_professionList;   // 0x140064e48
 
-        bool isChild = aiDesc && (ai->age < aiDesc->adultAge);
+        bool isChild = ai->age < aiDesc->adultAge;   // 0x140064ddb
         bool hasSchool = (ai->school != nullptr);
 
         Profession* titled = nullptr;
         if (isChild || hasSchool) {
-            if (CitUI_OkPtr(profListBase)) {
-                titled = (ai->school == nullptr)
-                             ? profListBase->childProfession     // child
-                             : profListBase->studentProfession;  // student
-            }
+            titled = (ai->school == nullptr)
+                         ? profListBase->childProfession     // child
+                         : profListBase->studentProfession;  // student
         } else {
             titled = ai->profession;
         }
-        if (CitUI_OkPtr(titled)) {
-            UI::String text(Object::ExternalPtr<UI::StringTable>(titled->stringTable),
-                            titled->stringName);
-            textProfession->SetText(&text);
-        }
+        // The title's table and key are read with no test (0x140064e08 / 0x140064e5f).
+        UI::String text(Object::ExternalPtr<UI::StringTable>(titled->stringTable),
+                        titled->stringName);
+        textProfession->SetText(&text);
     }
 
     // --- Health hearts and happiness stars ---
-    // Max values come from the CitizenDescription (maxHealth, maxHappiness);
-    // use the resolved aiDesc/citizenDesc and skip if neither is a valid pointer.
-    {
-        CitizenDescription* hd = aiDesc ? aiDesc : citizenDesc;
-        if (CitUI_OkPtr(hd)) {
-            CitizenUI_UpdateIconDisplay_Impl(hearts.whole, hearts.half, ai->health, hd->maxHealth);
-            CitizenUI_UpdateIconDisplay_Impl(stars.whole, stars.half, ai->happiness, hd->maxHappiness);
-        }
-    }
+    // Max values come from the checked-cast CitizenDescription (maxHealth, maxHappiness),
+    // read with no test (0x140064ea3 / 0x140064ec8).
+    CitizenUI_UpdateIconDisplay_Impl(hearts.whole, hearts.half, ai->health, citizenDesc->maxHealth);
+    CitizenUI_UpdateIconDisplay_Impl(stars.whole, stars.half, ai->happiness, citizenDesc->maxHappiness);
 
     // --- Profession button enabled state ---
     // Enabled if a workplace (+0x248) or a school (+0x208) is assigned
@@ -458,10 +378,8 @@ void CitizenUI::OnUpdateLayout() {
     // --- Action text ---
     // The citizen's entity (Component::_entity), then its CitizenAIComponent
     // (FUN_140011050 at 0x140064fc2).
+    // Component::_entity (+0x10), read with no test (0x140064fa8).
     ComponentEntity* entityFromAI = ai->_entity.Get();
-    // Guard the entity backref (component-list walk dereferences its component array);
-    // a partially-initialized standalone citizen can leave it as garbage.
-    if (CitUI_OkPtr(entityFromAI)) {
     CitizenAIComponent* aiComp = entityFromAI->FindComponent<CitizenAIComponent>();   // 0x140011050
 
     // Read the action index (CitizenAIComponent::state) -- unguarded, as retail
@@ -492,7 +410,6 @@ void CitizenUI::OnUpdateLayout() {
         text.index = actionIndex;
         textAction->SetText(&text);
     }
-    }  // if (CitUI_OkPtr(entityFromAI))
 }
 
 // ============================================================
