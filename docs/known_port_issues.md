@@ -1418,5 +1418,16 @@ follow, `ext.load_progress`'s line lookup). `ext.render_culling` tests the rende
 instead of the camera's address. The diagnostics that screen a raw address before reading through it
 (`scene_watch`, `citizen_vitals`, the stress harness) call one helper, `Diag::AddrPlausible`
 (`src/diag/addr_probe.h`), whose range is right on each target (x86-64 47 bits; arm64 up to 52 bits
-with the top-byte tag stripped), with a unit test per target. The citizen and resident dialogs'
-guards are listed below.
+with the top-byte tag stripped), with a unit test per target.
+
+**The citizen panel (the reported crash).** `CitizenUI` (`src/game/Dialog/citizenui.cpp`) passed every
+element it looked up through the range test, so `groupHearts` became null and
+`TownHall_GroupRatingInit` (0x14006abf0) read through it on any citizen click. The four `CitUI_Ok*`
+helpers are removed; `OnCreated` (0x1400651a0) and `OnUpdateLayout` (0x140064ae0) read the elements,
+the description cache (+0x288), the profession and the entity as retail does.
+
+**The Follow dialog and the residence panel.** `FollowDialog::OnUpdateLayout` (0x140068f70) and
+`ResidenceUI::OnUpdateLayout` (0x1400b51f0) range-tested the citizen's description, the
+ProfessionList, the profession and the name, so the profession and name text was skipped on those
+kernels. The guards are removed, with the residence panel's fallback to the component's own
+description (retail reads only +0x288).
