@@ -1,5 +1,6 @@
 // Dialog/CalendarNames.rsc -- ext.calendar_names (NOT RETAIL, docs/extensions/handins/CALENDARNAMES.md): the
-// names the status bar and the Event Log show for the twelve months of the year, in three calendars. Entry
+// names the status bar, the Town Hall, the Event Log and the Family Tree show for the twelve months of the
+// year, in three calendars. Entry
 // Name<i> is calendar (i / 12 + 1), month (i % 12); month 0 is the start of Early Spring (the game's own
 // Dialog/StringTable.rsc:seasons has the same twelve words, "Autumn" and all).
 //   Name0..11   seasons: the game's own twelve words
