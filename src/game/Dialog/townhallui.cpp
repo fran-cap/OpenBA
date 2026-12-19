@@ -886,6 +886,9 @@ void TownHallUI::UpdateGeneral() {
     int monthIdx = (int)((seconds / 3600.0f) * 12.0f);
     if (monthIdx > 11) monthIdx = 0;
 
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/CALENDARNAMES.md): the element's table is the game's
+    // again if the calendar's name put ours there.
+    ::Ext::CalendarNames::GiveBackGameTable(::Ext::CalendarNames::Shown::TownHall, &textMonth->_text);
     UI::String monthStr(textMonth->_text.GetStringTable(), monthIdx);
     UI::String monthCopy = monthStr;
     // EXT SEAM (NOT RETAIL, docs/extensions/handins/CALENDARNAMES.md): with the row on, monthCopy becomes

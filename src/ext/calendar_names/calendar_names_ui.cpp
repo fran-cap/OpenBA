@@ -49,7 +49,20 @@ int32_t Chosen(int32_t month) {
     return NameIndex(::Ext::Val().calendar_names_mode, month);
 }
 
+// The table each element held before our name replaced it (the game's, or a mod's).
+UI::StringTable* g_gameTable[static_cast<int>(Shown::Count)] = {};
+
 }  // namespace
+
+void GiveBackGameTable(Shown which, UI::String* shown) {
+    if (shown == nullptr) return;
+    const int slot = static_cast<int>(which);
+    if (g_table == nullptr || shown->table != g_table) {
+        g_gameTable[slot] = shown->table;
+        return;
+    }
+    if (g_gameTable[slot] != nullptr) shown->table = g_gameTable[slot];
+}
 
 bool StatusText(int32_t month, UI::String* out) {
     const int32_t index = Chosen(month);

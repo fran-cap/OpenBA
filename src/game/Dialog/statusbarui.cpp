@@ -302,6 +302,9 @@ void StatusBarUI::OnUpdateLayout() {
         // SetText. B7 LX (row 994 G30): retail 0x1400798d0 tests neither textSeason
         // nor its table (the UI::String ctor on [+0x38]+0xd8, then
         // TextElement::SetText on [+0x38]); the guard that stood here is gone.
+        // EXT SEAM (NOT RETAIL, docs/extensions/handins/CALENDARNAMES.md): the element's table is the
+        // game's again if the calendar's name put ours there.
+        ::Ext::CalendarNames::GiveBackGameTable(::Ext::CalendarNames::Shown::StatusBar, &textSeason->_text);
         UI::String month(textSeason->_text.GetStringTable(), monthKey);
         // EXT SEAM (NOT RETAIL, docs/extensions/handins/CALENDARNAMES.md): with the row on, month becomes
         // the chosen calendar's name.

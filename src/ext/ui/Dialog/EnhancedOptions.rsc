@@ -494,6 +494,8 @@ TextDescription textDerivedCacheSize : "textAoOption" { String _text = "DerivedC
 ButtonDescription buttonDerivedCacheClear : "SharedElements.rsc:buttonApply"
 {
 	ElementDescription _content = "textDerivedCacheClear";
+	// the combos' gap below it, now that the Calendar row follows
+	int _bottomPad = 3;
 }
 
 TextDescription textDerivedCacheClear : "SharedElements.rsc:buttonApplyText"
