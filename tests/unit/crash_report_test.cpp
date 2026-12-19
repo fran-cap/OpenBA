@@ -128,3 +128,47 @@ UNIT_TEST(crash_report_display_lines_are_capped_and_say_so) {
     CHECK(some[2] == "[... 3 more lines, sent with the report ...]");
     CHECK(DisplayLines("", 5).empty());
 }
+
+UNIT_TEST(crash_report_retry_waits_longer_after_each_failed_try) {
+    using CrashReport::DueForRetry;
+    using CrashReport::GiveUpSending;
+    using CrashReport::RetryDelaySeconds;
+    const long long hour = 3600;
+    CHECK(RetryDelaySeconds(0) == 0);
+    CHECK(RetryDelaySeconds(1) == hour);
+    CHECK(RetryDelaySeconds(2) == 4 * hour);
+    CHECK(RetryDelaySeconds(3) == 24 * hour);
+    CHECK(RetryDelaySeconds(4) == 72 * hour);
+    CHECK(RetryDelaySeconds(5) == 168 * hour);
+    // Never tried: due at once.
+    CHECK(DueForRetry(0, 0, 1000));
+    // One failed try at t: not within the hour, due at the hour.
+    CHECK(!DueForRetry(1, 1000, 1000 + hour - 1));
+    CHECK(DueForRetry(1, 1000, 1000 + hour));
+    CHECK(!DueForRetry(3, 1000, 1000 + 23 * hour));
+    // A clock set back does not hold the report.
+    CHECK(DueForRetry(4, 1000000, 500));
+    CHECK(!GiveUpSending(5));
+    CHECK(GiveUpSending(6));
+    CHECK(GiveUpSending(7));
+}
+
+UNIT_TEST(crash_report_retry_state_round_trips_and_refuses_damage) {
+    using CrashReport::ParseRetryState;
+    using CrashReport::RetryStateText;
+    int tries = -1;
+    long long lastTry = -1;
+    CHECK(RetryStateText(3, 1797700000) == "3 1797700000\n");
+    CHECK(ParseRetryState("3 1797700000\n", tries, lastTry));
+    CHECK(tries == 3);
+    CHECK(lastTry == 1797700000);
+    // Missing or damaged: never tried.
+    CHECK(!ParseRetryState("", tries, lastTry));
+    CHECK(tries == 0);
+    CHECK(lastTry == 0);
+    CHECK(!ParseRetryState("x 5\n", tries, lastTry));
+    CHECK(!ParseRetryState("3\n", tries, lastTry));
+    CHECK(!ParseRetryState("3 \n", tries, lastTry));
+    CHECK(!ParseRetryState("3 abc", tries, lastTry));
+    CHECK(tries == 0);
+}

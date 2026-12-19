@@ -207,6 +207,74 @@ inline std::string Compose(Kind kind, const std::string& runInfo, const std::str
     return report;
 }
 
+// ---- a report the player sent that did not arrive (no network, a timeout, the receiver down) ----
+// It is tried again by later starts, without asking again: the player already said Send for this
+// very text. The wait grows with each failed try, and after kMaxSendTries the report is dropped.
+
+constexpr int kMaxSendTries = 6;
+
+// How long after failed try number `tries` (1 = the first) the next one may run: 1 hour, 4 hours,
+// 1 day, 3 days, then a week.
+inline long long RetryDelaySeconds(int tries) {
+    switch (tries) {
+    case 0:
+        return 0;
+    case 1:
+        return 60LL * 60;
+    case 2:
+        return 4LL * 60 * 60;
+    case 3:
+        return 24LL * 60 * 60;
+    case 4:
+        return 3LL * 24 * 60 * 60;
+    default:
+        return 7LL * 24 * 60 * 60;
+    }
+}
+
+inline bool GiveUpSending(int tries) {
+    return tries >= kMaxSendTries;
+}
+
+// Whether a start at `now` may try again, `lastTry` being when try number `tries` failed (both in
+// seconds since 1970). A clock set back to before the last try does not hold the report for ever.
+inline bool DueForRetry(int tries, long long lastTry, long long now) {
+    if (now < lastTry) return true;
+    return now - lastTry >= RetryDelaySeconds(tries);
+}
+
+// The try state as kept beside the unsent report: "<tries> <lastTry>\n".
+inline std::string RetryStateText(int tries, long long lastTry) {
+    return std::to_string(tries) + " " + std::to_string(lastTry) + "\n";
+}
+
+// Reads RetryStateText back. A missing or damaged state is "never tried": false, with both zero.
+inline bool ParseRetryState(const std::string& text, int& tries, long long& lastTry) {
+    tries = 0;
+    lastTry = 0;
+    size_t i = 0;
+    long long first = 0;
+    long long second = 0;
+    size_t digits = 0;
+    while (i < text.size() && text[i] >= '0' && text[i] <= '9' && digits < 4) {
+        first = first * 10 + (text[i] - '0');
+        ++i;
+        ++digits;
+    }
+    if (digits == 0 || i >= text.size() || text[i] != ' ') return false;
+    ++i;
+    digits = 0;
+    while (i < text.size() && text[i] >= '0' && text[i] <= '9' && digits < 18) {
+        second = second * 10 + (text[i] - '0');
+        ++i;
+        ++digits;
+    }
+    if (digits == 0) return false;
+    tries = static_cast<int>(first);
+    lastTry = second;
+    return true;
+}
+
 // The report's lines for the prompt's list, at most `maxLines`; a longer report ends with a line
 // saying how many were left out (they are sent all the same). Tabs become spaces and a carriage
 // return is dropped; an empty line is one blank so that its row keeps a height.

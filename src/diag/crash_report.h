@@ -13,8 +13,10 @@
 //             Send, Don't send, Never ask again, Reset settings.
 //   Send      one HTTPS POST of exactly the text shown (Platform::Net::HttpsPost) on a detached
 //             thread, to the project's receiver (tools/crash_report_worker/), which files it in a
-//             private issue tracker. Sent: the pending file is deleted. Not sent (no network): it
-//             stays, and the next start asks again.
+//             private issue tracker. The report moves to standalone_report_outbox.txt first and is
+//             deleted once the receiver has it. Not sent (no network, a timeout): the player is
+//             not told and not asked again; later starts try again by themselves, further apart
+//             each time (RetryUnsent), and give the report up after six failed tries.
 //
 // NOTHING IS SENT WITHOUT THE PLAYER PRESSING SEND, each time. The report holds no name, no
 // address and no machine id: the user's name is taken out of every path (ScrubUserNames), and the
@@ -49,8 +51,13 @@ void MarkPrompted();
 // The pending report's text, "" when there is none.
 const std::string& Text();
 
+// The main menu, once per process, in an attended run: a report the player sent earlier that did
+// not arrive is tried again when its wait is over (crash_report_rules.h: 1 hour, 4 hours, 1 day,
+// 3 days, a week; dropped after 6 failed tries). Silent: no prompt, no message either way.
+void RetryUnsent();
+
 // The player's answers.
-void Send();              // starts the POST; the file goes when the receiver answered 2xx
+void Send();              // the report moves to the outbox and the POST starts
 void Discard();           // "Don't send": the file is deleted
 void NeverAskAgain();     // CrashReportNever = true, and the file is deleted
 // "Reset settings": the launcher's own one-shot (Launcher ResetSettings, engine_platform.cpp), so

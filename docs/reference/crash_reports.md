@@ -9,7 +9,7 @@ dialog shows the whole report and offers:
 
 | Control | Effect |
 |---|---|
-| Send | one HTTPS POST of exactly the text shown; the report is deleted once the receiver took it, and offered again at the next start if it could not be sent |
+| Send | one HTTPS POST of exactly the text shown; the report is deleted once the receiver took it. If it could not be sent (no network, a timeout) the player is not told and not asked again: later starts try again by themselves after 1 hour, 4 hours, 1 day, 3 days and then a week, and the report is dropped after six failed tries |
 | Don't send | the report is deleted; another crash asks again |
 | Never ask | the report is deleted and `CrashReportNever=true` goes into `settings.cfg`; removing that line brings the prompt back |
 | Reset settings to default (check box) | with any of the three answers: the launcher's own reset (`LauncherResetSettings`), so the next start rebuilds the video, sound and control settings; extensions keep their toggles |
@@ -29,7 +29,8 @@ limit the rate and does not store or log it.
 | File | Written | Holds |
 |---|---|---|
 | `standalone_run_info.txt` | every boot | this run's header lines, read by the next start as the header of a report about this run |
-| `standalone_report_pending.txt` | a boot that finds a crash or hang log from the last run | the report, until it is sent or declined |
+| `standalone_report_pending.txt` | a boot that finds a crash or hang log from the last run | the report, until Send or a decline |
+| `standalone_report_outbox.txt`, `.state` | Send | the report until the receiver has it, and the count and time of its failed tries |
 
 An unattended run (the gate, the stress town, any harness flag) neither captures nor prompts.
 

@@ -8,6 +8,7 @@
 #include "crash_report_rules.h"
 
 #include <cstdio>
+#include <ctime>
 #include <string>
 #include <thread>
 
@@ -34,6 +35,8 @@ constexpr const char* kCrashLog = "standalone_crash.log";
 constexpr const char* kHangLog = "standalone_hang.log";
 constexpr const char* kRunInfo = "standalone_run_info.txt";
 constexpr const char* kPending = "standalone_report_pending.txt";
+constexpr const char* kOutbox = "standalone_report_outbox.txt";         // Send was pressed; not arrived yet
+constexpr const char* kOutboxState = "standalone_report_outbox.state";  // "<tries> <lastTry>"
 
 // The receiver refuses a body over 256 KB; the log's share leaves room for the header.
 constexpr size_t kMaxLogBytes = 200 * 1024;
@@ -62,6 +65,7 @@ constexpr const char* kPlatform = OPENBA_REPORT_OS "-" OPENBA_REPORT_ARCH;
 // Main thread only.
 bool g_loaded = false;      // Text() read the pending file
 bool g_prompted = false;
+bool g_retried = false;     // this process started (or ruled out) its one send of the outbox
 std::string g_text;
 
 // The gate, the stress town and every harness route: nobody is there to answer.
@@ -102,23 +106,36 @@ bool Never() {
     return never;
 }
 
-// The detached sender. It owns its copy of the report and touches no global but the file.
-void SendWorker(std::string report) {
+void DropOutbox() {
+    std::remove(kOutbox);
+    std::remove(kOutboxState);
+}
+
+// The detached sender: the outbox's report, `tries` failed tries behind it. It owns its copy of the
+// report and touches no global, only the two outbox files.
+void SendWorker(std::string report, int tries) {
     std::string answer;
     const int status =
         Platform::Net::HttpsPost(kHost, kPath, kUserAgent, kContentType, report, kTimeoutMs, kMaxAnswerBytes, answer);
     if (status >= 200 && status < 300) {
-        std::remove(kPending);
+        DropOutbox();
         std::fprintf(stderr, "[CrashReport] sent (%d)\n", status);
         return;
     }
     // 4xx: the receiver refused this report, and would again.
     if (status >= 400 && status < 500 && status != 429) {
-        std::remove(kPending);
+        DropOutbox();
         std::fprintf(stderr, "[CrashReport] refused (%d); the report is dropped\n", status);
         return;
     }
-    std::fprintf(stderr, "[CrashReport] not sent (%d); asking again at the next start\n", status);
+    ++tries;
+    if (GiveUpSending(tries)) {
+        DropOutbox();
+        std::fprintf(stderr, "[CrashReport] not sent (%d) after %d tries; the report is dropped\n", status, tries);
+        return;
+    }
+    WriteFile(kOutboxState, RetryStateText(tries, static_cast<long long>(std::time(nullptr))));
+    std::fprintf(stderr, "[CrashReport] not sent (%d), try %d; a later start tries again\n", status, tries);
 }
 
 }  // namespace
@@ -185,13 +202,35 @@ void MarkPrompted() {
 }
 
 void Send() {
-    const std::string& report = Text();
+    const std::string report = Text();
     if (report.empty()) return;
     if (!Platform::Net::CanHttpsGet()) {
         std::fprintf(stderr, "[CrashReport] no HTTPS on this platform; the report stays in %s\n", kPending);
         return;
     }
-    std::thread(SendWorker, report).detach();
+    // From "asked about" to "to be sent": the outbox holds it until the receiver has it, so the
+    // prompt does not come back for this report whatever the network does.
+    if (!WriteFile(kOutbox, report)) {
+        std::fprintf(stderr, "[CrashReport] %s could not be written; the report stays pending\n", kOutbox);
+        return;
+    }
+    std::remove(kOutboxState);
+    Discard();
+    g_retried = true;
+    std::thread(SendWorker, report, 0).detach();
+}
+
+void RetryUnsent() {
+    if (g_retried || Unattended()) return;
+    g_retried = true;
+    const std::string report = ReadFile(kOutbox);
+    if (report.empty()) return;
+    int tries = 0;
+    long long lastTry = 0;
+    ParseRetryState(ReadFile(kOutboxState), tries, lastTry);
+    if (!DueForRetry(tries, lastTry, static_cast<long long>(std::time(nullptr)))) return;
+    if (!Platform::Net::CanHttpsGet()) return;
+    std::thread(SendWorker, report, tries).detach();
 }
 
 void Discard() {

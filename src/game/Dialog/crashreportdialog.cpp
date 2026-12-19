@@ -137,6 +137,8 @@ void CrashReportDialog::OnElementEvent(Object::InternalPtr<UI::Element>* element
 
 void CrashReportDialog_OpenIfPending(MainMenuDialog* menu, bool inGame) {
     if (inGame || menu == nullptr || menu->_ui == nullptr) return;
+    // A report sent earlier that did not arrive: tried again when its wait is over, silently.
+    CrashReport::RetryUnsent();
     if (!CrashReport::ShouldPrompt()) return;
     CrashReport::MarkPrompted();
     const UI::Dialog* rsc = LoadDialog(kDialogRsc);
