@@ -19,6 +19,7 @@ package org.openba.game;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URL;
 import java.net.URLConnection;
 
@@ -35,6 +36,8 @@ final class NetGet {
         private final int timeoutMs;
         private final int maxBytes;
         private final long deadline;
+        private final String contentType;   // of a POST
+        private final byte[] payload;       // null: a GET
 
         private String step = "start";
         private boolean done;
@@ -42,9 +45,12 @@ final class NetGet {
         private byte[] body;
         private String failure;
 
-        Request(String url, String userAgent, int timeoutMs, int maxBytes) {
+        Request(String url, String userAgent, String contentType, byte[] payload, int timeoutMs,
+                int maxBytes) {
             this.url = url;
             this.userAgent = userAgent;
+            this.contentType = contentType;
+            this.payload = payload;
             this.timeoutMs = timeoutMs;
             this.maxBytes = maxBytes;
             this.deadline = System.nanoTime() + timeoutMs * 1000000L;
@@ -72,10 +78,24 @@ final class NetGet {
                 conn.setInstanceFollowRedirects(true);
                 conn.setUseCaches(false);
                 conn.setDoInput(true);
-                conn.setRequestMethod("GET");
+                conn.setRequestMethod(payload != null ? "POST" : "GET");
                 conn.setRequestProperty("User-Agent", userAgent);
+                if (payload != null) {
+                    conn.setDoOutput(true);
+                    conn.setFixedLengthStreamingMode(payload.length);
+                    conn.setRequestProperty("Content-Type", contentType);
+                }
                 at("connect");
                 conn.connect();
+                if (payload != null) {
+                    at("send");
+                    final OutputStream out = conn.getOutputStream();
+                    try {
+                        out.write(payload);
+                    } finally {
+                        out.close();
+                    }
+                }
                 at("status");
                 code = conn.getResponseCode();
                 if (code <= 0) {
@@ -131,10 +151,24 @@ final class NetGet {
     // or null with status[0] 0 and failure[0] naming the step that failed and why.
     static byte[] get(String url, String userAgent, int timeoutMs, int maxBytes, int[] status,
                       String[] failure) {
+        return request(url, userAgent, null, null, timeoutMs, maxBytes, status, failure);
+    }
+
+    // Platform::Net::HttpsPost: the same call with `payload` sent as the request body under
+    // `contentType`, the one header a POST adds to the list above.
+    static byte[] post(String url, String userAgent, String contentType, byte[] payload, int timeoutMs,
+                       int maxBytes, int[] status, String[] failure) {
+        return request(url, userAgent, contentType, payload != null ? payload : new byte[0], timeoutMs,
+                       maxBytes, status, failure);
+    }
+
+    private static byte[] request(String url, String userAgent, String contentType, byte[] payload,
+                                  int timeoutMs, int maxBytes, int[] status, String[] failure) {
         status[0] = 0;
         failure[0] = null;
         final int bound = Math.max(timeoutMs, 1);
-        final Request request = new Request(url, userAgent, bound, Math.max(maxBytes, 0));
+        final Request request =
+            new Request(url, userAgent, contentType, payload, bound, Math.max(maxBytes, 0));
         final Thread thread = new Thread(request, "OpenBA-net");
         thread.setDaemon(true);
         try {
