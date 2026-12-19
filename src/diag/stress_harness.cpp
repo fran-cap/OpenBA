@@ -28,6 +28,7 @@
 // Everything here is fprintf(stderr)-based so it survives the release log strip.
 #include "stress_harness.h"
 #include "options.h"
+#include "addr_probe.h"   // Diag::AddrPlausible (Readable)
 #include "load_time.h"   // HITCH: LoadTime::CounterToMs (the sampler's clock) for the hitch rows
 #include "object/TypeInfo.h"
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
@@ -440,8 +441,7 @@ void PfResetWindow() {
 }
 
 bool Readable(const void* p) {
-    const uintptr_t a = reinterpret_cast<uintptr_t>(p);  // CAST-OK: ptr_int
-    return a >= 0x10000 && a < 0x00007FFFFFFFFFFFULL;
+    return Diag::AddrPlausible(p);
 }
 
 float Pct(std::vector<float>& v, double p) {

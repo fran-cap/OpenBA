@@ -571,29 +571,10 @@ char EditTool::OnKey(char param2) {
     if (foundEntity != nullptr) {
         // If flag80 is set, verify entity matches expected type
         if (flag80) {
-            // CORRECTED 2026-08-01. This used to blame "a mesh registered without
-            // Picking::Scene::SetMeshUserData", citing foundEntity=0x4167eb1a from
-            // 2026-07-26. That was WRONG and cost a second investigation: the float bit
-            // pattern was the CAMERA POSITION, written past the end of the 8-byte `hitPos`
-            // buffer by MapHitTest's 12-byte Vector3 store (see the hitPos declaration
-            // above, now float[4] as retail has it). Picking was never at fault — the
-            // exports on that path were re-verified against the Runtime DLL and all match.
-            // Kept as defence in depth only. NOTE it did not fire on the 2026-08-01 repeat:
-            // flag80 was 0, so this whole branch was skipped and the corrupt value went
-            // straight through to SelectEntity.
-            // LEFT: the tree's address probe (a guard retail lacks, 14d row 74).
-            uintptr_t foundBits = reinterpret_cast<uintptr_t>(foundEntity);   // CAST-OK: ptr_int
-            if (foundBits < 0x10000 || (foundBits & 0x7) != 0) {
-                static int s_warned = 0;
-                if (s_warned < 4) {
-                    s_warned++;
-                    fprintf(stderr, "[EditTool] WARN: picking user data %p is not a valid entity "
-                            "pointer — skipping select. A mesh was registered without "
-                            "Picking::Scene::SetMeshUserData.\n", static_cast<void*>(foundEntity));
-                    fflush(stderr);
-                }
-                return 1;
-            }
+            // Retail tests the entity for null only (0x1400fd222) and compares its +0x28
+            // directly (0x1400fd24d). The garbage entity once seen here (0x4167eb1a, the
+            // camera position) came from MapHitTest's 12-byte store into an 8-byte
+            // `hitPos`, fixed at the hitPos declaration above (float[4], as retail).
             // The entity's description (+0x28) against the manager's pending group (+0x90).
             if (foundEntity->_description != manager->tutorialSelectTarget) {
                 return 1;  // type mismatch, skip

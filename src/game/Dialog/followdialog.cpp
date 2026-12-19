@@ -42,16 +42,6 @@
 #include "Game/WorkScheduler.h"        // WorkScheduler::trees (GameUpdateLoop +0x118)
 #include "Game/WorkSchedulerNodes.h"   // WorkSchedulerIdNode
 
-// Standalone profession-list data is not fully live (the CitizenAI +0x288 desc
-// backref and the ProfessionList entries can be garbage/-1). Mirror the
-// citizenui.cpp CitUI_OkPtr guard so Slot6's profession-text build can't deref a
-// bogus pointer and hardfault (the Follow crash). Byte-faithful when these
-// pointers are valid (as they are in the live game).
-static inline bool FD_OkPtr(const void* ptr) {   // LEFT: void* is a raw address (diagnostic probe), not an object: checks it lies in [0x10000, 0x7FFFFFFFFFF0) before Slot6's profession-text derefs
-    const uintptr_t p = reinterpret_cast<uintptr_t>(ptr);   // CAST-OK: ptr_int
-    return p >= 0x10000 && p < 0x7FFFFFFFFFF0ULL;
-}
-
 // ============================================================
 // WorldGrid_FindEntity (0x1400f9a60)
 // ============================================================
@@ -149,34 +139,30 @@ void FollowDialog::OnUpdateLayout() {
     // --- Profession text (parameter 1 on textFollow) ---
     // If isChild (age < adultAge) OR hasSchool: show the child / student profession
     // Otherwise: show the current profession
-    // isChild: guard the description backref (garbage/-1 in standalone).
+    // The description backref (+0x288) is read unguarded, as retail (0x140068fa4).
     CitizenDescription* descBack = ai->description;
-    bool isChild = FD_OkPtr(descBack) &&
-                   (ai->age < descBack->adultAge);
+    bool isChild = ai->age < descBack->adultAge;
     bool hasWorkplace = (ai->school != nullptr);
 
     {
         Profession* profEntry = nullptr;
         if (isChild || hasWorkplace) {
             // The ProfessionList's child / student entries (retail 0x140068f70:
-            // the game's +0xB0, then its +0x40 / +0x48).
+            // the game's +0xB0, then its +0x40 / +0x48), unguarded as retail (0x140069038).
             ProfessionList* professions = GameUpdateLoop::_singleton->m_professionList;
-            if (FD_OkPtr(professions)) {
-                if (ai->school == nullptr) {
-                    profEntry = professions->childProfession;
-                } else {
-                    profEntry = professions->studentProfession;
-                }
+            if (ai->school == nullptr) {
+                profEntry = professions->childProfession;
+            } else {
+                profEntry = professions->studentProfession;
             }
         } else {
             profEntry = ai->profession;  // current profession
         }
 
         // UI::String from the profession's string table and name key; its
-        // System::String is parameter 1 on textFollow.
-        // Guard: the profession (and its string table) can be garbage in standalone
-        // where the profession data is not live — deref would hardfault.
-        if (FD_OkPtr(profEntry) && FD_OkPtr(profEntry->stringTable) && textFollow) {
+        // System::String is parameter 1 on textFollow (profession and string
+        // table read unguarded, as retail 0x140068fcc / 0x140069041 / 0x14006908c).
+        if (textFollow) {
             UI::String uiStr(Object::ExternalPtr<UI::StringTable>(profEntry->stringTable),
                              profEntry->stringName);
             System::String sysStr(uiStr.operator System::String());
