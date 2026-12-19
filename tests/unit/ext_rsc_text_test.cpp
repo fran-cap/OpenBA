@@ -709,6 +709,7 @@ UNIT_TEST(ext_rsc_text_calendar_combo_has_four_items) {
         CHECK(x && !x->tokens.empty() && x->tokens[0].text == want[i]);
     }
 }
+
 UNIT_TEST(ext_rsc_text_calendar_row_is_last) {
     File e;
     CHECK(ParseEmbedded("Dialog/EnhancedOptions.rsc", e));
