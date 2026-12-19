@@ -88,10 +88,6 @@
 //   0x14010ffc0 / 0x140110470 workplace finders  CitizenComponent::FindWorkplace / FindRankedWorkplace
 //   0x140111ee0 CitizenComponent::SetWorkplace, 0x1400f8400 WorkScheduler::Rekey
 
-static bool Plausible(const void* p) {   // LEFT: void* is a raw address (diagnostic probe), not an object: checks it is >= 0x10000
-    return reinterpret_cast<uintptr_t>(p) >= 0x10000;   // CAST-OK: ptr_int
-}
-
 // ============================================================
 // WorkPlaceComponent::SetMaxWorkers (0x14012fb00) — publish the worker capacity, evict excess
 // ============================================================
@@ -124,13 +120,9 @@ void WorkPlaceComponent::SetMaxWorkers(int newMax) {
     while (newMax < workers._size) {
         const int before = workers._size;
 
-        // [STANDALONE GUARD] Retail walks +0x58 unchecked because its roster is always
-        // consistent; ours can be caught mid-teardown (live crash 2026-07-25 read base == 8
-        // with count > 0). Bail instead of faulting.
+        // Retail reads roster entry [0] with no test (0x14012fb43-0x14012fb50).
         Object::InternalPtr<CitizenComponent>* roster = workers._data;
-        if (!Plausible(roster)) break;
         CitizenComponent* citizen = roster[0].Get();
-        if (!Plausible(citizen)) break;
 
         // [STANDALONE GUARD] Retail derefs citizen+0x1f0 (the profession record) unguarded;
         // a standalone worker can still be professionless, which reads through null+0x4c.
@@ -146,9 +138,7 @@ void WorkPlaceComponent::SetMaxWorkers(int newMax) {
 
         // Re-read the roster base — the finders above can reallocate it (faithful: retail
         // re-reads *(wpc+0x58) too, right before the AssignHousing call).
-        Object::InternalPtr<CitizenComponent>* rosterNow = workers._data;
-        if (!Plausible(rosterNow)) break;
-        if (!Plausible(rosterNow[0].Get())) break;
+        Object::InternalPtr<CitizenComponent>* rosterNow = workers._data;   // 0x14012fb71
 
         rosterNow[0].Get()->SetWorkplace(targetIBP);   // 0x140111ee0
 

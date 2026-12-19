@@ -344,6 +344,7 @@ set(EXT_RSC_SOURCES
   ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/FarmingInfoTab.rsc
   ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/MapPreview.rsc
   ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/MinimapResize.rsc
+  ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/CrashReport.rsc
   ${CMAKE_SOURCE_DIR}/src/ext/ui/Dialog/CalendarNames.rsc)
 set(EXT_RSC_GEN_DIR ${CMAKE_BINARY_DIR}/gen)
 set(EXT_RSC_GEN ${EXT_RSC_GEN_DIR}/ext_rsc_text.h)

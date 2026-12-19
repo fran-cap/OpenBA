@@ -81,6 +81,8 @@ extern "C" void BootState_MarkQuitting();
 #include "ext/registry.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTSCAFFOLD.md): Ext::InitFromSettings
 #include "ext/load_progress/load_progress.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/LOADPROGRESS.md): BootBegin
 #include "ext/render_backend/render_backend.h"   // EXT SEAM (NOT RETAIL): Ext::RenderBackend::SaveFallback
+#include "render_backend.h"   // Render::BackendId / ActiveBackend, for the line below
+#include "crash_report.h"     // NOT RETAIL (src/diag): CrashReport::NoteRunDetail
 #include "ext/map_preview/map_preview_gen.h"   // EXT SEAM (NOT RETAIL, MAPPREVIEW.md): WaitForWorker
 #include "load_time.h"   // [LoadTime] stamps (NOT RETAIL, print-only; block LOADSTAMP)
 
@@ -346,6 +348,9 @@ int RunGameMain(void* platformHandle, const char* cmdLine) {
     // EXT SEAM (NOT RETAIL, src/ext/render_backend/render_backend.h): a boot that fell back to another
     // renderer saves it, so the next launch starts on the one that worked.
     if (ok != 0) Ext::RenderBackend::SaveFallback();
+    // NOT RETAIL (src/diag/crash_report.h): the renderer this run started on, for the header of a
+    // crash report about it.
+    if (ok != 0) CrashReport::NoteRunDetail("Renderer", Render::BackendId(Render::ActiveBackend()));
     StallDebug::Mark("Engine::Startup");
 
     // On Engine::Startup failure, dump System::Error::_errorString

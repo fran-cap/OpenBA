@@ -54,12 +54,6 @@
 // selection overlay) are ported in src/game/Player/tool_base_render.cpp as
 // EditTool::HighlightClear (0x1400fcb40, cc90's outline half) and EditTool::HighlightSelect.
 
-// [diag] ring of the last 4 entities SelectEntity committed — read back by
-// tool_base_render.cpp's ReportBadSelectionRef when cb40 finds a non-canonical
-// ref, to tell "a bad value was stored here" from "self isn't an EditTool".
-extern "C" void* g_LastSelectStore[4] = {};
-extern "C" int   g_LastSelectStoreIdx = 0;
-
 // (B.4 P2 DLG-1: the forwarder EditTool_SelectEntity_Impl had no caller left; deleted.)
 
 // ============================================================================
@@ -181,8 +175,6 @@ void EditTool::SelectEntity(const Object::InternalPtr<ComponentEntity>* selected
     }
 
     entityRef = resultDialog;
-    g_LastSelectStore[g_LastSelectStoreIdx & 3] = entity;
-    g_LastSelectStoreIdx = (g_LastSelectStoreIdx + 1) & 3;
     lastEntityRef = entity;
     HighlightSelect();   // 0x1400fc9e0
 }

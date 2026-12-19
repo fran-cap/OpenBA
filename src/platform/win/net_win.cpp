@@ -116,6 +116,8 @@ struct Request {
     const char* failedStep = nullptr;
     DWORD error = 0;
     DWORD secureFlags = 0;             // WINHTTP_CALLBACK_STATUS_FLAG_* of a SECURE_FAILURE
+    std::string payload;               // a POST's body: WinHTTP reads it until the send completes
+    std::wstring headers;              // a POST's Content-Type line, the same lifetime
     std::string body;
     char buffer[kReadChunk];
 };
@@ -247,14 +249,9 @@ HINTERNET OpenSession(const std::wstring& agent) {
     return session;
 }
 
-}  // namespace
-
-bool CanHttpsGet() {
-    return WinHttpCheckPlatform() != FALSE;
-}
-
-int HttpsGet(const char* host, const char* path, const char* userAgent, int timeoutMs, size_t maxBytes,
-             std::string& body) {
+// One request. `payload` null is a GET; otherwise a POST of it under `contentType`.
+int Perform(const char* host, const char* path, const char* userAgent, const char* contentType,
+            const std::string* payload, int timeoutMs, size_t maxBytes, std::string& body) {
     body.clear();
     const char* hostName = host != nullptr ? host : "";
     const int budget = timeoutMs > 0 ? timeoutMs : 1;
@@ -277,8 +274,8 @@ int HttpsGet(const char* host, const char* path, const char* userAgent, int time
         WinHttpCloseHandle(session);
         return 0;
     }
-    HINTERNET handle = WinHttpOpenRequest(connect, L"GET", pathW.c_str(), nullptr, WINHTTP_NO_REFERER,
-                                          WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+    HINTERNET handle = WinHttpOpenRequest(connect, payload != nullptr ? L"POST" : L"GET", pathW.c_str(), nullptr,
+                                          WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
     if (handle == nullptr) {
         LogFailure(hostName, "WinHttpOpenRequest", GetLastError(), 0);
         WinHttpCloseHandle(connect);
@@ -294,6 +291,15 @@ int HttpsGet(const char* host, const char* path, const char* userAgent, int time
     Request* r = new Request();
     r->handle = handle;
     r->maxBytes = maxBytes;
+    if (payload != nullptr) {
+        // Copies in the request's own block: after a timeout this function returns while WinHTTP may
+        // still be sending.
+        r->payload = *payload;
+        r->headers = L"Content-Type: ";
+        r->headers += Widen(contentType != nullptr ? contentType : "application/octet-stream");
+        r->headers += L"\r\n";
+    }
+    const DWORD payloadBytes = static_cast<DWORD>(r->payload.size());
     r->done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     DWORD_PTR context = reinterpret_cast<DWORD_PTR>(r);
     const DWORD notifications = WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES
@@ -309,8 +315,11 @@ int HttpsGet(const char* host, const char* path, const char* userAgent, int time
         LogFailure(hostName, "WinHttpSetStatusCallback", GetLastError(), 0);
     } else {
         callbackSet = true;
-        if (!WinHttpSendRequest(handle, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0,
-                                context)) {
+        const bool post = payload != nullptr;
+        if (!WinHttpSendRequest(handle, post ? r->headers.c_str() : WINHTTP_NO_ADDITIONAL_HEADERS,
+                                post ? static_cast<DWORD>(-1L) : 0,
+                                post && payloadBytes != 0 ? &r->payload[0] : WINHTTP_NO_REQUEST_DATA,
+                                payloadBytes, payloadBytes, context)) {
             LogFailure(hostName, "WinHttpSendRequest", GetLastError(), 0);
         } else {
             started = true;
@@ -348,6 +357,22 @@ int HttpsGet(const char* host, const char* path, const char* userAgent, int time
     }
     Release(r);
     return status;
+}
+
+}  // namespace
+
+bool CanHttpsGet() {
+    return WinHttpCheckPlatform() != FALSE;
+}
+
+int HttpsGet(const char* host, const char* path, const char* userAgent, int timeoutMs, size_t maxBytes,
+             std::string& body) {
+    return Perform(host, path, userAgent, nullptr, nullptr, timeoutMs, maxBytes, body);
+}
+
+int HttpsPost(const char* host, const char* path, const char* userAgent, const char* contentType,
+              const std::string& payload, int timeoutMs, size_t maxBytes, std::string& body) {
+    return Perform(host, path, userAgent, contentType, &payload, timeoutMs, maxBytes, body);
 }
 
 }  // namespace Net

@@ -75,7 +75,6 @@
 #include <cstdlib>
 #include <new>
 #include "object/Internal.h"   // ENDGAME B.3.3 step 6B
-#include "object/VSlot.h"      // B.3.x W0: ReportBadSelectionRef's slot probe
 #include "system/Value.h"      // System::Time (Geometry::Update by name)
 #include "Player/exe_bodies.h"
 #include "Game/exe_bodies.h"
@@ -84,10 +83,6 @@
 #include "volume/Volume.h"
 #include "system/MemoryAllocator.h"
 #include "object/TypeInfo.h"
-
-// [diag] last entities committed into EditTool+0x30 (edittool_select.cpp step 6).
-extern "C" void* g_LastSelectStore[4];
-extern "C" int   g_LastSelectStoreIdx;
 
 namespace {
 
@@ -604,73 +599,10 @@ namespace {
 // Entity_impl_cb40 (0x1400fcb40) — clear highlight on all of the entity's
 //   HighlightComponents (set +0x11c = 0, then repaint via c4a0). self = EditTool*.
 // ===========================================================================
-// [tripwire] cb40 dereferences self+0x30 as the selected ENTITY. That is only true
-// when `self` is an EditTool: on every DragTool-derived tool (FencedTool, RoadTool,
-// RemovalTool, BridgeTool, DragPlacementTool) the same offset is the endCell /
-// lastEndCell int pair, so an idle build tool reads as the pointer 0xffffffff'ffffffff
-// and a mid-drag one as e.g. 0xffffffff00008263 — measured 2026-08-19, the AV then
-// lands in the 0x140004740 component finder reading entity+0x38. Root cause was the
-// CALLERS handing over whatever tool sat at EntityUI+0x28 (fixed: EditTool_IsEditTool /
-// EditTool_HarnessAcquire in edittool.cpp, plus the ToolUI close-button gate). These two
-// reporters stay as a tripwire — nothing should reach them now, and if something does,
-// the line names the tool class rather than leaving an unexplained AV.
-void ReportBadSelectionRef(int64_t block, int64_t ref) {
-    static int budget = 8;
-    if (budget <= 0) return;
-    --budget;
-    void** vt = *reinterpret_cast<void***>(block);   // vtable probe (the tripwire reads a possibly-recycled block's vptr)  // CAST-OK: crash_walk
-    // Print the raw facts FIRST: if `block` is a freed/recycled block, the virtual
-    // GetTypeId below can itself fault, and a dump that never printed proves nothing.
-    std::fprintf(stderr, "[HighlightClear] BAD selection ref: tool=%p vtbl=%p self+0x30=0x%llx\n",
-                 reinterpret_cast<void*>(block), reinterpret_cast<void*>(vt),
-                 static_cast<unsigned long long>(ref));
-    const uint64_t* w = reinterpret_cast<const uint64_t*>(block);   // crash_walk raw dump of the tool block  // CAST-OK: crash_walk
-    std::fprintf(stderr, "[HighlightClear]   tool[0x00..0x38] = %016llx %016llx %016llx "
-                 "%016llx %016llx %016llx %016llx %016llx\n",
-                 (unsigned long long)w[0], (unsigned long long)w[1], (unsigned long long)w[2],
-                 (unsigned long long)w[3], (unsigned long long)w[4], (unsigned long long)w[5],
-                 (unsigned long long)w[6], (unsigned long long)w[7]);
-    std::fprintf(stderr, "[HighlightClear]   last 4 entities stored into EditTool+0x30: "
-                 "%p %p %p %p (newest first)\n",
-                 g_LastSelectStore[(g_LastSelectStoreIdx + 3) & 3],
-                 g_LastSelectStore[(g_LastSelectStoreIdx + 2) & 3],
-                 g_LastSelectStore[(g_LastSelectStoreIdx + 1) & 3],
-                 g_LastSelectStore[g_LastSelectStoreIdx & 3]);
-    std::fflush(stderr);
-    // Only now the virtual probe (a live EditTool answers; a recycled block may not).
-    // (Tripwire probe of possibly-recycled memory: a null vptr, or a null Type()
-    // entry in the table it names, skips the call; the slot comes from the member.)
-    // `block` stays an integer: as an EditTool* (a final class) GCC devirtualises
-    // Type() to EditTool's own id, and this tripwire exists to ask a possibly-recycled
-    // block's REAL table (B11, X-G1-3b).
-    if (vt && ::Object::SlotAddressOf(reinterpret_cast<void*>(block), &::Object::Base::Type)) {   // vtable probe: `block` stays an integer, which keeps GCC from devirtualising Type() (as an EditTool*, a final class, it would)  // CAST-OK: crash_walk
-        uint32_t tid = reinterpret_cast< ::Object::Base*>(block)->Type();   // slot 2  // vtable probe: `block` stays an integer, which keeps GCC from devirtualising Type() (as an EditTool*, a final class, it would)  // CAST-OK: crash_walk
-        const char* n = ::Object::GetTypeNameById(tid);
-        std::fprintf(stderr, "[HighlightClear]   tool typeId=%u ('%s')\n", tid, n ? n : "?");
-        std::fflush(stderr);
-    }
-}
-
-// [diag] companion of ReportBadSelectionRef for the other failure shape: the stored
-// entity pointer is canonical but the object behind it is gone (freed and recycled),
-// so the component array/count the finder reads are nonsense.
-void ReportDeadSelectedEntity(EditTool* self, const ComponentEntity* ent, uint64_t arr, int32_t cnt) {
-    static int budget = 8;
-    if (budget <= 0) return;
-    --budget;
-    std::fprintf(stderr, "[HighlightClear] DEAD selected entity: tool=%p entity=%p "
-                 "entity+0x30(compArray)=0x%llx entity+0x38(count)=%d entity+0x40(flags)=0x%x\n",
-                 static_cast<void*>(self), static_cast<const void*>(ent),
-                 static_cast<unsigned long long>(arr), cnt,
-                 ent->_entityFlags);
-    std::fprintf(stderr, "[HighlightClear]   last 4 entities stored into EditTool+0x30: "
-                 "%p %p %p %p (newest first)\n",
-                 g_LastSelectStore[(g_LastSelectStoreIdx + 3) & 3],
-                 g_LastSelectStore[(g_LastSelectStoreIdx + 2) & 3],
-                 g_LastSelectStore[(g_LastSelectStoreIdx + 1) & 3],
-                 g_LastSelectStore[g_LastSelectStoreIdx & 3]);
-    std::fflush(stderr);
-}
+// Retail cb40 tests self+0x30 for null (0x1400fcb46) and goes straight to the component
+// finder: no address-range test. HighlightClear is an EditTool member, so +0x30 is the
+// selected entity, never a DragTool's cell pair (the 2026-08-19 caller bug, fixed in
+// edittool.cpp: EditTool_IsEditTool / EditTool_HarnessAcquire, the ToolUI close gate).
 
 // Set every HighlightComponent of the selected entity and of its MultiObject
 // children to `flag`, repainting the ones that change (the shared body of cb40 /
@@ -703,23 +635,7 @@ void SetSelectionHighlight(ComponentEntity* selected, uint8_t flag) {
 }  // namespace
 
 void EditTool::HighlightClear() {
-    if (lastEntityRef == nullptr) return;
-    {
-        const uint64_t ref = reinterpret_cast<uint64_t>(lastEntityRef);   // CAST-OK: ptr_int (the tree's tripwire range probe)
-        if (ref < 0x10000 || ref > 0x00007FFFFFFFFFFFULL) {
-            ReportBadSelectionRef(reinterpret_cast<int64_t>(this), (int64_t)ref);   // LEFT: FLOOR? vtable probe: ReportBadSelectionRef keeps the tool as an integer so GCC cannot devirtualise its Type() probe (EditTool is final); S4 ruling: no marker (FLOOR section 4 bars a marker on a this / self operand), the cast stays listed
-        } else {
-            // The pointer itself can look fine while the ENTITY behind it is freed and
-            // its allocation recycled — that is the other shape the reported crash can
-            // take, since the finder faults on entity+0x30 (component array) rather
-            // than on the entity pointer. Screen the two fields the finder reads.
-            const ComponentEntity* e = lastEntityRef;
-            const uint64_t arr = reinterpret_cast<uint64_t>(e->_components._data);   // CAST-OK: ptr_int
-            const int32_t  cnt = e->_components._size;
-            const bool badArr = (cnt != 0) && (arr < 0x10000 || arr > 0x00007FFFFFFFFFFFULL);
-            if (badArr || cnt < 0 || cnt > 64) ReportDeadSelectedEntity(this, e, arr, cnt);
-        }
-    }
+    if (lastEntityRef == nullptr) return;   // 0x1400fcb46
     SetSelectionHighlight(lastEntityRef, 0);
 }
 
@@ -791,10 +707,8 @@ namespace {
 // ===========================================================================
 void Impl_HighlightFollow(EditTool* self) {
     if (self->lastEntityRef == nullptr) return;      // nothing selected
-    const uint64_t entityBits = reinterpret_cast<uint64_t>(self->lastEntityRef);   // CAST-OK: ptr_int (the tree's dead-reference probe)
-    // Dead / non-canonical ref (a torn-down entity leaves the -1 sentinel) — the
-    // finder would deref it. Treat as "nothing to follow" (mirrors edittool.cpp:328).
-    if (entityBits < 0x10000 || entityBits > 0x00007FFFFFFFFFFFULL) return;
+    // +0x30 is written only by SelectEntity (the picked entity) and cleared to null by
+    // CloseInfoDialog and EntityList_ClearToolSelectionForDyingEntities: no sentinel.
     ComponentEntity* entity = self->lastEntityRef;
 
     HighlightComponent* hc = entity->FindComponent<HighlightComponent>();   // find HighlightComponent

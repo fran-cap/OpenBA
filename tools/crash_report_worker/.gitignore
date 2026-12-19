@@ -1,0 +1,3 @@
+# Wrangler's local state (account cache, build output) and anything npm leaves behind.
+.wrangler/
+node_modules/

@@ -40,8 +40,11 @@ std::mutex g_resolveMutex;
 bool g_resolveTried = false;
 jclass g_netGet = nullptr;   // global reference to org.openba.game.NetGet
 jmethodID g_get = nullptr;   // NetGet.get
+jmethodID g_post = nullptr;  // NetGet.post
 
 const char kGetSignature[] = "(Ljava/lang/String;Ljava/lang/String;II[I[Ljava/lang/String;)[B";
+const char kPostSignature[] =
+    "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[BII[I[Ljava/lang/String;)[B";
 
 // True (and the exception cleared) when a Java exception is pending.
 bool Threw(JNIEnv* env) {
@@ -96,11 +99,17 @@ bool ResolveLocked(JNIEnv* env) {
     }
     if (failed == nullptr) {
         jmethodID get = env->GetStaticMethodID(netGet, "get", kGetSignature);
+        jmethodID post = nullptr;
         if (Threw(env) || get == nullptr) {
             failed = "NetGet.get";
         } else {
+            post = env->GetStaticMethodID(netGet, "post", kPostSignature);
+            if (Threw(env) || post == nullptr) failed = "NetGet.post";
+        }
+        if (failed == nullptr) {
             g_netGet = static_cast<jclass>(env->NewGlobalRef(netGet));
             g_get = get;
+            g_post = post;
             if (g_netGet == nullptr) failed = "a global reference";
         }
     }
@@ -122,17 +131,12 @@ bool Resolve(JNIEnv* env) {
     return ResolveLocked(env);
 }
 
-}  // namespace
-
-bool CanHttpsGet() {
-    JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
-    if (env == nullptr) return false;
-    return Resolve(env);
-}
-
-int HttpsGet(const char* host, const char* path, const char* userAgent, int timeoutMs, size_t maxBytes,
-             std::string& body) {
+// One request. `payload` null is a GET (NetGet.get); otherwise a POST of it under `contentType`
+// (NetGet.post).
+int Perform(const char* host, const char* path, const char* userAgent, const char* contentType,
+            const std::string* payload, int timeoutMs, size_t maxBytes, std::string& body) {
     body.clear();
+    const char* const verb = payload != nullptr ? "POST" : "GET";
     JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
     if (env == nullptr) {
         std::fprintf(stderr, "[Net] attach failed: no JNI environment on this thread\n");
@@ -151,9 +155,28 @@ int HttpsGet(const char* host, const char* path, const char* userAgent, int time
     jobjectArray failureOut = nullptr;
     jbyteArray bytes = nullptr;
     jstring failure = nullptr;
+    jstring jtype = nullptr;
+    jbyteArray jpayload = nullptr;
 
-    jurl = env->NewStringUTF(url.c_str());
-    if (Threw(env) || jurl == nullptr) failed = "the URL string";
+    if (payload != nullptr) {
+        jtype = env->NewStringUTF(contentType != nullptr ? contentType : "application/octet-stream");
+        if (Threw(env) || jtype == nullptr) failed = "the Content-Type string";
+        if (failed == nullptr && payload->size() > static_cast<size_t>(INT_MAX)) failed = "the payload's size";
+        if (failed == nullptr) {
+            const jsize length = static_cast<jsize>(payload->size());
+            jpayload = env->NewByteArray(length);
+            if (Threw(env) || jpayload == nullptr) {
+                failed = "the payload array";
+            } else if (length > 0) {
+                env->SetByteArrayRegion(jpayload, 0, length, reinterpret_cast<const jbyte*>(payload->data()));
+                if (Threw(env)) failed = "the payload copy";
+            }
+        }
+    }
+    if (failed == nullptr) {
+        jurl = env->NewStringUTF(url.c_str());
+        if (Threw(env) || jurl == nullptr) failed = "the URL string";
+    }
     if (failed == nullptr) {
         jagent = env->NewStringUTF(userAgent);
         if (Threw(env) || jagent == nullptr) failed = "the User-Agent string";
@@ -170,10 +193,15 @@ int HttpsGet(const char* host, const char* path, const char* userAgent, int time
         failureOut = env->NewObjectArray(1, stringClass, nullptr);
         if (Threw(env) || failureOut == nullptr) failed = "the failure array";
     }
-    if (failed == nullptr) {
+    if (failed == nullptr && payload == nullptr) {
         bytes = static_cast<jbyteArray>(
             env->CallStaticObjectMethod(g_netGet, g_get, jurl, jagent, timeoutMs, cap, statusOut, failureOut));
         if (Threw(env)) failed = "NetGet.get threw";
+    }
+    if (failed == nullptr && payload != nullptr) {
+        bytes = static_cast<jbyteArray>(env->CallStaticObjectMethod(
+            g_netGet, g_post, jurl, jagent, jtype, jpayload, timeoutMs, cap, statusOut, failureOut));
+        if (Threw(env)) failed = "NetGet.post threw";
     }
     if (failed == nullptr) {
         jint code = 0;
@@ -202,15 +230,17 @@ int HttpsGet(const char* host, const char* path, const char* userAgent, int time
         if (Threw(env)) failure = nullptr;
         const char* text = failure != nullptr ? env->GetStringUTFChars(failure, nullptr) : nullptr;
         if (Threw(env)) text = nullptr;
-        std::fprintf(stderr, "[Net] GET https://%s%s failed at %s\n", host, path,
+        std::fprintf(stderr, "[Net] %s https://%s%s failed at %s\n", verb, host, path,
                      text != nullptr ? text : "an unknown step");
         if (text != nullptr) env->ReleaseStringUTFChars(failure, text);
     }
     if (failed != nullptr) {
-        std::fprintf(stderr, "[Net] GET https://%s%s failed: %s\n", host, path, failed);
+        std::fprintf(stderr, "[Net] %s https://%s%s failed: %s\n", verb, host, path, failed);
         status = 0;
         body.clear();
     }
+    DeleteLocal(env, jpayload);
+    DeleteLocal(env, jtype);
     DeleteLocal(env, failure);
     DeleteLocal(env, bytes);
     DeleteLocal(env, failureOut);
@@ -219,6 +249,24 @@ int HttpsGet(const char* host, const char* path, const char* userAgent, int time
     DeleteLocal(env, jagent);
     DeleteLocal(env, jurl);
     return status;
+}
+
+}  // namespace
+
+bool CanHttpsGet() {
+    JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    if (env == nullptr) return false;
+    return Resolve(env);
+}
+
+int HttpsGet(const char* host, const char* path, const char* userAgent, int timeoutMs, size_t maxBytes,
+             std::string& body) {
+    return Perform(host, path, userAgent, nullptr, nullptr, timeoutMs, maxBytes, body);
+}
+
+int HttpsPost(const char* host, const char* path, const char* userAgent, const char* contentType,
+              const std::string& payload, int timeoutMs, size_t maxBytes, std::string& body) {
+    return Perform(host, path, userAgent, contentType, &payload, timeoutMs, maxBytes, body);
 }
 
 }  // namespace Net
