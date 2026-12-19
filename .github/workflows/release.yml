@@ -325,22 +325,22 @@ jobs:
             artifacts/package-windows/* artifacts/package-linux/* artifacts/package-macos/* \
             artifacts/package-android/*
       # The symbols go to the PRIVATE repository the crash reports are filed in, as a release of the
-      # same tag there, never to this repository's release. SYMBOLS_REPO_TOKEN is a fine-grained token
-      # on that one repository with Contents: read and write. Without the secret, or when the upload
-      # fails, the public release above stands and this step only warns: the symbols are still this
-      # run's `symbols-android` artifact.
+      # same tag there, never to this repository's release. Two secrets: SYMBOLS_REPO, that
+      # repository as "owner/name", and SYMBOLS_REPO_TOKEN, a fine-grained token on it with Contents:
+      # read and write. Without either, or when the upload fails, the public release above stands
+      # and this step only warns: the symbols are still this run's `symbols-android` artifact.
       - name: Symbols to the private reports repository
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.SYMBOLS_REPO_TOKEN }}
-          SYMBOLS_REPO: fran-cap/IssuesRepoOpenBa
+          SYMBOLS_REPO: ${{ secrets.SYMBOLS_REPO }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::warning::SYMBOLS_REPO_TOKEN is not set: the symbols stay in the symbols-android artifact"
+          if [ -z "$GH_TOKEN" ] || [ -z "$SYMBOLS_REPO" ]; then
+            echo "::warning::SYMBOLS_REPO / SYMBOLS_REPO_TOKEN are not set: the symbols stay in the symbols-android artifact"
             exit 0
           fi
           gh release create "$TAG" --repo "$SYMBOLS_REPO" --title "Symbols $TAG" \
             --notes "Unstripped binaries of OpenBA $TAG, for symbolising crash reports." \
-            artifacts/symbols-android/* \
-            || echo "::warning::the symbols were not uploaded to $SYMBOLS_REPO"
+            artifacts/symbols-android/* > /dev/null 2>&1 \
+            || echo "::warning::the symbols were not uploaded to the reports repository"

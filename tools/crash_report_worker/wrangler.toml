@@ -8,11 +8,9 @@ workers_dev = true
 [observability]
 enabled = false
 
-[vars]
-GITHUB_REPO = "fran-cap/IssuesRepoOpenBa"
-
-# GITHUB_TOKEN is a secret (`npx wrangler secret put GITHUB_TOKEN`): a fine-grained token limited to
-# that one repository with Issues read and write. It is never in this file.
+# Two secrets, never in this file (`npx wrangler secret put <NAME>`):
+#   GITHUB_REPO   the private repository the reports are filed in, as "owner/name"
+#   GITHUB_TOKEN  a fine-grained token limited to that one repository with Issues read and write
 
 # Five reports a minute per sender address. The address is the limiter's key only.
 [[ratelimits]]

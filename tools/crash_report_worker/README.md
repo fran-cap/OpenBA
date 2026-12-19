@@ -27,13 +27,14 @@ Wrangler needs Node 22.19 or newer.
 ```bash
 cd tools/crash_report_worker
 npx wrangler@latest login                      # once, opens a browser
-npx wrangler@latest secret put GITHUB_TOKEN    # paste the token; or: < token_file
 npx wrangler@latest deploy
+npx wrangler@latest secret put GITHUB_REPO     # the reports repository, "owner/name"
+npx wrangler@latest secret put GITHUB_TOKEN    # paste the token; or: < token_file
 ```
 
-`GITHUB_TOKEN` is a fine-grained personal access token limited to the reports repository
-(`GITHUB_REPO` in `wrangler.toml`) with the single permission Issues: read and write. It lives only
-in the Worker's secret store.
+Both are secrets, so neither the repository's name nor the token is in this tree. `GITHUB_TOKEN` is
+a fine-grained personal access token limited to that one repository with the single permission
+Issues: read and write.
 
 The deploy prints the Worker's address (`openba-crash-report.<account>.workers.dev`). That host is
 `kHost` in `src/diag/crash_report.cpp`; a changed address needs a new game build.

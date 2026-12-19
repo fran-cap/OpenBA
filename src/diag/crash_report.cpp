@@ -170,6 +170,13 @@ bool ShouldPrompt() {
         Discard();
         return false;
     }
+    if (!Platform::Net::CanHttpsGet()) {
+        // A Send that can never work is not offered (Linux without the system's libcurl). The
+        // report stays in its file, to be sent by hand.
+        g_prompted = true;
+        std::fprintf(stderr, "[CrashReport] no HTTPS on this platform: no prompt; the report is in %s\n", kPending);
+        return false;
+    }
     return true;
 }
 

@@ -36,7 +36,7 @@ An unattended run (the gate, the stress town, any harness flag) neither captures
 ## Where reports go
 
 `tools/crash_report_worker/` (a Cloudflare Worker, README alongside) files each report in the
-private repository named in its `wrangler.toml`: one issue per fingerprint (kind, version, commit,
+private repository named by its `GITHUB_REPO` secret: one issue per fingerprint (kind, version, commit,
 platform, the first six frames), a "Seen again" comment for each repeat.
 
 ## Reading one
