@@ -29,6 +29,7 @@
 #include "ext/phone_menu/phone_menu.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/PHONEMENU.md): the menu safe area
 #include "platform/common/platform_app.h"   // EXT SEAM (NOT RETAIL, issue #96): Platform::App::OpenGameFilesScreen
 #include "ext/update_check/update_check.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/UPDATECHECK.md): the build line's notice
+#include "Dialog/CrashReportDialog.h"        // NOT RETAIL (src/diag/crash_report.h): the crash report prompt
 #include "ext/registry.h"                // Ext::Fix().mods_persist
 #include "ext/mods_persist/mods_in_game_warning.h"   // fix.mods_persist: the in-game Mods warning
 #include "Dialog/NewGameDialog.h"
@@ -560,6 +561,10 @@ void MainMenuDialog::OnOpened() {
     // dialogs are the menu's (this one and the version line) for its layouts and backdrop fit;
     // `game` set means the pause menu.
     Ext::PhoneMenu::MenuOpened(_dialog, buildIdRsc, game != nullptr);
+
+    // NOT RETAIL (src/diag/crash_report.h): when the last run left a crash or hang report, the front
+    // end's menu asks whether to send it. Never in a game's pause menu, never in an unattended run.
+    CrashReportDialog_OpenIfPending(this, game != nullptr);
 }
 
 // ============================================================

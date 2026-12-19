@@ -31,6 +31,7 @@
 #include "hw_watch.h"
 #include "redzone_alloc.h"
 #include "crash_handler.h"               // src/diag/win/crash_handler_win.cpp
+#include "crash_report.h"                // NOT RETAIL: the last run's crash log, kept before OpenLog truncates it
 #include "alloc_cutover_arm.h"            // RtAllocSwapArmCutover
 #include "system/MemoryAllocator.h"   // RtSystemAllocatorSetCutoverArmer
 #include "Game/game_main.h"
@@ -994,6 +995,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR lpCmdLine, int) {
     // pathfinder, the path workers -- and after the freopen so its [Cpu] line is logged.
     Cpu::Boot();
 
+    // NOT RETAIL (src/diag/crash_report.h): a crash or hang log the LAST run left becomes the report
+    // the main menu offers to send. Here, because the next line truncates that log.
+    CrashReport::CaptureLastRun();
+
     // Open dedicated crash log (FILE_FLAG_WRITE_THROUGH) — survives the OS
     // tearing the crashing thread down before stderr buffers commit.
     CrashHandler_OpenLog();
@@ -1165,6 +1170,8 @@ int main(int argc, char** argv) {
     // binds only the calling thread and the threads created after it.
     Cpu::Boot();
 
+    // The last run's crash or hang log, before the next line truncates it: as in WinMain.
+    CrashReport::CaptureLastRun();
     CrashHandler_OpenLog();
 
     StressHarness_Init();

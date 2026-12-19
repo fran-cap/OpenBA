@@ -1,10 +1,11 @@
 #pragma once
 // ============================================================================
-// src/platform/common/platform_net.h -- one blocking HTTPS GET
+// src/platform/common/platform_net.h -- one blocking HTTPS GET, one blocking HTTPS POST
 // ============================================================================
 // NOT RETAIL. Retail never opens a socket. ext.update_check asks the project's releases page for the
-// newest release tag with it, once a day at most (src/ext/update_check/update_check.h,
-// docs/extensions/handins/UPDATECHECK.md). It is the game's only network call.
+// newest release tag with the GET, once a day at most (src/ext/update_check/update_check.h,
+// docs/extensions/handins/UPDATECHECK.md). The POST sends a crash report, and only after the player
+// pressed Send on it (src/diag/crash_report.h). They are the game's only network calls.
 //
 // One twin per platform, picked by CMake (AGENTS.md section 4):
 //   src/platform/win/net_win.cpp        Windows
@@ -41,6 +42,13 @@ bool CanHttpsGet();
 // Redirects may be followed or not: the caller asks for a URL that answers directly.
 int HttpsGet(const char* host, const char* path, const char* userAgent, int timeoutMs,
              size_t maxBytes, std::string& body);
+
+// POST https://<host><path> with `payload` as the request body and `contentType` as its
+// Content-Type, the one header added to the contract's list. Everything else is HttpsGet's: the
+// same threads, the same return, the same bound on the whole call, CanHttpsGet() says whether it can
+// be made. Its one caller is the crash report the player chose to send (src/diag/crash_report.h).
+int HttpsPost(const char* host, const char* path, const char* userAgent, const char* contentType,
+              const std::string& payload, int timeoutMs, size_t maxBytes, std::string& body);
 
 }  // namespace Net
 }  // namespace Platform

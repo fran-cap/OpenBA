@@ -271,6 +271,18 @@ jobs:
           APK="OpenBA-v$VER-android-arm64.apk"
           mkdir -p dist
           tools/android.sh sign android/app/build/outputs/apk/release/app-release-unsigned.apk "dist/$APK"
+      # The apk carries a stripped libmain.so, so a crash report's `libmain.so + 0x<offset>` frames need
+      # the unstripped one Gradle built (docs/reference/crash_reports.md). It is an artifact of its own,
+      # never part of package-android: the public release does not carry it.
+      - name: Symbols (the unstripped libmain.so)
+        env:
+          VER: ${{ needs.version.outputs.version }}
+        run: |
+          SO="$(ls -t android/app/build/intermediates/cxx/*/*/obj/arm64-v8a/libmain.so | head -1)"
+          test -f "$SO"
+          mkdir -p symbols
+          xz -T0 -6 -c "$SO" > "symbols/OpenBA-v$VER-android-arm64-libmain.so.xz"
+          ls -l symbols
       - name: ccache statistics
         if: always()
         run: ccache -s
@@ -279,6 +291,12 @@ jobs:
           name: package-android
           path: |
             dist/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols-android
+          path: |
+            symbols/*.xz
           if-no-files-found: error
 
   release:
@@ -306,3 +324,23 @@ jobs:
             --title "OpenBA $TAG" --notes-file artifacts/release-notes/notes.md \
             artifacts/package-windows/* artifacts/package-linux/* artifacts/package-macos/* \
             artifacts/package-android/*
+      # The symbols go to the PRIVATE repository the crash reports are filed in, as a release of the
+      # same tag there, never to this repository's release. Two secrets: SYMBOLS_REPO, that
+      # repository as "owner/name", and SYMBOLS_REPO_TOKEN, a fine-grained token on it with Contents:
+      # read and write. Without either, or when the upload fails, the public release above stands
+      # and this step only warns: the symbols are still this run's `symbols-android` artifact.
+      - name: Symbols to the private reports repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.SYMBOLS_REPO_TOKEN }}
+          SYMBOLS_REPO: ${{ secrets.SYMBOLS_REPO }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          if [ -z "$GH_TOKEN" ] || [ -z "$SYMBOLS_REPO" ]; then
+            echo "::warning::SYMBOLS_REPO / SYMBOLS_REPO_TOKEN are not set: the symbols stay in the symbols-android artifact"
+            exit 0
+          fi
+          gh release create "$TAG" --repo "$SYMBOLS_REPO" --title "Symbols $TAG" \
+            --notes "Unstripped binaries of OpenBA $TAG, for symbolising crash reports." \
+            artifacts/symbols-android/* > /dev/null 2>&1 \
+            || echo "::warning::the symbols were not uploaded to the reports repository"

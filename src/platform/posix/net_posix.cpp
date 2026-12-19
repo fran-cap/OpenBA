@@ -39,6 +39,10 @@ constexpr int kOptWriteData = 10001;
 constexpr int kOptUrl = 10002;
 constexpr int kOptUserAgent = 10018;
 constexpr int kOptWriteFunction = 20011;
+constexpr int kOptPostFields = 10015;
+constexpr int kOptHttpHeader = 10023;
+constexpr int kOptPost = 47;
+constexpr int kOptPostFieldSize = 60;
 constexpr int kOptNetrc = 51;
 constexpr int kOptFollowLocation = 52;
 constexpr int kOptNoSignal = 99;
@@ -70,6 +74,8 @@ struct Curl {
     int (*easyGetinfo)(void* handle, int info, ...);
     void (*easyCleanup)(void* handle);
     const char* (*easyStrerror)(int code);
+    void* (*slistAppend)(void* list, const char* line);
+    void (*slistFreeAll)(void* list);
 };
 
 // Opened once, by whichever thread asks first (a function-local static: the C++ runtime makes its
@@ -96,9 +102,11 @@ const Curl* Library() {
         curl.easyGetinfo = reinterpret_cast<int (*)(void*, int, ...)>(dlsym(lib, "curl_easy_getinfo"));
         curl.easyCleanup = reinterpret_cast<void (*)(void*)>(dlsym(lib, "curl_easy_cleanup"));
         curl.easyStrerror = reinterpret_cast<const char* (*)(int)>(dlsym(lib, "curl_easy_strerror"));
+        curl.slistAppend = reinterpret_cast<void* (*)(void*, const char*)>(dlsym(lib, "curl_slist_append"));
+        curl.slistFreeAll = reinterpret_cast<void (*)(void*)>(dlsym(lib, "curl_slist_free_all"));
         if (curl.globalInit == nullptr || curl.easyInit == nullptr || curl.easySetopt == nullptr ||
             curl.easyPerform == nullptr || curl.easyGetinfo == nullptr || curl.easyCleanup == nullptr ||
-            curl.easyStrerror == nullptr) {
+            curl.easyStrerror == nullptr || curl.slistAppend == nullptr || curl.slistFreeAll == nullptr) {
             std::fprintf(stderr, "[Net] libcurl: a curl_easy_* symbol is missing\n");
             return nullptr;
         }
@@ -158,8 +166,11 @@ bool CanHttpsGet() {
     return Library() != nullptr;
 }
 
-int HttpsGet(const char* host, const char* path, const char* userAgent, int timeoutMs, size_t maxBytes,
-             std::string& body) {
+namespace {
+
+// One request. `payload` null is a GET; otherwise a POST of it under `contentType`.
+int Perform(const char* host, const char* path, const char* userAgent, const char* contentType,
+            const std::string* payload, int timeoutMs, size_t maxBytes, std::string& body) {
     body.clear();
     const Curl* curl = Library();
     if (curl == nullptr) return 0;
@@ -167,6 +178,15 @@ int HttpsGet(const char* host, const char* path, const char* userAgent, int time
     if (handle == nullptr) {
         std::fprintf(stderr, "[Net] https get: curl_easy_init failed\n");
         return 0;
+    }
+    // The header list of a POST: its Content-Type, and an empty Expect so that libcurl does not wait
+    // for a "100 Continue" before a body over a kilobyte.
+    void* headers = nullptr;
+    if (payload != nullptr) {
+        std::string type = "Content-Type: ";
+        type += contentType != nullptr ? contentType : "application/octet-stream";
+        headers = curl->slistAppend(headers, type.c_str());
+        headers = curl->slistAppend(headers, "Expect:");
     }
 
     std::string url = "https://";
@@ -191,9 +211,19 @@ int HttpsGet(const char* host, const char* path, const char* userAgent, int time
     }
     if (setup == kCurlOk) setup = curl->easySetopt(handle, kOptWriteFunction, write);
     if (setup == kCurlOk) setup = curl->easySetopt(handle, kOptWriteData, static_cast<void*>(&sink));
+    if (payload != nullptr) {
+        // The size before the data: libcurl reads the data pointer at perform, and the payload
+        // outlives it (it is the caller's, and this call blocks).
+        const long payloadSize = static_cast<long>(payload->size());
+        if (setup == kCurlOk) setup = curl->easySetopt(handle, kOptPost, 1L);
+        if (setup == kCurlOk) setup = curl->easySetopt(handle, kOptPostFieldSize, payloadSize);
+        if (setup == kCurlOk) setup = curl->easySetopt(handle, kOptPostFields, payload->data());
+        if (setup == kCurlOk) setup = curl->easySetopt(handle, kOptHttpHeader, headers);
+    }
     if (setup != kCurlOk) {
         std::fprintf(stderr, "[Net] https get: setup failed (curl %d: %s)\n", setup, curl->easyStrerror(setup));
         curl->easyCleanup(handle);
+        if (headers != nullptr) curl->slistFreeAll(headers);
         return 0;
     }
 
@@ -206,11 +236,24 @@ int HttpsGet(const char* host, const char* path, const char* userAgent, int time
                      curl->easyStrerror(result));
     }
     curl->easyCleanup(handle);
+    if (headers != nullptr) curl->slistFreeAll(headers);
     if (status <= 0) {
         body.clear();
         return 0;
     }
     return static_cast<int>(status);
+}
+
+}  // namespace
+
+int HttpsGet(const char* host, const char* path, const char* userAgent, int timeoutMs, size_t maxBytes,
+             std::string& body) {
+    return Perform(host, path, userAgent, nullptr, nullptr, timeoutMs, maxBytes, body);
+}
+
+int HttpsPost(const char* host, const char* path, const char* userAgent, const char* contentType,
+              const std::string& payload, int timeoutMs, size_t maxBytes, std::string& body) {
+    return Perform(host, path, userAgent, contentType, &payload, timeoutMs, maxBytes, body);
 }
 
 }  // namespace Net
