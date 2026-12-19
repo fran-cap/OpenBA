@@ -280,7 +280,8 @@ struct Values {
     // ext.minimap_size 0, or 128..1024 (owner minimap_resize): the map window's picture edge in pixels, 0 =
     // the size the window was made with (minimap_resize.h)
     int32_t minimap_size = 0;
-    // the calendar of calendar_names: 1 seasons, 2 months (northern), 3 months (southern); the Enhanced tab's "Calendar" (CALENDARNAMES.md)
+    // the calendar of calendar_names: 1 seasons, 2 months (northern), 3 months (southern);
+    // the Enhanced tab's "Calendar" (CALENDARNAMES.md)
     int32_t calendar_names_mode = 1;
     int32_t sharp_ui_icons = 0; // ext.sharp_ui_icons 0..1 (owner sharp_ui): 1 = the dialog and Extensions sheets drawn from their magnified copies with our art (SHARP_SPRITES.md); 0 = the text only (the default, the user 2026-11-04)
     int32_t depth_blur = 0;         // ext.depth_blur 0..1 (owner depth_of_field): the Enhanced tab's "Depth blur", 0 Off (the default), 1 On (docs/extensions/DOF.md)

@@ -1058,8 +1058,9 @@ const Entry kEntries[] = {
     // live. OFF by default: it changes words the player has not asked to change.
     { "calendar_names", Tier::Extension, Class::A, false,
       "Calendar names",
-      "Shows the month on the status bar, in the Town Hall, the Event Log and the Family Tree as seasons or "
-      "as northern or southern month names. Pick the calendar on the Enhanced tab. It changes only the words.",
+      "Shows the month on the status bar, in the Town Hall, the Event Log and the Family Tree as seasons "
+      "or as northern or southern month names. Pick the calendar on the Enhanced tab. It changes only "
+      "the words.",
       0, [](State& s) -> bool& { return s.ext.calendar_names; } },
     // RENAMEDMODS (docs/extensions/handins/RENAMEDMODS.md): the game finds a mod's content list by the
     // name of its .pkm file, so a renamed file's new content never appears. With the row on, a mod
@@ -1308,7 +1309,8 @@ const ValueKey kValueKeys[] = {
     { "minimap_size", "minimap_resize", 0, 1024, 0,
       [](State& s) -> int32_t& { return s.val.minimap_size; }, nullptr, 0 },
     // CALENDARNAMES.md: the calendar the row calendar_names shows, the Enhanced tab's "Calendar" (Game / mods
-    // default is the row off): 1 seasons, 2 months (northern), 3 months (southern). Kept while the row is off, so Off and back restores it.
+    // default is the row off): 1 seasons, 2 months (northern), 3 months (southern).
+    // Kept while the row is off, so Off and back restores it.
     { "calendar_names_mode", "calendar_names", 1, 3, 1,
       [](State& s) -> int32_t& { return s.val.calendar_names_mode; }, nullptr, 0 },
     // SHARP_SPRITES.md: Sharp UI's level, the Enhanced tab's "Sharp UI" Text / Text + icons (Off is the row).
