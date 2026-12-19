@@ -32,6 +32,7 @@
 #include "Game/Calendar.h"   // m_dayCounter's class (B.4 GAME-a)
 #include "Game/Map.h"   // m_game's class (B.4 GAME-a)
 #include "Game/EventLog.h"   // the class these bodies are members of (B.4 GAME-a)
+#include "ext/calendar_names/calendar_names_ui.h"   // EXT SEAM (NOT RETAIL, handins/CALENDARNAMES.md)
 #include "Game/PlayerToolManager.h"   // m_toolManager (the speed tail)
 #include "Component/MapComponent.h"   // the tile index's footprint
 #include "object/Internal.h"
@@ -137,7 +138,11 @@ System::String EventLog::SeasonString() const {
     Calendar* clock = GameUpdateLoop::_singleton->m_dayCounter;   // 0x140095259 [0x1401c3dd8]
     int idx = (int)(clock->yearTime.AsSeconds() / 3600.0f * 12.0f);
     if (idx >= 12) idx = 0;
-    return seasons->GetText(idx);
+    System::String name = seasons->GetText(idx);
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/CALENDARNAMES.md): with the row on, the chosen
+    // calendar's name.
+    ::Ext::CalendarNames::SeasonText(idx, &name);
+    return name;
 }
 
 // SeverityColor: severity -> ARGB text color (shared by the three AddEvent variants).

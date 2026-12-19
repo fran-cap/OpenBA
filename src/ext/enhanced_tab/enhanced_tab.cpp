@@ -69,7 +69,7 @@ const Contribution* const* Contributions(int* n) {
         &BetterCameraEntry(), &CameraAngleEntry(), &FogDistanceEntry(), &MapEdgeFadeEntry(),
         &MaxShadowResEntry(), &SeamlessLoopsEntry(),
         &TextureQualityEntry(), &RenderScaleEntry(), &FpsCapEntry(), &TouchModeEntry(), &TouchPointerEntry(),
-        &PhoneMenuEntry(), &DerivedCacheEntry(),
+        &PhoneMenuEntry(), &DerivedCacheEntry(), &CalendarNamesEntry(),
     };
     *n = static_cast<int>(sizeof(list) / sizeof(list[0]));
     return list;

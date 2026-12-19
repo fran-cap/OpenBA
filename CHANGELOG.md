@@ -16,6 +16,7 @@ Headings are `## vX.Y.Z (YYYY-MM-DD)`; the version is the CMake `VERSION` in `CM
 7. Music controls: a Music page in the extension window with the track playing, Previous / Play-Pause / Next buttons (the game's Speed menu pictures) and Random for the game's own background music, with a time bar and a player window of its own that a hotkey opens; off by default (`ext.music_controls`).
 8. Item limits on foresters: a forester's window (the forester's lodge, a mod's hardwood forester) gets the item limit row for the item of the tree it plants (logs, hardwood). A forester passes by a tree whose item is at its item limit and cuts the others, and planting goes on; the window shows the limit icon when the item of its own tree is at its limit (`ext.item_limits`, off by default).
 9. Resizable map: the map window gets a small grip in the corner of its picture; dragging it makes the minimap bigger or smaller (128 to 1024 pixels, kept within the screen, it stays square), a double click, a double tap or a right click on the grip goes back to the size that map window was made with (192 in the game, a mod's own in a mod's map window) (`ext.minimap_resize`, off by default). The size is kept in `settings.cfg`.
+10. Calendar names: a Calendar drop-down on the Enhanced tab names the months on the status bar, in the Town Hall's Overview tab and in the Event Log as the game's seasons or as month names for the northern or the southern half of the world; "Game / mods default" leaves the game's (or a mod's) own words. It changes only the words (`ext.calendar_names`, off by default).
 
 **Fixes:**
 1. Request a trader: a trading post no longer forgets its request during play. The request was filed under a number the game reassigns when other things on the map are removed; it is now filed under the post's place on the map. Saves from v1.0.4 load as before; saves made with this version do not load in v1.0.4 (`ext.trader_request`).
@@ -26,6 +27,7 @@ Headings are `## vX.Y.Z (YYYY-MM-DD)`; the version is the CMake `VERSION` in `CM
 6. Dynamic professions: the Professions window is reopened where it was left when a save is loaded, as the Status Bar and the Event Log are. The open flag and place are kept in the save tail, so a town with only extensions that keep no state does not reopen it (`ext.dynamic_professions`).
 7. Load screen towns: quitting the game after the Load screen was opened no longer ends with a crash in the crash log (`ext.load_towns`). The list of towns was freed after the game's memory allocator was gone.
 8. A stockpile no longer crashes the game for a good whose model has only one mesh group: it shows the good's own mesh as the pile (retail bug, `fix.pile_single_group`).
+9. Enhanced tab: the Frame rate cap and Data cache on disk rows are shown again. The page's table was three rows too short, so they were never made.
 ## v1.0.4 (2026-11-22)
 
 **Major Changes:**

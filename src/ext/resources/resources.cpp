@@ -277,6 +277,7 @@ void InitText() {
     Register("Dialog/MapPreview", &ProvideText, nullptr);
     Register("Dialog/MinimapResize", &ProvideText, nullptr);
     Register("Dialog/CrashReport", &ProvideText, nullptr);   // src/diag/crash_report.h (not an extension row)
+    Register("Dialog/CalendarNames", &ProvideText, nullptr);
 }
 
 int TextObjectCount() {

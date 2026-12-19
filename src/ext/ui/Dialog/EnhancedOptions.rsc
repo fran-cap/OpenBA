@@ -24,6 +24,7 @@ StringTable aoStrings
 		{ String _name = "CameraAngle";		String _text = "Camera angle"; }
 		{ String _name = "FogDistance";	String _text = "Fog distance"; }
 		{ String _name = "MapEdgeFade";	String _text = "Map edge fade"; }
+		{ String _name = "CalendarNames";	String _text = "Calendar"; }
 		{ String _name = "MaxShadowRes";	String _text = "Max shadow resolution"; }
 		{ String _name = "ShadowZoom";		String _text = "Adaptive shadow map"; }
 		{ String _name = "SeamlessLoops";	String _text = "Seamless ambient loops"; }
@@ -101,6 +102,19 @@ StringTable betterIceItems
 	]
 }
 
+// Calendar (CALENDARNAMES): 0 = the bool row ext.calendar_names off (the game's or a mod's own month names), 1..3 =
+// on with ext.calendar_names_mode 1..3 (seasons, northern months, southern months). Live: the status bar shows
+// the new name on the next frame.
+StringTable calendarNamesItems
+{
+	Entry _strings
+	[
+		{ String _name = "Item0";		String _text = "Game / mods default";	}
+		{ String _name = "Item1";		String _text = "Seasons";	}
+		{ String _name = "Item2";		String _text = "Months (northern)";	}
+		{ String _name = "Item3";		String _text = "Months (southern)";	}
+	]
+}
 // Better clouds (BETTERCLOUDS): 0 = the bool row ext.better_clouds off, 1 = on with ext.better_clouds_mode 1 (the
 // drifting clouds), 2 = on with ext.better_clouds_mode 2 (Fancy: also their shadows on the ground). Live.
 StringTable betterCloudsItems
@@ -364,7 +378,7 @@ TableDescription enhancedOptionsTable
 	Alignment _alignment = TopLeft;
 
 	int _width = 2;
-	int _height = 27;
+	int _height = 31;
 
 	TableItem _items
 	[
@@ -426,6 +440,8 @@ TableDescription enhancedOptionsTable
 		{ int _x = 1; int _y = 27; ElementDescription _element = "comboFpsCap"; }
 		{ int _x = 1; int _y = 28; ElementDescription _element = "textDerivedCacheSize"; }
 		{ int _x = 1; int _y = 29; ElementDescription _element = "buttonDerivedCacheClear"; }
+		{ int _x = 0; int _y = 30; ElementDescription _element = "textCalendarNames"; }
+		{ int _x = 1; int _y = 30; ElementDescription _element = "comboCalendarNames"; }
 	]
 }
 
@@ -444,6 +460,7 @@ TextDescription textNaturalGrowth : "textAoOption" { String _text = "NaturalGrow
 TextDescription textBetterWater : "textAoOption" { String _text = "BetterWater"; }
 TextDescription textBetterIce : "textAoOption" { String _text = "BetterIce"; }
 TextDescription textBetterClouds : "textAoOption" { String _text = "BetterClouds"; }
+TextDescription textCalendarNames : "textAoOption" { String _text = "CalendarNames"; }
 TextDescription textFancyTerrain : "textAoOption" { String _text = "FancyTerrain"; }
 TextDescription textDepthBlur : "textAoOption" { String _text = "DepthBlur"; }
 TextDescription textSharpUi : "textAoOption" { String _text = "SharpUi"; }
@@ -477,6 +494,8 @@ TextDescription textDerivedCacheSize : "textAoOption" { String _text = "DerivedC
 ButtonDescription buttonDerivedCacheClear : "SharedElements.rsc:buttonApply"
 {
 	ElementDescription _content = "textDerivedCacheClear";
+	// the combos' gap below it, now that the Calendar row follows
+	int _bottomPad = 3;
 }
 
 TextDescription textDerivedCacheClear : "SharedElements.rsc:buttonApplyText"
@@ -534,6 +553,12 @@ ComboDescription comboBetterClouds : "Options.rsc:comboAutosave"
 	StringTable _initialData = "EnhancedOptions.rsc:betterCloudsItems";
 }
 
+ComboDescription comboCalendarNames : "Options.rsc:comboAutosave"
+{
+	int _minWidth = 180;
+	int _bottomPad = 3;
+	StringTable _initialData = "EnhancedOptions.rsc:calendarNamesItems";
+}
 // Fancy terrain (FANCYTERRAIN): Off / On = the bool row ext.fancy_terrain (live); the Off / On table is Better ice's.
 ComboDescription comboFancyTerrain : "Options.rsc:comboAutosave"
 {
