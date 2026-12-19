@@ -729,6 +729,27 @@ UNIT_TEST(ext_rsc_text_calendar_row_is_last) {
     CHECK(label == top && combo == top);
 }
 
+// TableDescription::CreateInstance builds _width x _height cells: an item outside them is never created.
+UNIT_TEST(ext_rsc_text_enhanced_table_holds_every_item) {
+    File e;
+    CHECK(ParseEmbedded("Dialog/EnhancedOptions.rsc", e));
+    const Object* table = e.Find("enhancedOptionsTable");
+    const Field* items = table ? table->body.Find("_items") : nullptr;
+    const Field* width = table ? table->body.Find("_width") : nullptr;
+    const Field* height = table ? table->body.Find("_height") : nullptr;
+    CHECK(items && width && height && !width->tokens.empty() && !height->tokens.empty());
+    if (!items || !width || !height || width->tokens.empty() || height->tokens.empty()) return;
+    const int columns = std::stoi(width->tokens[0].text), rows = std::stoi(height->tokens[0].text);
+    for (const auto& b : items->blocks) {
+        const Field* x = b.Find("_x");
+        const Field* y = b.Find("_y");
+        CHECK(x && y && !x->tokens.empty() && !y->tokens.empty());
+        if (!x || !y || x->tokens.empty() || y->tokens.empty()) continue;
+        CHECK(std::stoi(x->tokens[0].text) < columns);
+        CHECK(std::stoi(y->tokens[0].text) < rows);
+    }
+}
+
 UNIT_TEST(ext_rsc_text_parse_show_grid_page) {
     File f;
     CHECK(ParseEmbedded("Dialog/ShowGridPage.rsc", f));

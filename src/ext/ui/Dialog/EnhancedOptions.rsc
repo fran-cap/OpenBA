@@ -378,7 +378,7 @@ TableDescription enhancedOptionsTable
 	Alignment _alignment = TopLeft;
 
 	int _width = 2;
-	int _height = 27;
+	int _height = 31;
 
 	TableItem _items
 	[
