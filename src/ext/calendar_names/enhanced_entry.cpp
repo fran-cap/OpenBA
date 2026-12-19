@@ -1,8 +1,8 @@
 // src/ext/calendar_names/enhanced_entry.cpp -- ext.calendar_names' row of the Enhanced tab (CALENDARNAMES)
 //
-// NOT RETAIL. The combo "Calendar": Game / mods default, Seasons (northern), Months (northern), Seasons
-// (southern), Months (southern). "Game / mods default" is the bool row `ext.calendar_names` off; the other
-// four turn it on and set the valued key `ext.calendar_names_mode` 1..4. Live: the status bar shows the new
+// NOT RETAIL. The combo "Calendar": Game / mods default, Seasons, Months (northern), Months (southern).
+// "Game / mods default" is the bool row `ext.calendar_names` off; the other three turn it on and set the
+// valued key `ext.calendar_names_mode` 1..3. Live: the status bar shows the new
 // name on the next frame (docs/extensions/handins/CALENDARNAMES.md).
 
 #include "ext/calendar_names/calendar_names.h"

@@ -1,11 +1,12 @@
 #pragma once
 // ============================================================================
-// src/ext/calendar_names/calendar_names_ui.h -- ext.calendar_names: what the two seams read
+// src/ext/calendar_names/calendar_names_ui.h -- ext.calendar_names: what the seams read
 // ============================================================================
-// NOT RETAIL. docs/extensions/handins/CALENDARNAMES.md. The two seams (StatusBarUI::OnUpdate's month text and
-// EventLog::SeasonString) call these with the game's own text already in *out. Each returns false and leaves
-// *out as it was when the row is off, our string table did not load, or the name is not in it.
-// The rules (month index, name index) are calendar_names.h's.
+// NOT RETAIL. docs/extensions/handins/CALENDARNAMES.md. The four seams (the month text of
+// StatusBarUI::OnUpdateLayout and of the Town Hall's Overview tab, EventLog::SeasonString and the Family
+// Tree's MonthName) call these with the game's own text already in *out. Each returns false and leaves *out
+// as it was when the row is off, our string table did not load, or the name is not in it.
+// The rules (name index) are calendar_names.h's.
 // ============================================================================
 
 #include <cstdint>

@@ -1,11 +1,10 @@
 // Dialog/CalendarNames.rsc -- ext.calendar_names (NOT RETAIL, docs/extensions/handins/CALENDARNAMES.md): the
-// names the status bar and the Event Log show for the twelve months of the year, in four calendars. Entry
+// names the status bar and the Event Log show for the twelve months of the year, in three calendars. Entry
 // Name<i> is calendar (i / 12 + 1), month (i % 12); month 0 is the start of Early Spring (the game's own
-// Dialog/StringTable.rsc:seasons has the same twelve words, northern, "Autumn" and all).
-//   Name0..11   seasons (northern): the game's own twelve words
+// Dialog/StringTable.rsc:seasons has the same twelve words, "Autumn" and all).
+//   Name0..11   seasons: the game's own twelve words
 //   Name12..23  months (northern): March first (month 0 = Early Spring)
-//   Name24..35  seasons (southern): the same words six months on (Early Autumn first)
-//   Name36..47  months (southern): September first
+//   Name24..35  months (southern): September first
 // Every name here is NEW; nothing changes while the row is off (src/ext/calendar_names/calendar_names.h).
 
 StringTable resource
@@ -38,30 +37,17 @@ StringTable resource
 		{ String _name = "Name22";	String _text = "January"; }
 		{ String _name = "Name23";	String _text = "February"; }
 
-		{ String _name = "Name24";	String _text = "Early Autumn"; }
-		{ String _name = "Name25";	String _text = "Autumn"; }
-		{ String _name = "Name26";	String _text = "Late Autumn"; }
-		{ String _name = "Name27";	String _text = "Early Winter"; }
-		{ String _name = "Name28";	String _text = "Winter"; }
-		{ String _name = "Name29";	String _text = "Late Winter"; }
-		{ String _name = "Name30";	String _text = "Early Spring"; }
-		{ String _name = "Name31";	String _text = "Spring"; }
-		{ String _name = "Name32";	String _text = "Late Spring"; }
-		{ String _name = "Name33";	String _text = "Early Summer"; }
-		{ String _name = "Name34";	String _text = "Summer"; }
-		{ String _name = "Name35";	String _text = "Late Summer"; }
-
-		{ String _name = "Name36";	String _text = "September"; }
-		{ String _name = "Name37";	String _text = "October"; }
-		{ String _name = "Name38";	String _text = "November"; }
-		{ String _name = "Name39";	String _text = "December"; }
-		{ String _name = "Name40";	String _text = "January"; }
-		{ String _name = "Name41";	String _text = "February"; }
-		{ String _name = "Name42";	String _text = "March"; }
-		{ String _name = "Name43";	String _text = "April"; }
-		{ String _name = "Name44";	String _text = "May"; }
-		{ String _name = "Name45";	String _text = "June"; }
-		{ String _name = "Name46";	String _text = "July"; }
-		{ String _name = "Name47";	String _text = "August"; }
+		{ String _name = "Name24";	String _text = "September"; }
+		{ String _name = "Name25";	String _text = "October"; }
+		{ String _name = "Name26";	String _text = "November"; }
+		{ String _name = "Name27";	String _text = "December"; }
+		{ String _name = "Name28";	String _text = "January"; }
+		{ String _name = "Name29";	String _text = "February"; }
+		{ String _name = "Name30";	String _text = "March"; }
+		{ String _name = "Name31";	String _text = "April"; }
+		{ String _name = "Name32";	String _text = "May"; }
+		{ String _name = "Name33";	String _text = "June"; }
+		{ String _name = "Name34";	String _text = "July"; }
+		{ String _name = "Name35";	String _text = "August"; }
 	]
 }

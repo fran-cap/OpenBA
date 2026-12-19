@@ -668,30 +668,29 @@ UNIT_TEST(ext_rsc_text_calendar_names_table) {
     const Object* t = f.Find("resource");
     CHECK(t && t->type == "StringTable");
     const Field* strings = t ? t->body.Find("_strings") : nullptr;
-    CHECK(strings && strings->isArray && strings->blocks.size() == 48);
-    if (!strings || strings->blocks.size() != 48) return;
-    std::string name[48];
-    for (int i = 0; i < 48; ++i) {
+    CHECK(strings && strings->isArray && strings->blocks.size() == 36);
+    if (!strings || strings->blocks.size() != 36) return;
+    std::string name[36];
+    for (int i = 0; i < 36; ++i) {
         const Field* n = strings->blocks[i].Find("_name");
         const Field* x = strings->blocks[i].Find("_text");
         CHECK(n && !n->tokens.empty() && n->tokens[0].text == "Name" + std::to_string(i));
         CHECK(x && !x->tokens.empty() && !x->tokens[0].text.empty());
         if (x && !x->tokens.empty()) name[i] = x->tokens[0].text;
     }
-    for (int c = 0; c < 4; ++c)                       // the twelve names of a calendar are distinct
+    for (int c = 0; c < 3; ++c)                       // the twelve names of a calendar are distinct
         for (int a = 0; a < 12; ++a)
             for (int b = a + 1; b < 12; ++b) CHECK(name[c * 12 + a] != name[c * 12 + b]);
     CHECK(name[0] == "Early Spring" && name[11] == "Late Winter");   // the game's own words, month 0 first
     CHECK(name[12] == "March" && name[23] == "February");            // northern months start at March
-    CHECK(name[36] == "September" && name[47] == "August");          // southern months start at September
+    CHECK(name[24] == "September" && name[35] == "August");          // southern months start at September
     for (int i = 0; i < 12; ++i) {
-        // southern seasons and months: the same lists, six on
-        CHECK(name[24 + i] == name[(i + 6) % 12]);
-        CHECK(name[36 + i] == name[12 + (i + 6) % 12]);
+        // southern months: the same list, six on
+        CHECK(name[24 + i] == name[12 + (i + 6) % 12]);
     }
 }
 
-UNIT_TEST(ext_rsc_text_calendar_combo_has_five_items) {
+UNIT_TEST(ext_rsc_text_calendar_combo_has_four_items) {
     File e;
     CHECK(ParseEmbedded("Dialog/EnhancedOptions.rsc", e));
     const Object* combo = e.Find("comboCalendarNames");
@@ -700,17 +699,36 @@ UNIT_TEST(ext_rsc_text_calendar_combo_has_five_items) {
     const Object* items = e.Find("calendarNamesItems");
     CHECK(items && items->type == "StringTable");
     const Field* strings = items ? items->body.Find("_strings") : nullptr;
-    CHECK(strings && strings->isArray && strings->blocks.size() == 5);
-    if (!strings || strings->blocks.size() != 5) return;
-    const char* want[5] = { "Game / mods default", "Seasons (northern)", "Months (northern)",
-                            "Seasons (southern)", "Months (southern)" };
-    for (int i = 0; i < 5; ++i) {
+    CHECK(strings && strings->isArray && strings->blocks.size() == 4);
+    if (!strings || strings->blocks.size() != 4) return;
+    const char* want[4] = { "Game / mods default", "Seasons", "Months (northern)", "Months (southern)" };
+    for (int i = 0; i < 4; ++i) {
         const Field* n = strings->blocks[i].Find("_name");
         const Field* x = strings->blocks[i].Find("_text");
         CHECK(n && !n->tokens.empty() && n->tokens[0].text == "Item" + std::to_string(i));
         CHECK(x && !x->tokens.empty() && x->tokens[0].text == want[i]);
     }
 }
+UNIT_TEST(ext_rsc_text_calendar_row_is_last) {
+    File e;
+    CHECK(ParseEmbedded("Dialog/EnhancedOptions.rsc", e));
+    const Object* table = e.Find("enhancedOptionsTable");
+    const Field* items = table ? table->body.Find("_items") : nullptr;
+    CHECK(items != nullptr);
+    if (!items) return;
+    int top = -1, label = -1, combo = -1;
+    for (const auto& b : items->blocks) {
+        const Field* y = b.Find("_y");
+        const Field* el = b.Find("_element");
+        if (!y || y->tokens.empty() || !el || el->tokens.empty()) continue;
+        const int row = std::stoi(y->tokens[0].text);
+        if (row > top) top = row;
+        if (el->tokens[0].text == "textCalendarNames") label = row;
+        if (el->tokens[0].text == "comboCalendarNames") combo = row;
+    }
+    CHECK(label == top && combo == top);
+}
+
 UNIT_TEST(ext_rsc_text_parse_show_grid_page) {
     File f;
     CHECK(ParseEmbedded("Dialog/ShowGridPage.rsc", f));

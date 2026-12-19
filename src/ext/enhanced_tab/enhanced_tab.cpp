@@ -67,9 +67,9 @@ const Contribution* const* Contributions(int* n) {
         &AmbientOcclusionEntry(), &BetterTreesEntry(), &BetterWaterEntry(), &WinterIceEntry(), &BetterCloudsEntry(),
         &FancyTerrainEntry(), &DepthOfFieldEntry(), &SharpUiEntry(),
         &BetterCameraEntry(), &CameraAngleEntry(), &FogDistanceEntry(), &MapEdgeFadeEntry(),
-        &CalendarNamesEntry(), &MaxShadowResEntry(), &SeamlessLoopsEntry(),
+        &MaxShadowResEntry(), &SeamlessLoopsEntry(),
         &TextureQualityEntry(), &RenderScaleEntry(), &FpsCapEntry(), &TouchModeEntry(), &TouchPointerEntry(),
-        &PhoneMenuEntry(), &DerivedCacheEntry(),
+        &PhoneMenuEntry(), &DerivedCacheEntry(), &CalendarNamesEntry(),
     };
     *n = static_cast<int>(sizeof(list) / sizeof(list[0]));
     return list;
