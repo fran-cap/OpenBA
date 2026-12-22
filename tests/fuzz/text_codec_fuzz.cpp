@@ -46,13 +46,13 @@ int TermWidth(int fmt) {
 // One ConvertText leg in the two-pass shape, into an exactly sized heap block.
 std::vector<uint8_t> Leg(int srcFmt, uint8_t force, const uint8_t* src, int32_t len, int dstFmt,
                          uint8_t term) {
-    const int32_t need = RtIo_TextCodec_ConvertText(srcFmt, force, src, len, dstFmt, 0, term,
-                                                    nullptr, 0);
+    const auto srcId = static_cast<IO::Text::Format>(srcFmt);
+    const auto dstId = static_cast<IO::Text::Format>(dstFmt);
+    const int32_t need = RtIo_TextCodec_ConvertText(srcId, force, src, len, dstId, 0, term, nullptr, 0);
     if (need < 0)
         __builtin_trap();
     uint8_t* dst = static_cast<uint8_t*>(std::malloc(static_cast<size_t>(need)));
-    const int32_t got = RtIo_TextCodec_ConvertText(srcFmt, force, src, len, dstFmt, 0, term, dst,
-                                                   need);
+    const int32_t got = RtIo_TextCodec_ConvertText(srcId, force, src, len, dstId, 0, term, dst, need);
     if (got != need)
         __builtin_trap();
     // The terminator check adds termLen twice (transcribed retail quirk), so an exactly sized
@@ -107,7 +107,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     uint8_t* text = static_cast<uint8_t*>(std::malloc(static_cast<size_t>(len)));
     std::memcpy(text, data + 3, static_cast<size_t>(len));
 
-    const int32_t detected = RtIo_TextCodec_DetectFormat(text, len);
+    const int32_t detected = static_cast<int32_t>(RtIo_TextCodec_DetectFormat(text, len));
     if (detected != 0 && detected != 2 && detected != 3 && detected != 4 && detected != 5)
         __builtin_trap();
 

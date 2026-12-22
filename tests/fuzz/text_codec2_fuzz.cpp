@@ -32,8 +32,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         const int32_t len = static_cast<int32_t>(size - 4);
         uint8_t* text = static_cast<uint8_t*>(std::malloc(static_cast<size_t>(len)));
         std::memcpy(text, data + 4, static_cast<size_t>(len));
-        const int s = data[1] % 8;
-        const int d = data[2] % 8;
+        const auto s = static_cast<IO::Text::Format>(data[1] % 8);
+        const auto d = static_cast<IO::Text::Format>(data[2] % 8);
         const int32_t need =
             RtIo_TextCodec_ConvertText(s, data[3] & 1, text, len, d, 0, (data[3] >> 1) & 1, nullptr, 0);
         uint8_t* dst = static_cast<uint8_t*>(std::malloc(static_cast<size_t>(need)));
@@ -45,7 +45,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         uint8_t* text = static_cast<uint8_t*>(std::malloc(len));
         std::memcpy(text, data + 3, len);
         int32_t cp = 0;
-        RtIo_TextCodec_DecodeOne(data[1] % 8, text, text + len, &cp, data[2] % 8);
+        RtIo_TextCodec_DecodeOne(static_cast<IO::Text::Format>(data[1] % 8), text, text + len, &cp,
+                                 static_cast<IO::Text::Format>(data[2] % 8));
         std::free(text);
     } else {
         if (size < 6)
@@ -53,7 +54,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         int32_t cp;
         std::memcpy(&cp, data + 1, 4);
         uint8_t* dst = static_cast<uint8_t*>(std::malloc(4));
-        RtIo_TextCodec_EncodeOne(cp, dst, data[5] % 8);
+        RtIo_TextCodec_EncodeOne(cp, dst, static_cast<IO::Text::Format>(data[5] % 8));
         std::free(dst);
     }
     return 0;

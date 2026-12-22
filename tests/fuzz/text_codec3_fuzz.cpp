@@ -26,7 +26,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t*, size_t) {
     if (src == nullptr)
         return 0;
     std::memset(src, 0xFF, static_cast<size_t>(len));
-    const int32_t need = RtIo_TextCodec_ConvertText(1, 0, src, len, 2, 0, 0, nullptr, 0);
+    const int32_t need = RtIo_TextCodec_ConvertText(static_cast<IO::Text::Format>(1), 0, src, len,
+                                                    static_cast<IO::Text::Format>(2), 0, 0, nullptr, 0);
     std::free(src);
     return need < 0 ? 1 : 0;
 }

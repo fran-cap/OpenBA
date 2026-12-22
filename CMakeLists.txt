@@ -853,14 +853,40 @@ if(BANISHED_SANITIZE STREQUAL "fuzz")
   find_package(Threads REQUIRED)
   target_link_libraries(fuzz_tree PUBLIC Threads::Threads ${UNIT_POSIX_LIBS} wmadec freetype_min)
   add_dependencies(fuzz_tree ext-rsc-text)
+  # FUZZ_EXTRA_<name>: what a target links beyond fuzz_tree, because the unit suite stubs it in a test file.
+  set(FUZZ_FS_STUB ${CMAKE_SOURCE_DIR}/tests/fuzz/filesystem_stub.cpp)
+  set(FUZZ_EXTRA_compressed_stream ${FUZZ_FS_STUB})
+  set(FUZZ_EXTRA_string_serialize ${FUZZ_FS_STUB})
+  set(FUZZ_EXTRA_string_serialize2 ${FUZZ_FS_STUB})
+  set(FUZZ_EXTRA_config_parse ${CMAKE_SOURCE_DIR}/src/engine/system/configuration.cpp)
+  set(FUZZ_EXTRA_rsc_serialize ${FUZZ_FS_STUB}
+    ${CMAKE_SOURCE_DIR}/src/engine/io/package_file_serialize.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/audio/vtbatch7_soundbuffer_soundeffect.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/video/imagebuffer_vtable.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/video/imagebuffer_platform_serialize.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/video/closure_batch2b.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/achievement/achievement_serialize.cpp)
+  # The shader converter, without the backend's async_create.cpp (it needs a device stub).
+  set(FUZZ_SHADER_SRCS ${RENDER_BACKEND_UNIT_SRCS})
+  list(FILTER FUZZ_SHADER_SRCS EXCLUDE REGEX "/async_create\\.cpp$")
+  set(FUZZ_EXTRA_dxbc_spirv ${FUZZ_SHADER_SRCS})
+  set(FUZZ_EXTRA_spirv_passes ${FUZZ_SHADER_SRCS})
   add_custom_target(fuzz)
   foreach(fuzz_src ${FUZZ_SRCS})
     get_filename_component(fuzz_name ${fuzz_src} NAME_WE)
     string(REGEX REPLACE "_fuzz$" "" fuzz_name ${fuzz_name})
-    add_executable(fuzz_${fuzz_name} EXCLUDE_FROM_ALL ${fuzz_src})
+    add_executable(fuzz_${fuzz_name} EXCLUDE_FROM_ALL ${fuzz_src} ${FUZZ_EXTRA_${fuzz_name}})
     set_target_properties(fuzz_${fuzz_name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/fuzz)
     target_link_libraries(fuzz_${fuzz_name} PRIVATE fuzz_tree)
     target_link_options(fuzz_${fuzz_name} PRIVATE -fsanitize=fuzzer ${SANITIZE_LINK})
     add_dependencies(fuzz fuzz_${fuzz_name})
   endforeach()
+  # The converter library: instrumented like the tree, and without its asserts, as a release build ships
+  # it (an assert there stops the target at malformed input the library itself then rejects).
+  target_compile_options(dxbc_spv PRIVATE ${SANITIZE_FLAGS})
+  target_compile_definitions(dxbc_spv PRIVATE NDEBUG)
+  target_link_libraries(fuzz_dxbc_spirv PRIVATE ${RENDER_BACKEND_UNIT_LIBS})
+  target_link_libraries(fuzz_spirv_passes PRIVATE ${RENDER_BACKEND_UNIT_LIBS})
+  # Its stand-ins (ExternalPtrSerializeBody, ...) replace bodies fuzz_tree also has: the first wins.
+  target_link_options(fuzz_rsc_serialize PRIVATE -Wl,--allow-multiple-definition)
 endif()

@@ -9,6 +9,12 @@ against the unit suite's tree sources and stubs (`tests/unit/sources.cmake`).
         tools/build.sh build debug        # configures build/cmake-debug-fuzz
     cmake --build build/cmake-debug-fuzz -t fuzz
     build/cmake-debug-fuzz/fuzz/fuzz_lzf_decompress -max_total_time=600 corpus/lzf_decompress
+    tests/fuzz/run_all.sh 60 4            # every target for 60 s, 4 at once -> build/fuzz-run
+
+A target that needs a tree source the unit suite stubs in a test file names it in `CMakeLists.txt`,
+`FUZZ_EXTRA_<name>`. `.github/workflows/nightly.yml` builds all the targets and runs `run_all.sh`
+every night, so one that no longer builds is a red run; the script lists the targets it only starts,
+with the reason.
 
 **Seeds and corpora.** No retail content enters the tree (AGENTS.md §1): a seed is made by our own
 writers (the compressor, `PackageFile::Serialize`, `SaveTail::Encode`, the settings writer), by a
