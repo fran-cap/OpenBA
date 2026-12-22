@@ -37,8 +37,10 @@ run_one() { # <target> <seconds> <work-dir>
   #                                   whatever the input; the known-OOM masks off
   #   rsc_serialize   an uncapped element count asks for gigabytes within seconds, as retail's does (the
   #                   F-072 class, docs/history/review_20261103/README.md): mask it in the target first
-  #   dxbc_spirv      dxbc-spirv throws std::out_of_range on a malformed program (FunctionCleanupPass::
-  #                   determineFunctionCallDepth) and ConvertDxbc does not catch it: fix that first
+  #   dxbc_spirv      dxbc-spirv on malformed programs, each found within a minute: a function that calls
+  #                   itself never ends FunctionCleanupPass::determineFunctionCallDepth; loadSrc and
+  #                   emitLoad / loadDescriptor recurse until the stack ends; setUavFlagsForStore binds
+  #                   a null ResourceInfo; IoMap::emitDynamicLoadFunction runs past 10 s
   case "$name" in
     text_codec3 | string_serialize2 | rsc_serialize | dxbc_spirv) limit="-runs=1";;
   esac

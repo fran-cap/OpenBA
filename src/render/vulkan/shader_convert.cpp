@@ -25,6 +25,7 @@
 #include "util/util_log.h"
 
 #include <cstring>
+#include <exception>
 #include <string>
 #include <utility>
 #include <vector>
@@ -373,7 +374,33 @@ uint64_t LinkFingerprint(const ConvertOptions& options) {
 //     writing more than 2 components. Converter::convertMaskTo64Bit doubles the component count into
 //     a read mask of up to 8 bits, and ir::composite writes one entry per bit into a
 //     std::array<SsaDef, 4> (a stack buffer overflow). D3D allows at most 2 (two doubles).
+// And a third (nightly fuzzing, 2026-12): a number that sizes one of RegisterFile's tables, resized to
+// index + 1 in uint32_t. 0xFFFFFFFF wraps to a resize(0) and a write 4 G entries past the table; a large
+// one below that asks for gigabytes. They are x#, g#, label and function-body operands, and the
+// immediates of dcl_indexable_temp, dcl_function_body, dcl_function_table and dcl_interface. The bound
+// is above every D3D11 limit on them (the highest is D3D11_SHADER_MAX_TYPES, 65535). A function table
+// must also hold as many entries as it declares: the handler reads that many operands.
 constexpr uint32_t kMaxTempRegisters = 4096;
+constexpr uint32_t kMaxTableEntries = 65536;
+
+bool IndexesTable(dxbc::RegisterType type) {
+    return type == dxbc::RegisterType::eIndexableTemp || type == dxbc::RegisterType::eTgsm ||
+           type == dxbc::RegisterType::eLabel || type == dxbc::RegisterType::eFunctionBody;
+}
+
+// The declarations whose first `immediates` immediates are a table index or a table size.
+bool CheckDeclaration(const dxbc::Instruction& op, uint32_t immediates, std::string* why) {
+    for (uint32_t i = 0; i < immediates; ++i) {
+        const uint32_t value = i < op.getImmCount() ? op.getImm(i).getImmediate<uint32_t>(0u) : kMaxTableEntries;
+        if (value >= kMaxTableEntries) {
+            SetWhy(why, "opcode " + std::to_string(uint32_t(op.getOpToken().getOpCode())) +
+                            " declares index or size " + std::to_string(value) + ", past the limit of " +
+                            std::to_string(kMaxTableEntries));
+            return false;
+        }
+    }
+    return true;
+}
 
 // The operand and the relative-index operands nested in it (r0.x in cb0[r0.x + 1]), walked without
 // recursion. The visit cap is far above any real operand (at most 3 index dimensions, each nested
@@ -394,6 +421,13 @@ bool CheckOperandTemps(const dxbc::Instruction& op, const dxbc::Operand& operand
             o->getIndexType(0) == dxbc::IndexType::eImm32 && o->getIndex(0) >= kMaxTempRegisters) {
             SetWhy(why, "temp register r" + std::to_string(o->getIndex(0)) + " is past the D3D11 limit of " +
                             std::to_string(kMaxTempRegisters));
+            return false;
+        }
+        if (IndexesTable(o->getRegisterType()) && dims >= 1 && o->getIndexType(0) == dxbc::IndexType::eImm32 &&
+            o->getIndex(0) >= kMaxTableEntries) {
+            SetWhy(why, "register index " + std::to_string(o->getIndex(0)) + " (type " +
+                            std::to_string(uint32_t(o->getRegisterType())) + ") is past the limit of " +
+                            std::to_string(kMaxTableEntries));
             return false;
         }
         for (uint32_t d = 0; d < dims; ++d) {
@@ -433,6 +467,20 @@ bool CheckProgramTokens(const dxbc::Container& container, std::string* why) {
             if (op.getDstCount() >= 1 && dxbc_spv::util::popcnt(uint8_t(op.getDst(0).getWriteMask())) > 2) {
                 SetWhy(why, "opcode " + std::to_string(uint32_t(op.getOpToken().getOpCode())) +
                                 " writes more than 2 components from a 64-bit source");
+                return false;
+            }
+            break;
+        case dxbc::OpCode::eDclIndexableTemp:
+        case dxbc::OpCode::eDclFunctionBody:
+            if (!CheckDeclaration(op, 1, why)) return false;
+            break;
+        case dxbc::OpCode::eDclInterface:
+            if (!CheckDeclaration(op, 2, why)) return false;
+            break;
+        case dxbc::OpCode::eDclFunctionTable:
+            if (!CheckDeclaration(op, 2, why)) return false;
+            if (op.getImm(1).getImmediate<uint32_t>(0u) > op.getExtraCount()) {
+                SetWhy(why, "a function table declares more entries than it holds");
                 return false;
             }
             break;
@@ -504,8 +552,8 @@ bool StageOfDxbc(const uint8_t* dxbc, size_t size, Stage* stage, std::string* wh
     return false;
 }
 
-bool ConvertDxbc(const uint8_t* dxbc, size_t size, Stage stage, std::vector<uint32_t>* spirv,
-                 ShaderReflection* refl, std::string* why, const ConvertOptions& options) {
+static bool ConvertProgram(const uint8_t* dxbc, size_t size, Stage stage, std::vector<uint32_t>* spirv,
+                           ShaderReflection* refl, std::string* why, const ConvertOptions& options) {
     spirv->clear();
     *refl = ShaderReflection();
     refl->stage = stage;
@@ -609,6 +657,22 @@ bool ConvertDxbc(const uint8_t* dxbc, size_t size, Stage stage, std::vector<uint
         }
     }
     return true;
+}
+
+// dxbc-spirv's passes look things up with std::map::at and the like, which throw on a malformed program
+// (a call whose target is not a label leaves a null callee for FunctionCleanupPass). A program from a mod's
+// package reaches this, so a throw is a refusal like any other, not the end of the process.
+bool ConvertDxbc(const uint8_t* dxbc, size_t size, Stage stage, std::vector<uint32_t>* spirv,
+                 ShaderReflection* refl, std::string* why, const ConvertOptions& options) {
+    try {
+        return ConvertProgram(dxbc, size, stage, spirv, refl, why, options);
+    } catch (const std::exception& e) {
+        SetWhy(why, std::string("dxbc-spirv threw: ") + e.what());
+    }
+    spirv->clear();
+    *refl = ShaderReflection();
+    refl->stage = stage;
+    return false;
 }
 
 bool StagesCompatible(const ShaderReflection& vs, const ShaderReflection& ps) {
