@@ -46,7 +46,7 @@ run_one() { # <target> <seconds> <work-dir>
   esac
   local slow=20                                 # seconds one input may take before it is a finding
   [ "$name" = text_codec3 ] && slow=300         # its one case takes about 20 s on a CI runner
-  "$1" "$limit" -timeout="$slow"-rss_limit_mb=3072 -malloc_limit_mb=2048 -print_final_stats=1 \
+  "$1" "$limit" -timeout="$slow" -rss_limit_mb=3072 -malloc_limit_mb=2048 -print_final_stats=1 \
     -artifact_prefix="$3/crashes/$name-" "$3/corpus/$name" > "$3/logs/$name.log" 2>&1
   echo $? > "$3/logs/$name.rc"
 }
