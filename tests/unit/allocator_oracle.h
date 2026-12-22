@@ -313,8 +313,8 @@ inline void* Allocate(Oracle& o, uint64_t size, int align) {
                          static_cast<int32_t>(align8 - 1u))) +
                      reinterpret_cast<uint64_t>(user)) /  // CAST-OK: alloc_header
                     static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(align8)));
-    int32_t pad = static_cast<int32_t>(static_cast<uint32_t>(quot) * align8) -
-                  static_cast<int32_t>(static_cast<uint32_t>(reinterpret_cast<uint64_t>(user)));  // CAST-OK: alloc_header
+    int32_t pad = static_cast<int32_t>(static_cast<uint32_t>(quot) * align8 -
+                                       static_cast<uint32_t>(reinterpret_cast<uint64_t>(user)));  // CAST-OK: alloc_header
 
     if (pad == 0) {
         Tag(tag) &= ~(kTagPrevSizeMask | kTagPrevFree | kTagThisFree);
