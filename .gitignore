@@ -79,6 +79,7 @@ tools/gfxmat24_probe/probe.exe
 # resave gate: 21 MB raw images and per-run logs stay local; the golden md5 is committed
 docs/runtime_port/resave_gate/**/*.bin
 docs/runtime_port/resave_gate/run*/
+docs/runtime_port/resave_gate/latest/
 build/unit/
 
 # Per-step run logs and B11 object bases (2+ GB; never committed)

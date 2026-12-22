@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-"""codegrep.py PATTERN DIR... [--ext=.cpp,.h] [--count] -- grep C/C++ CODE only (comments stripped, strings kept)."""
-import os, re, sys
+"""codegrep.py PATTERN DIR... [--ext=.cpp,.h] [--count] -- grep C/C++ CODE only (comments stripped, strings kept).
+
+env CODEGREP_CACHE=<file>: keep the stripped sources there between calls. Stripping is nearly all of the
+time, and acceptance.sh greps the same tree a dozen times. For the calls of one script run: an entry is
+reused while the file's size and mtime are unchanged."""
+import os, pickle, re, sys
 EXCL = ('standalone/build', 'tests/unit/build', '.claude/worktrees', '/build/', '/build-')
 
 
@@ -36,8 +40,38 @@ def strip(src):
     return ''.join(out)
 
 
+class Stripped:
+    """strip() of a file by path, through the CODEGREP_CACHE file when one is named."""
+
+    def __init__(self):
+        self.path = os.environ.get('CODEGREP_CACHE')
+        self.files = {}
+        self.grown = False
+        if self.path and os.path.exists(self.path) and os.path.getsize(self.path):
+            with open(self.path, 'rb') as f:
+                self.files = pickle.load(f)
+
+    def get(self, p):
+        st = os.stat(p)
+        key = (st.st_size, st.st_mtime_ns)
+        hit = self.files.get(p)
+        if hit and hit[0] == key:
+            return hit[1]
+        with open(p, encoding='utf-8', errors='replace') as f:
+            text = strip(f.read())
+        self.files[p] = (key, text)
+        self.grown = True
+        return text
+
+    def save(self):
+        if self.path and self.grown:
+            with open(self.path, 'wb') as f:
+                pickle.dump(self.files, f, pickle.HIGHEST_PROTOCOL)
+
+
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    stripped = Stripped()
+    args =[a for a in sys.argv[1:] if not a.startswith('--')]
     exts = ('.cpp', '.h', '.hpp', '.inc', '.c')
     for a in sys.argv[1:]:
         if a.startswith('--ext='):
@@ -52,14 +86,15 @@ def main():
             if any(e in q for e in EXCL) or not q.endswith(exts):
                 continue
             try:
-                src = open(p, encoding='utf-8', errors='replace').read()
+                code = stripped.get(p)
             except OSError:
                 continue
-            for ln, line in enumerate(strip(src).split('\n'), 1):
+            for ln, line in enumerate(code.split('\n'), 1):
                 if pat.search(line):
                     total += 1
                     if not quiet:
                         print(f'{q}:{ln}:{line.strip()[:220]}')
+    stripped.save()
     print(f'# {total} code line(s)')
 
 

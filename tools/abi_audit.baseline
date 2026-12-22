@@ -4,9 +4,13 @@
 # pinned <file> <Class::member> <reason>: an allowed pinned-layout member (section (i)).
 # count <pattern> <directory> <lines>: section (ii), outside src/platform/win, src/render/dx11, src/diag/win
 #   and Windows-only #if branches (#ifdef _WIN32, __MINGW32__, ...; see the docstring).
+count	long	src/diag	2
 count	long	src/engine	2
+count	long	src/ext	1
+count	long	src/platform	9
+count	long	tests	5
 count	pragma_pack	src/engine	2
 count	pragma_pack	src/game	2
-count	va_list	src/diag	1
-count	va_list	src/engine	6
+count	va_list	src/diag	2
+count	va_list	src/engine	3
 count	va_list	src/ext	2

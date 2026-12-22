@@ -333,6 +333,28 @@ jobs:
           path: .ccache
           key: ccache-android-${{ github.sha }}
 
+  # The written rules a script can decide, on the source alone: no build, seconds. Every check runs even
+  # when one before it fails. NOT one of the required checks.
+  repo-checks:
+    name: Repo checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: AGENTS.md rules (getenv, platform ifs, game content)
+        run: python3 tools/check_tree_rules.py --selftest && python3 tools/check_tree_rules.py
+      - name: ABI audit against its baseline
+        if: always()
+        run: python3 tools/abi_audit.py
+      - name: No qualified std::printf (the log strip)
+        if: always()
+        run: python3 tools/check_log_strip.py
+      - name: Standing notes
+        if: always()
+        run: python3 tools/check_standing_notes.py
+
   acceptance:
     name: Acceptance (no doors)
     runs-on: ubuntu-24.04
