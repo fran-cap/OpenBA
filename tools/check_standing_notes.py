@@ -51,11 +51,11 @@ NOTES = [
     ),
     (
         "anim-f10-field-marker",
-        "src/engine/graphics/Animation.h",
-        ["_f10;             // +0x10  UNVERIFIED"],
+        "src/engine/graphics/AnimationManager.h",
+        ["// +0x10  UNVERIFIED", "uint32_t _rngIndex;"],
         "The struct field itself carries the marker; a reader who never scrolls to "
-        "the header comment still sees it.",
-        "grep -n '_f10' src/engine/graphics/Animation.h",
+        "the header comment still sees it. (The field was `_f10` in Animation.h.)",
+        "grep -n -A3 '+0x10  UNVERIFIED' src/engine/graphics/AnimationManager.h",
     ),
 ]
 

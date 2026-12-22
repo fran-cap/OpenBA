@@ -7,6 +7,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 PY=python
 PROD="src"   # the tree since Phase D.1 (was: code runtime standalone engine dx11)
 fail=0
+CODEGREP_CACHE="$(mktemp)"   # the comment-stripped tree, shared by the greps below
+export CODEGREP_CACHE
+trap 'rm -f "$CODEGREP_CACHE"' EXIT
 n() { $PY "$HERE/codegrep.py" "$1" ${2:-$PROD} --count | sed -n 's/^# \([0-9]*\) code.*/\1/p'; }
 line() { # id, description, value, target
   local ok=ok; [ "$3" = "$4" ] || { ok=FAIL; fail=$((fail+1)); }
