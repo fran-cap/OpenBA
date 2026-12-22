@@ -44,8 +44,8 @@ BANISHED_RENDER_BACKEND=vulkan tools/build.sh run-menu   # the Vulkan backend (d
 `--jobs N` / `BUILD_JOBS` (default 8). Agents: jobs = 8 / agents building at once, minimum 2 (a lone agent builds at 8). On Linux the same CMakeLists builds `OpenBA` (Vulkan,
 the default there) and `unit` (`tools/linux_gamedir.sh`, `tools/linux_run.sh`). `run` is the default check of any gameplay /
 rendering / world-build change.
-**Work lands by PR.** `main` is protected: the four CI checks (Windows, Linux, macOS, Acceptance) must
-pass; admin bypass is for emergencies only. The gate and the resave check still run locally before
+**Work lands by PR.** `main` is protected: the five CI checks (Windows, Linux, macOS, Android,
+Acceptance) must pass; admin bypass is for emergencies only. The gate and the resave check still run locally before
 the merge. Renaming a CI job means updating the required checks in branch protection in the same change.
 
 ## Reimplementation workflow (per function)

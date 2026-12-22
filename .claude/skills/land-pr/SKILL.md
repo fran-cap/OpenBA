@@ -1,11 +1,11 @@
 ---
 name: land-pr
-description: Take finished work (own branch, or an approved contributor PR) to merged on protected main - sync, unit + gate + resave, the PR body, the four required CI checks, squash merge, pull, remove the worktree. Use for "pr it", "open a pr", "lgtm can pr and merge", "merge once ci passes", "ci looks good can merge", "run the gate and resave then merge", "approve and squash merge", "can push after everything passes", "merge it, no need for a pr".
+description: Take finished work (own branch, or an approved contributor PR) to merged on protected main - sync, unit + gate + resave, the PR body, the five required CI checks, squash merge, pull, remove the worktree. Use for "pr it", "open a pr", "lgtm can pr and merge", "merge once ci passes", "ci looks good can merge", "run the gate and resave then merge", "approve and squash merge", "can push after everything passes", "merge it, no need for a pr".
 ---
 
 # Land a PR on main
 
-`main` is protected: four required checks, squash merge, no direct push. **The merge happens only on
+`main` is protected: five required checks, squash merge, no direct push. **The merge happens only on
 the user's go-ahead for THAT PR** ("merge once ci passes" counts; a go-ahead for one PR does not cover
 the next). A direct push to `main` only when the user says so in this session; `--admin` is for an
 emergency the user names. No release build for a PR (release builds and apks are for releases).
@@ -71,11 +71,12 @@ State every check that was NOT run. "Gate + resave not run" is a valid body; an 
 ## 4. Watch CI
 ```bash
 gh pr checks <N> --watch --interval 60      # foreground; CI takes ~5 min warm
-gh pr checks <N> --required                 # the four that gate the merge
+gh pr checks <N> --required                 # the five that gate the merge
 ```
 Required (exact names): `Windows (MSYS2 UCRT64)`, `Linux (Ubuntu 24.04, dxvk-native)`,
-`macOS (arm64, Metal)`, `Acceptance (no doors)`. `Android (arm64, debug apk)` and `label` are not
-required, but a red Android job is a seam the PR broke: report it. A red check on a platform the PR did
+`macOS (arm64, Metal)`, `Android (arm64, debug apk)`, `Acceptance (no doors)`. `Repo checks`, `Linux
+optimised (perf flavour)`, `Linux unit tests (ASan + UBSan)` and `label` are not required, but a red one
+of the first three is a finding: report it. A red check on a platform the PR did
 not touch is fixed in the PR (a missed seam), never waived or re-run until green. Read the failure with
 `gh run view <run-id> --log-failed`.
 

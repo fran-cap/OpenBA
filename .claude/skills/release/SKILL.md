@@ -13,7 +13,7 @@ release with the CHANGELOG section as its notes. A manual dispatch runs every jo
 user's explicit go-ahead in this session.** Nothing is published by hand: no local zip upload, no sha file.
 
 ## 1. Pre-flight
-- `main` green on the four CI checks; ask which open PRs the user wants in first (`gh pr list`), and land
+- `main` green on the five required CI checks, and the last `Nightly` run green; ask which open PRs the user wants in first (`gh pr list`), and land
   them with skill `land-pr` before the release branch is cut.
 - Last release and what changed since: `git tag --list 'v*' | tail -3`,
   `git log --oneline v<prev>..origin/main --merges`, `gh release view v<prev> --json assets -q '.assets[].name'`.
