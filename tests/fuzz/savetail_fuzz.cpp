@@ -44,6 +44,18 @@
 #include <string>
 #include <vector>
 
+// Link stubs: the UI and town halves of three extensions, which the unit suite's test files stub too.
+// No codec reaches them.
+#include "ext/item_limits/item_limits.h"
+#include "ext/trader_request/trader_request.h"
+#include "Entity/ComponentEntity.h"
+#include "Game/PlayerToolManager.h"
+void Ext::FamilyTree::CitizenButtonsForget() {}
+void Ext::ItemLimits::PanelsForget() {}
+void Ext::TraderRequest::PanelsForget() {}
+bool Ext::TraderRequest::LegacyPostKey(int32_t, PostKey&) { return false; }
+void PlayerToolManager::CenterOnEntity(UI::DialogInstance* const*, ComponentEntity* const*) {}
+
 namespace {
 
 using Ext::SaveTail::HostCodec;

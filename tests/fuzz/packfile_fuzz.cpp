@@ -72,6 +72,13 @@ bool IO::FileSystem::ReadFile(RtIO::FileInfo& fi, int32_t n, void* dst) {
     return static_cast<int32_t>(got) == n;
 }
 
+// filesystem_createfile.cpp's CloseFile for a loose read handle: close it and reset the record.
+void IO::FileSystem::CloseFile(RtIO::FileInfo& fi) {
+    if (fi.winHandle != nullptr && fi.winHandle != Platform::kInvalidFileHandle)
+        Platform::FileClose(fi.winHandle);
+    fi = RtIO::FileInfo();
+}
+
 // ---- link stubs: symbols the extra sources pull in that the unit archive does not define ----
 // None is reached by ReadPackfile's read path; each aborts loudly if it ever is.
 #include "io/Serializer.h"
@@ -79,8 +86,6 @@ bool IO::FileSystem::ReadFile(RtIO::FileInfo& fi, int32_t n, void* dst) {
 #include "platform_window.h"
 IO::ReaderWriter* IO::BinaryEncoding::CreateReader(Serializer&, int) { std::abort(); }
 IO::ReaderWriter* IO::BinaryEncoding::CreateWriter(Serializer&, int) { std::abort(); }
-// The Commit arm at package_file_read.cpp:858 is guarded by `_direction == 1`; Open sets 0.
-void IO::CompressedStream::Commit() { std::abort(); }
 ::Object::Base* IO::PackageFile::CreateNewObject() { std::abort(); }
 ::Object::Base* IO::PackageFile::CreateInPlaceObject(void*) { std::abort(); }
 ::Object::Base* Object::ExternalList::CreateNewObject() { std::abort(); }

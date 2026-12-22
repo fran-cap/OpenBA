@@ -68,29 +68,15 @@ jobs:
     timeout-minutes: 90
     defaults:
       run:
-        shell: msys2 {0}
+        shell: bash
     steps:
       - uses: actions/checkout@v5
         with:
           submodules: true
           persist-credentials: false
-      # The pinned WinLibs GCC (tools/toolchain/install_winlibs.sh), as in ci.yml; the release
-      # build reads the committed PGO profile set (perf/pgo/README.md), which only that compiler
-      # version can load.
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: false
-          install: git unzip
-          pacboy: cmake:p ninja:p python:p ccache:p
-      - uses: actions/cache@v4
-        id: winlibs
-        with:
-          path: C:/winlibs-gcc16
-          key: winlibs-${{ hashFiles('tools/toolchain/install_winlibs.sh') }}
-      - name: Pinned compiler
-        if: steps.winlibs.outputs.cache-hit != 'true'
-        run: tools/toolchain/install_winlibs.sh C:/winlibs-gcc16
+      # The same pinned GCC as ci.yml; the release build reads the committed PGO profile set
+      # (perf/pgo/README.md), which only that compiler version can load.
+      - uses: ./.github/actions/setup-windows
       - uses: actions/cache@v4
         with:
           path: .ccache
@@ -125,12 +111,7 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
-      - name: Packages
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q ninja-build ccache libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
-            libxi-dev libxss-dev libxtst-dev libxfixes-dev libwayland-dev libxkbcommon-dev libegl-dev \
-            libdecor-0-dev libasound2-dev libpulse-dev
+      - uses: ./.github/actions/setup-linux
       - uses: actions/cache@v4
         with:
           path: .ccache
@@ -195,9 +176,9 @@ jobs:
             dist/*.zip
           if-no-files-found: error
 
-  # The signed Android apk (docs/android/README.md "Release"). The pins are android/app/build.gradle's
-  # and docs/android/README.md's: NDK r30, the SDK's CMake 3.31.6, platform 35, build-tools 36.0.0
-  # (zipalign -P 16, apksigner); Gradle 8.12.1 comes from the wrapper, AGP 8.8.1 from android/.
+  # The signed Android apk (docs/android/README.md "Release"). .github/actions/setup-android reads the
+  # NDK, CMake and platform versions from android/app/build.gradle; build-tools 36.0.0 is for the
+  # signing step (zipalign -P 16, apksigner); Gradle 8.12.1 comes from the wrapper, AGP 8.8.1 from android/.
   # Signing is a step of its own, after the build: the keystore and its passwords never reach Gradle,
   # the native build or the caches, and the build is the same command as on the maintainer's machine.
   # The keystore is decoded to the runner's temp folder (outside the workspace, removed on exit); the
@@ -208,45 +189,19 @@ jobs:
     needs: version
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    env:
-      ANDROID_NDK_PIN: "30.0.16248370"
-      ANDROID_CMAKE_PIN: "3.31.6"
-      ANDROID_BUILD_TOOLS: "36.0.0"
-      ANDROID_PLATFORM_PIN: "android-35"
     steps:
       - uses: actions/checkout@v5
         with:
           submodules: true
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: ./.github/actions/setup-android
         with:
-          distribution: temurin
-          java-version: "21"
-      - name: Packages
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q ccache
-      # The runner image's SDK (ANDROID_HOME) with the pinned packages added; build.gradle names the
-      # NDK and CMake versions, so Gradle takes these and never the image's own.
-      - name: Android SDK packages
-        run: |
-          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" --install "platforms;$ANDROID_PLATFORM_PIN" "build-tools;$ANDROID_BUILD_TOOLS" \
-            "ndk;$ANDROID_NDK_PIN" "cmake;$ANDROID_CMAKE_PIN" > /dev/null
-          ls "$ANDROID_HOME/ndk" "$ANDROID_HOME/cmake" "$ANDROID_HOME/build-tools"
+          build-tools: "36.0.0"
       - uses: actions/cache@v4
         with:
           path: .ccache
           key: ccache-release-android-${{ github.sha }}
           restore-keys: ccache-release-android-
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-android-${{ hashFiles('android/**/*.gradle', 'android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: gradle-android-
       - name: Build the apk (release = the perf flavour, unsigned)
         run: tools/android.sh build release --jobs "$BUILD_JOBS" --ccache
       - name: Sign (zipalign -P 16, apksigner, verify)

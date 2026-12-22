@@ -1,0 +1,26 @@
+name: Windows toolchain
+# The one Windows toolchain of ci.yml, nightly.yml and release.yml: the pinned WinLibs GCC
+# (tools/toolchain/install_winlibs.sh), the build every Windows exe and the PGO profile set come from,
+# cached under the install script's hash so a pin change refetches it. Its bin directory also holds
+# cmake, ninja and ccache. The build needs python3 too (CMakeLists.txt, tools/ext_rsc_embed.py).
+# The shell is Git Bash (the runner's Git for Windows); no MSYS2 is installed.
+# Runs after actions/checkout: it reads the tree.
+description: The pinned WinLibs GCC (with cmake, ninja, ccache) and Python on PATH
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - uses: actions/cache@v4
+      id: winlibs
+      with:
+        path: C:/winlibs-gcc16
+        key: winlibs-${{ hashFiles('tools/toolchain/install_winlibs.sh') }}
+    - name: Pinned compiler
+      if: steps.winlibs.outputs.cache-hit != 'true'
+      shell: bash
+      run: tools/toolchain/install_winlibs.sh C:/winlibs-gcc16
+    - name: Pinned compiler on PATH
+      shell: bash
+      run: echo 'C:\winlibs-gcc16\mingw64\bin' >> "$GITHUB_PATH"

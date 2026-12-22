@@ -1,0 +1,158 @@
+name: Nightly
+# The checks too slow for every PR: the Windows release build as a release makes it (PGO, LTO, log
+# strip) with the unit tests on it, the unit tests under ThreadSanitizer, and the fuzz targets.
+# Nothing is published: a release comes only from release.yml on a `v*` tag, and the exe built here is
+# thrown away. None of these is a required check; a red run is a finding to fix.
+#
+# A PR that edits this file or the shared setup (.github/actions/) runs it too: a scheduled workflow
+# otherwise runs for the first time after the merge.
+# ccache and the caches: see ci.yml.
+on:
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/nightly.yml
+      - .github/actions/**
+      - tests/fuzz/run_all.sh
+permissions:
+  contents: read
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  BUILD_JOBS: 4
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_COMPRESS: "true"
+  CCACHE_MAXSIZE: 400M
+  CCACHE_LAUNCHERS: -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
+jobs:
+  # release.yml's Windows build, without the package. It shares that job's ccache (the same prefix and
+  # settings), so the night's save also warms the next release run.
+  windows-release:
+    name: Windows release build (PGO, LTO)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: ./.github/actions/setup-windows
+      - uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-release-windows-${{ github.sha }}
+          restore-keys: ccache-release-windows-
+      - name: Zero the ccache statistics
+        run: ccache -z
+      - name: Build OpenBA (release, PGO)
+        run: |
+          CMAKE_EXTRA="$CCACHE_LAUNCHERS" tools/build.sh build release
+          grep -q '^BANISHED_PGO:STRING=auto$' build/cmake-release/CMakeCache.txt
+      - name: Unit tests (release)
+        run: tools/build.sh unit release --shards 4
+      - name: ccache statistics
+        if: always()
+        run: ccache -s
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: .ccache
+          key: ccache-release-windows-${{ github.sha }}
+
+  tsan:
+    name: Linux unit tests (TSan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      BANISHED_SANITIZE: tsan
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: ./.github/actions/setup-linux
+      - uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-tsan-${{ github.sha }}
+          restore-keys: ccache-tsan-
+      - name: Zero the ccache statistics
+        run: ccache -z
+      # GCC 13's TSan cannot map its shadow under 32 bits of mmap randomisation: every test process
+      # then dies at start with "unexpected memory mapping".
+      - name: Address randomisation TSan can run with
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Unit tests (debug, TSan)
+        run: CMAKE_EXTRA="$CCACHE_LAUNCHERS" tools/build.sh unit debug --shards 4
+      - name: ccache statistics
+        if: always()
+        run: ccache -s
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: .ccache
+          key: ccache-tsan-${{ github.sha }}
+
+  # Every target of tests/fuzz for two minutes, from the corpus the earlier nights grew. A crash input
+  # is in the `fuzz-crashes` artifact: `fuzz_<name> <file>` replays it, and the fix carries a unit test
+  # with its bytes (tests/fuzz/README.md).
+  fuzz:
+    name: Fuzz targets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      BANISHED_SANITIZE: fuzz
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: ./.github/actions/setup-linux
+        with:
+          extra: clang-19 libclang-rt-19-dev
+      - uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-fuzz-${{ github.sha }}
+          restore-keys: ccache-fuzz-
+      - uses: actions/cache/restore@v4
+        with:
+          path: build/fuzz-run/corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+      - name: Zero the ccache statistics
+        run: ccache -z
+      - name: Build the targets
+        run: |
+          cmake -S . -B build/cmake-debug-fuzz -G Ninja -DBANISHED_FLAVOUR=debug -DBANISHED_SANITIZE=fuzz \
+            -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19 $CCACHE_LAUNCHERS
+          cmake --build build/cmake-debug-fuzz -j "$BUILD_JOBS" -t fuzz
+      - name: ccache statistics
+        run: ccache -s
+      - uses: actions/cache/save@v4   # before the fuzzing: a finding must not cost the next night its cache
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: .ccache
+          key: ccache-fuzz-${{ github.sha }}
+      - name: Fuzz (2 minutes per target)
+        run: tests/fuzz/run_all.sh 120 4 build/fuzz-run
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-crashes
+          path: |
+            build/fuzz-run/crashes
+            build/fuzz-run/logs
+          if-no-files-found: ignore
+      - uses: actions/cache/save@v4
+        if: always() && github.ref == 'refs/heads/main'
+        with:
+          path: build/fuzz-run/corpus
+          key: fuzz-corpus-${{ github.run_id }}

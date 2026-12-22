@@ -1,0 +1,48 @@
+name: Android toolchain
+# JDK 21, ccache, the pinned SDK packages and the Gradle cache, for the apk jobs of ci.yml and
+# release.yml. The NDK, CMake and platform versions are read from android/app/build.gradle, the file
+# that decides what Gradle builds with, so a bump there is the only edit. build-tools (zipalign,
+# apksigner) is not named in it: the release job passes that one.
+description: JDK, ccache, the SDK packages android/app/build.gradle names, and the Gradle cache
+inputs:
+  build-tools:
+    description: A build-tools version to install as well (the signing step's zipalign and apksigner)
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: "21"
+    - name: Packages
+      shell: bash
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -y -q ccache
+    # The runner image's SDK (ANDROID_HOME) with the pinned packages added; build.gradle names the
+    # versions, so Gradle takes these and never the image's own.
+    - name: Android SDK packages
+      shell: bash
+      env:
+        BUILD_TOOLS: ${{ inputs.build-tools }}
+      run: |
+        GRADLE=android/app/build.gradle
+        NDK="$(sed -nE "s/^ *ndkVersion = '([0-9.]+)'.*/\1/p" "$GRADLE")"
+        CMAKE="$(sed -nE "s/^ *version '([0-9.]+)'.*/\1/p" "$GRADLE")"
+        PLATFORM="$(sed -nE 's/^ *compileSdk = ([0-9]+).*/\1/p' "$GRADLE")"
+        for v in "$NDK" "$CMAKE" "$PLATFORM"; do
+          [[ "$v" =~ ^[0-9.]+$ ]] || { echo "::error::no single NDK / CMake / compileSdk version in $GRADLE"; exit 1; }
+        done
+        echo "NDK $NDK, CMake $CMAKE, platform $PLATFORM${BUILD_TOOLS:+, build-tools $BUILD_TOOLS}"
+        SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+        yes | "$SDKM" --licenses > /dev/null || true
+        "$SDKM" --install "platforms;android-$PLATFORM" "ndk;$NDK" "cmake;$CMAKE" \
+          ${BUILD_TOOLS:+"build-tools;$BUILD_TOOLS"} > /dev/null
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: gradle-android-${{ hashFiles('android/**/*.gradle', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+        restore-keys: gradle-android-
