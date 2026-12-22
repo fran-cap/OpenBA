@@ -43,7 +43,9 @@ namespace {
 
 std::atomic<int> g_chArrived{0};
 
-void FaultNow() {
+// The null store must reach the crash handler: UBSan's null check (BANISHED_SANITIZE=asan) would end
+// the process before it.
+__attribute__((no_sanitize("null"))) void FaultNow() {
     volatile int* volatile p = nullptr;
     *p = 1;
 }

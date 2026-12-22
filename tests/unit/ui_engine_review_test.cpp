@@ -61,6 +61,13 @@ UI::UserInterface* NewUserInterface() {
     return RtUi_UserInterface_Ctor(static_cast<UI::UserInterface*>(mem));
 }
 
+// The buffers the tests grow and the raw storage; ~UserInterface needs a live engine.
+void FreeUserInterface(UI::UserInterface* ui) {
+    rtcoll::MemFree(ui->_events._data);
+    rtcoll::MemFree(ui->_removedDialogs._data);
+    std::free(ui);
+}
+
 void PostEvent(UI::UserInterface* ui, UI::DialogInstance* dialog, int32_t id) {
     UI::Event ev{};
     ev.dialog = dialog;
@@ -114,6 +121,8 @@ UNIT_TEST(ui_update_events_delivers_an_event_posted_by_a_handler) {
     CHECK_EQ(dlg->lastId, 99);
     CHECK_EQ(ui->_events._size, 0);
     CHECK_EQ(static_cast<int>(ui->_dragDropActive), 0);
+    delete dlg;
+    FreeUserInterface(ui);
 }
 
 // F-104: at capacity the post reallocates; the drain must read the new buffer
@@ -136,6 +145,8 @@ UNIT_TEST(ui_update_events_survives_a_handler_post_that_grows_the_array) {
     CHECK_EQ(dlg->calls, queued + 1);
     CHECK_EQ(dlg->lastId, 99);
     CHECK_EQ(ui->_events._size, 0);
+    delete dlg;
+    FreeUserInterface(ui);
 }
 
 namespace {
@@ -197,6 +208,7 @@ UNIT_TEST(ui_clean_removed_dialogs_deletes_a_dialog_queued_during_the_drain) {
     CHECK(ui->_dialogs._head == nullptr);
     CHECK(ui->_dialogs._tail == nullptr);
     CHECK_EQ(ui->_removedDialogs._size, 0);
+    FreeUserInterface(ui);
 }
 
 // F-155: the handle is retail's wrapped 32-bit `(index * 2) | (counter << 9)`.

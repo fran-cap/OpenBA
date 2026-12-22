@@ -227,7 +227,9 @@ int RadixPlain(int32_t count, const Key* keys, int32_t groupCount, const GroupKe
     for (int32_t i = 0; i < count; ++i) {
         const Key& k = keys[i];
         const uint64_t geo = ((k.w[3] & 0xFFFFull) << 32) | (k.w[4] >> 32);
-        a[i] = (static_cast<uint64_t>(rankOf[grp[i]]) << (geoBits + 16)) | ((geo - gmin) << 16) |
+        // Two shifts: geoBits is 48 when one group spans the whole geometry range, and one shift
+        // by 64 is undefined.
+        a[i] = ((static_cast<uint64_t>(rankOf[grp[i]]) << geoBits) << 16) | ((geo - gmin) << 16) |
                static_cast<uint64_t>(i);
     }
     if (bits == 0) return 0;   // one prefix, one geometry: already in index order

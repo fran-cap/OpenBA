@@ -63,7 +63,9 @@ LGPL code is linked so the user can replace it (a separate dynamic library, or t
 ## 7. What a PR says
 - CI (`.github/workflows/ci.yml`) builds and runs `unit` on Windows, Linux and macOS, plus
   `tools/acceptance/acceptance.sh`, on every PR. All four checks must pass before a merge; a break
-  on a platform the PR did not touch is fixed in the PR (a seam it missed), not waived.
+  on a platform the PR did not touch is fixed in the PR (a seam it missed), not waived. Two more jobs
+  run without gating the merge: the Android apk, and `unit` under ASan + UBSan on Linux
+  (`BANISHED_SANITIZE=asan tools/build.sh unit`). A report there is a finding, not noise.
 - Which platforms you built and ran, and which you could not. CI has no game data, so it never
   runs the game: the maintainer runs the Windows gate (`tools/build.sh run`) and the serializer
   check (`tools/resave_gate/resave_gate.sh Gate`).
