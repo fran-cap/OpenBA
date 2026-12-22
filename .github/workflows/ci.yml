@@ -1,7 +1,7 @@
 name: CI
-# Build + unit tests on the three platforms and the no-doors acceptance check: the four required
-# checks. Not required: the optimised (perf flavour) build and the unit tests under ASan + UBSan, both
-# on Linux, and the Android debug apk (built, not run). nightly.yml has the slow ones (the Windows
+# Build + unit tests on the three platforms, the Android debug apk (built, not run) and the no-doors
+# acceptance check: the five required checks. Not required: the repo checks, and on Linux the optimised
+# (perf flavour) build and the unit tests under ASan + UBSan. nightly.yml has the slow ones (the Windows
 # release build, TSan, fuzzing); the toolchain setup all the workflows share is .github/actions/.
 # Nothing here needs the game: retail data is never on a runner (AGENTS.md section 1), so the gameplay
 # gate (tools/build.sh run) and the serializer check (tools/resave_gate/) stay maintainer steps.
@@ -194,7 +194,7 @@ jobs:
 
   # The unit suite under AddressSanitizer (LeakSanitizer included) and UBSan: CMakeLists.txt
   # BANISHED_SANITIZE=asan, its own build directory. The first report in a test process ends it, so a
-  # report is a failed run. NOT one of the four required checks (AGENTS.md section 7); a red run is
+  # report is a failed run. NOT one of the required checks (AGENTS.md section 7); a red run is
   # still a finding to fix. Only the unit suite: the exe needs the game to run.
   # The cache prefix is not `ccache-linux-asan-`: the linux job's restore key would match it.
   asan:
@@ -301,8 +301,7 @@ jobs:
 
   # The Android app (debug apk: libmain.so through the NDK, SDL's Java glue), so a seam the desktop
   # builds do not compile (src/platform/android, src/diag/android, an ARM ABI guard) breaks here and
-  # not on the phone. NOT one of the four required checks (AGENTS.md section 7): branch protection
-  # names those, and making this a fifth is the owner's call. Pins as release.yml's android job.
+  # not on the phone. One of the five required checks (AGENTS.md section 7).
   android:
     name: Android (arm64, debug apk)
     runs-on: ubuntu-24.04

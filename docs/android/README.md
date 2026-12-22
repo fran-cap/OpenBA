@@ -415,7 +415,7 @@ OPENBA_KEYSTORE=~/.android/debug.keystore OPENBA_KEY_ALIAS=androiddebugkey \
 OPENBA_KEYSTORE_PASSWORD=android OPENBA_KEY_PASSWORD=android tools/android.sh sign
 tools/android.sh install release          # apk/release/app-release.apk
 ```
-`ci.yml` builds the debug apk on every PR (job `Android (arm64, debug apk)`); it is not one of the four
+`ci.yml` builds the debug apk on every PR (job `Android (arm64, debug apk)`), one of the five
 required checks.
 
 ## Pre-rotation
