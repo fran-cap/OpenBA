@@ -157,6 +157,40 @@ UNIT_TEST(vulkan_malformed_double_mask_refused) {
     CHECK(Has(why, "64-bit source"));
 }
 
+// The two below: nightly fuzzing (tests/fuzz/dxbc_spirv_fuzz.cpp), cut down to the one instruction.
+UNIT_TEST(vulkan_malformed_call_of_a_non_label_refused) {
+    // ps_4_0, "call r; ret": the target is a temp register, not a label. dxbc-spirv logs it, goes on
+    // with a null callee and throws std::out_of_range in FunctionCleanupPass.
+    const std::vector<uint32_t> body = {0x00000040, 0x00000006, 0x03000004, 0x01000000, 0x00000d15, 0x0100003e};
+    std::vector<uint32_t> spirv = {1, 2, 3};
+    ShaderReflection refl;
+    std::string why;
+    const std::vector<uint8_t> blob = Wrap(body);
+    CHECK(!ConvertDxbc(blob.data(), blob.size(), Stage::Pixel, &spirv, &refl, &why));
+    CHECK(Has(why, "dxbc-spirv threw"));
+    CHECK(spirv.empty());
+}
+
+UNIT_TEST(vulkan_malformed_table_index_refused) {
+    // Each number sizes a table in RegisterFile: 0xFFFFFFFF wraps the resize to 0 and writes past it.
+    const std::vector<std::vector<uint32_t>> bodies = {
+        {0x00000050, 0x00000005, 0x02000090, 0xffffffff, 0x0100003e},                          // dcl_function_body
+        {0x00000050, 0x00000006, 0x03000091, 0xffffffff, 0x00000000, 0x0100003e},              // dcl_function_table
+        {0x00000050, 0x00000007, 0x04000069, 0xffffffff, 0x00000004, 0x00000004, 0x0100003e},  // dcl_indexable_temp
+        {0x00000040, 0x00000006, 0x03000004, 0x0010a000, 0xffffffff, 0x0100003e},              // call l#
+    };
+    for (const std::vector<uint32_t>& body : bodies) {
+        std::string why;
+        CHECK(!Convert(Wrap(body), Stage::Pixel, &why));
+        CHECK(Has(why, "4294967295"));
+        CHECK(Has(why, "past the limit of 65536"));
+    }
+    // A function table of 9 entries that holds none.
+    std::string why;
+    CHECK(!Convert(Wrap({0x00000050, 0x00000006, 0x03000091, 0x00000000, 0x00000009, 0x0100003e}), Stage::Pixel, &why));
+    CHECK(Has(why, "more entries than it holds"));
+}
+
 UNIT_TEST(vulkan_malformed_combine_short_instructions) {
     // F-089: header + a 1-word OpTypeSampler (scratchpad/crashes/spirv_passes/combine_typesampler_oob).
     {

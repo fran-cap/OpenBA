@@ -131,7 +131,7 @@ add_executable(vulkan-shader-check EXCLUDE_FROM_ALL
                ${CMAKE_SOURCE_DIR}/src/ext/derived_cache/hash64.cpp)
 set_target_properties(vulkan-shader-check PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 target_include_directories(vulkan-shader-check PRIVATE ${CMAKE_SOURCE_DIR}/src/render/vulkan ${CMAKE_SOURCE_DIR}/src
-                           ${CMAKE_SOURCE_DIR}/src/platform/common)
+                           ${CMAKE_SOURCE_DIR}/src/engine ${CMAKE_SOURCE_DIR}/src/platform/common)
 target_compile_options(vulkan-shader-check PRIVATE -g -O1 -Wall -Wextra)
 target_link_libraries(vulkan-shader-check PRIVATE dxbc_spv)
 if(WIN32)
