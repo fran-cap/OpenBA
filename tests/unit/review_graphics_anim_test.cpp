@@ -198,8 +198,9 @@ struct OneInstanceManager {
     }
     ~OneInstanceManager() {
         Graphics::AnimationManager::_singleton = saved;
-        // The record is left to the process: its arrays' rows free through the
-        // same allocator, and the test does not depend on the release.
+        // The two buffers the ctor made, through the allocator that made them.
+        rtcoll::MemFree(mgr->_instances._data[0]._states._data);
+        rtcoll::MemFree(mgr->_instances._data);
     }
 };
 

@@ -1,12 +1,14 @@
 name: CI
-# Build + unit tests on the three platforms, the no-doors acceptance check, and the Android debug apk
-# (built, not run; not a required check). Nothing here needs the game: retail data is never on a
+# Build + unit tests on the three platforms, the no-doors acceptance check, the unit tests under
+# ASan + UBSan (Linux) and the Android debug apk (built, not run); the last two are not required checks. Nothing here needs the game: retail data is never on a
 # runner (AGENTS.md section 1), so the gameplay gate
 # (tools/build.sh run) and the serializer check (tools/resave_gate/) stay maintainer steps.
 # Unit tests that read the user's install (xwma_decode_test) skip when it is absent.
 #
-# ccache: each build job restores the newest cache of its own job (a PR reads main's), compiles
-# through ccache and saves a fresh one. CMakeLists.txt puts ccache on C++ when it is on PATH; the C
+# ccache: each build job restores the newest cache of its own job (a PR reads main's) and compiles
+# through ccache; only a run on main saves a fresh one. A cache a PR saves is readable by that PR alone,
+# and a set of them is ~2 GB of the repository's 10 GB, so it evicted the ones every PR reads.
+# CMakeLists.txt puts ccache on C++ when it is on PATH; the C
 # (SDL, FreeType, wmadec) and Objective-C++ launchers come from CCACHE_LAUNCHERS below.
 # CCACHE_NOHASHDIR: a -g compile otherwise hashes its working directory (the build directory, which
 # the debug info names), so the Windows job's second configure (build/cmake-debug-vulkan) hit nothing
@@ -26,7 +28,10 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
+  # A PR: one group per PR, a new push cancels the run before it. A push to main: a group per commit,
+  # because GitHub keeps only one pending run per group and cancels the others, cancel-in-progress or
+  # not, so merges in quick succession left commits on main untested.
+  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'latest' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   BUILD_JOBS: 4
@@ -68,7 +73,7 @@ jobs:
         run: tools/toolchain/install_winlibs.sh C:/winlibs-gcc16
       - name: Pinned compiler on PATH
         run: echo 'C:\winlibs-gcc16\mingw64\bin' >> "$GITHUB_PATH"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: .ccache
           key: ccache-windows-${{ github.sha }}
@@ -112,6 +117,11 @@ jobs:
       - name: ccache statistics
         if: always()
         run: ccache -s
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: .ccache
+          key: ccache-windows-${{ github.sha }}
 
   linux:
     name: Linux (Ubuntu 24.04, dxvk-native)   # the required-check name: kept, though the renderer is Vulkan since P5
@@ -130,7 +140,7 @@ jobs:
           sudo apt-get install -y -q ninja-build ccache libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxss-dev libxtst-dev libxfixes-dev libwayland-dev libxkbcommon-dev libegl-dev \
             libdecor-0-dev libasound2-dev libpulse-dev
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: .ccache
           key: ccache-linux-${{ github.sha }}
@@ -160,6 +170,53 @@ jobs:
       - name: ccache statistics
         if: always()
         run: ccache -s
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: .ccache
+          key: ccache-linux-${{ github.sha }}
+
+  # The unit suite under AddressSanitizer (LeakSanitizer included) and UBSan: CMakeLists.txt
+  # BANISHED_SANITIZE=asan, its own build directory. The first report in a test process ends it, so a
+  # report is a failed run. NOT one of the four required checks (AGENTS.md section 7); a red run is
+  # still a finding to fix. Only the unit suite: the exe needs the game to run.
+  # The cache prefix is not `ccache-linux-asan-`: the linux job's restore key would match it.
+  asan:
+    name: Linux unit tests (ASan + UBSan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      BANISHED_SANITIZE: asan
+      CCACHE_MAXSIZE: 500M
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+          persist-credentials: false
+      # The linux job's packages: the configure covers SDL too, though `unit` does not link it.
+      - name: Packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build ccache libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxi-dev libxss-dev libxtst-dev libxfixes-dev libwayland-dev libxkbcommon-dev libegl-dev \
+            libdecor-0-dev libasound2-dev libpulse-dev
+      - uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-asan-${{ github.sha }}
+          restore-keys: ccache-asan-
+      - name: Zero the ccache statistics
+        run: ccache -z
+      - name: Unit tests (debug, ASan + UBSan)
+        run: CMAKE_EXTRA="$CCACHE_LAUNCHERS" tools/build.sh unit debug --shards 4
+      - name: ccache statistics
+        if: always()
+        run: ccache -s
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: .ccache
+          key: ccache-asan-${{ github.sha }}
 
   macos:
     name: macOS (arm64, Metal)
@@ -179,7 +236,7 @@ jobs:
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
           HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
         run: brew install ninja ccache
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: .ccache
           key: ccache-macos-${{ github.sha }}
@@ -225,6 +282,11 @@ jobs:
       - name: ccache statistics
         if: always()
         run: ccache -s
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: .ccache
+          key: ccache-macos-${{ github.sha }}
 
   # The Android app (debug apk: libmain.so through the NDK, SDL's Java glue), so a seam the desktop
   # builds do not compile (src/platform/android, src/diag/android, an ARM ABI guard) breaks here and
@@ -257,7 +319,7 @@ jobs:
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" --install "platforms;$ANDROID_PLATFORM_PIN" "ndk;$ANDROID_NDK_PIN" "cmake;$ANDROID_CMAKE_PIN" > /dev/null
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: .ccache
           key: ccache-android-${{ github.sha }}
@@ -276,6 +338,11 @@ jobs:
       - name: ccache statistics
         if: always()
         run: ccache -s
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: .ccache
+          key: ccache-android-${{ github.sha }}
 
   acceptance:
     name: Acceptance (no doors)
