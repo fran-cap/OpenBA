@@ -33,6 +33,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <new>
+#include <string>
 #include "object/Internal.h"   // ENDGAME B.3.3 step 6B
 #include "Component/ConsumeProduceComponent.h"     // ENDGAME B.3.9 D5
 #include "Component/ConsumeProduceDescription.h"   // ENDGAME B.3.9 D5
@@ -58,6 +59,7 @@
 #include "ext/recipe_skip/recipe_skip.h"   // EXT SEAM (NOT RETAIL, RECIPESKIP.md): ext.recipe_skip
 // EXT SEAM (NOT RETAIL, docs/extensions/handins/ITEMLIMITS.md): ext.item_limits (class C), the item limit test
 #include "ext/item_limits/item_limits.h"
+#include "crash_context.h"   // NOT RETAIL (diagnostics): the crash log's "Context:" line
 
 // ============================================================
 // Sub-functions, called by name (B3R; Work/Action/Component exe_bodies.h)
@@ -232,6 +234,30 @@ static int FinalizeAction(ConsumeProduce* self, CitizenComponent** citizenIBP, i
 }
 
 
+
+// NOT RETAIL (diagnostics, issue #375): the crash log's "Context:" line for the read that is about to
+// fault. "own footprint" is the cell's blocker, which every footprint cell but '.' carries, the '_'
+// walkway cells included: yes points at the walkway deviation in MapComponent_overlay_dc20, no at an
+// output spot outside the building.
+[[gnu::cold, gnu::noinline]]
+static void NoteOccupantWithoutWork(ComponentEntity* site, ComponentEntity* occupant, const MapCell& cell,
+                                    int spot, int x, int y) {
+    const System::Filename sitePath = site->_description->GetPath();
+    const System::Filename occupantPath = occupant->_description->GetPath();
+    std::string components;
+    for (int i = 0; i < occupant->_components._size; ++i) {
+        const Component* component = occupant->_components[i].Get();
+        const char* name = component != nullptr ? component->TypeName() : nullptr;
+        if (i > 0) components += ' ';
+        components += name != nullptr ? name : "?";
+    }
+    CrashContext::Note("ConsumeProduce: output spot %d at (%d,%d) of %s holds %s, which has no WorkComponent; "
+                       "own footprint=%s cell type=%d; components: %s",
+                       spot, x, y, sitePath._data != nullptr ? sitePath._data : "?",
+                       occupantPath._data != nullptr ? occupantPath._data : "?",
+                       cell.blocker.Get() == site ? "yes" : "no", static_cast<int>(cell.terrainType),
+                       components.c_str());
+}
 
 // ============================================================
 // Execute (0x1400e7840) -- vtable slot 4
@@ -753,6 +779,12 @@ int ConsumeProduce::Execute(CitizenComponent** citizenIBP, System::Time* /*conte
                 if (structEntity != _entity.Get()) {
                     // Found a different entity at this position -- its WorkComponent
                     WorkComponent* locComp = structEntity->FindComponent<WorkComponent>();
+                    // Retail reads +0x28 below with no null test (0x1400e8a72). Not a guard: the read
+                    // still faults, the crash log then names the occupant (issue #375).
+                    if (locComp == nullptr) {
+                        NoteOccupantWithoutWork(_entity.Get(), structEntity, structBase2[checkCell],
+                                                posIdx2, cx, cy);
+                    }
 
                     CitizenComponent* citizenRef3 = *citizenIBP;
                     // GameUpdateLoop +0x118, the WorkScheduler

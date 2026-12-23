@@ -19,7 +19,9 @@ Nothing is sent without Send being pressed, each time.
 ## What a report holds
 
 The header (kind, OpenBA version, commit, build date, platform, renderer) and the crash or hang log
-of the run: registers, module + offset frames, the allocator's dump. The user's name is taken out
+of the run: the version again (a log is also attached by hand), registers, module + offset frames,
+the allocator's dump, and a `Context:` line where the code that faulted left one (`src/diag/crash_context.h`:
+the templates, map cells and component types it was looking at). The user's name is taken out
 of every path (`<user>`). No name, no machine id, no save, no settings. The request carries the
 report and `OpenBA/<version>` as its User-Agent. The receiver uses the sender's address only to
 limit the rate and does not store or log it.

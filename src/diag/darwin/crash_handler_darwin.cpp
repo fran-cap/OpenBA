@@ -35,6 +35,8 @@
 // ============================================================================
 
 #include "crash_handler.h"
+#include "crash_context.h"            // CrashContext: what the faulting code was looking at
+#include "openba_build_info.h"        // OPENBA_GIT_HASH, OPENBA_BUILD_DATE (generated)
 #include "redzone_alloc.h"            // RedzoneAlloc_SetDumpSink / RedzoneAlloc_HeapDump
 #include "system/MemoryAllocator.h"   // System::MemoryAllocator::_singleton (the crash dump's cell)
 
@@ -208,6 +210,8 @@ void CrashHandler(int sig, siginfo_t* si, void* ucv) {
     const ucontext_t* uc = static_cast<const ucontext_t*>(ucv);  // CAST-OK: posix (sigaction's void* is the ucontext_t)
     const auto& regs = uc->uc_mcontext->__ss;
     CrashLogRaw("\n=== STANDALONE CRASH (ARM64) ===\n");
+    CrashLogRaw("OpenBA:    " OPENBA_VERSION " (" OPENBA_GIT_HASH ", " OPENBA_BUILD_DATE ")\n");
+    if (CrashContext::Has()) CrashLogf("Context:   %s\n", CrashContext::Text());
     CrashLogf("Exception: signal %d (%s) address=%p\n", sig, SignalName(sig), si->si_addr);
     CrashLogf("PC=%016llX SP=%016llX LR=%016llX FP=%016llX\n", regs.__pc, regs.__sp, regs.__lr,
               regs.__fp);
