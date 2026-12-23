@@ -6,6 +6,7 @@
 
 #include "crash_report.h"
 #include "crash_report_rules.h"
+#include "crash_context.h"   // CrashContext::g_build
 
 #include <cstdio>
 #include <ctime>
@@ -141,6 +142,8 @@ void SendWorker(std::string report, int tries) {
 }  // namespace
 
 void CaptureLastRun() {
+    // The crash log's own "OpenBA:" line, before CrashHandler_OpenLog.
+    CrashContext::g_build = OPENBA_VERSION " (" OPENBA_GIT_HASH ", " OPENBA_BUILD_DATE ")";
     if (!Unattended()) {
         const std::string crashLog = ReadFile(kCrashLog);
         const std::string hangLog = ReadFile(kHangLog);

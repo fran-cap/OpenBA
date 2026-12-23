@@ -35,6 +35,7 @@
 // ============================================================================
 
 #include "crash_handler.h"
+#include "crash_context.h"            // CrashContext: what the faulting code was looking at
 #include "redzone_alloc.h"            // RedzoneAlloc_SetDumpSink / RedzoneAlloc_HeapDump
 #include "system/MemoryAllocator.h"   // System::MemoryAllocator::_singleton (the crash dump's cell)
 
@@ -210,6 +211,8 @@ void CrashHandler(int sig, siginfo_t* si, void* ucv) {
     const greg_t* g = uc->uc_mcontext.gregs;
 
     CrashLogRaw("\n=== STANDALONE CRASH ===\n");
+    CrashLogf("OpenBA:    %s\n", CrashContext::g_build);
+    if (CrashContext::Has()) CrashLogf("Context:   %s\n", CrashContext::Text());
     CrashLogf("Exception: signal %d (%s) si_code=%d\n", sig, SignalName(sig), si->si_code);
     CrashLogf("Address:   %p\n", reinterpret_cast<void*>(g[REG_RIP]));  // CAST-OK: crash_walk
 
