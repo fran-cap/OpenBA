@@ -251,12 +251,15 @@ static void NoteOccupantWithoutWork(ComponentEntity* site, ComponentEntity* occu
         if (i > 0) components += ' ';
         components += name != nullptr ? name : "?";
     }
-    CrashContext::Note("ConsumeProduce: output spot %d at (%d,%d) of %s holds %s, which has no WorkComponent; "
-                       "own footprint=%s cell type=%d; components: %s",
-                       spot, x, y, sitePath._data != nullptr ? sitePath._data : "?",
-                       occupantPath._data != nullptr ? occupantPath._data : "?",
-                       cell.blocker.Get() == site ? "yes" : "no", static_cast<int>(cell.terrainType),
-                       components.c_str());
+    char text[CrashContext::kCapacity];
+    std::snprintf(text, sizeof(text),
+                  "ConsumeProduce: output spot %d at (%d,%d) of %s holds %s, which has no WorkComponent; "
+                  "own footprint=%s cell type=%d; components: %s",
+                  spot, x, y, sitePath._data != nullptr ? sitePath._data : "?",
+                  occupantPath._data != nullptr ? occupantPath._data : "?",
+                  cell.blocker.Get() == site ? "yes" : "no", static_cast<int>(cell.terrainType),
+                  components.c_str());
+    CrashContext::Note(text);
 }
 
 // ============================================================

@@ -13,7 +13,6 @@
 
 #include "crash_handler.h"
 #include "crash_context.h"            // CrashContext: what the faulting code was looking at
-#include "openba_build_info.h"        // OPENBA_GIT_HASH, OPENBA_BUILD_DATE (generated)
 #include "boot_state_watchdog.h"      // StackLineSink, StandaloneWalkStack's declaration
 #include "hw_watch.h"                 // HwWatch_Armed / HwWatch_OnSingleStep
 #include "redzone_alloc.h"            // RedzoneAlloc_SetDumpSink / RedzoneAlloc_HeapDump
@@ -203,7 +202,7 @@ static LONG WINAPI CrashHandler(EXCEPTION_POINTERS* ep) {
     // No CS — during late teardown the CRT may have torn down thread-safe
     // statics already, and we'd rather risk interleaved output than hang here.
     CrashLogRaw("\n=== STANDALONE CRASH ===\n");
-    CrashLogRaw("OpenBA:    " OPENBA_VERSION " (" OPENBA_GIT_HASH ", " OPENBA_BUILD_DATE ")\n");
+    CrashLogf("OpenBA:    %s\n", CrashContext::g_build);
     if (CrashContext::Has()) CrashLogf("Context:   %s\n", CrashContext::Text());
     CrashLogf("Exception: 0x%08lX (%s)\n", code, ExceptionCodeToString(code));
     CrashLogf("Address:   %p\n", ep->ExceptionRecord->ExceptionAddress);
