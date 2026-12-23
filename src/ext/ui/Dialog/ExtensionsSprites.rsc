@@ -61,6 +61,7 @@ SpriteSheet resource
 		{ String _name = "ExtensionsEntry_reflection_hills";	String _source = "Sprite/Extensions/Entry_reflection_hills.png"; }
 		{ String _name = "ExtensionsEntry_stable_order";	String _source = "Sprite/Extensions/Entry_stable_order.png"; }
 		{ String _name = "ExtensionsEntry_pile_single_group";	String _source = "Sprite/Extensions/Entry_pile_single_group.png"; }
+		{ String _name = "ExtensionsEntry_output_spot_occupant";	String _source = "Sprite/Extensions/Entry_output_spot_occupant.png"; }
 		{ String _name = "ExtensionsEntry_edge_scroll_focus";	String _source = "Sprite/Extensions/Entry_edge_scroll_focus.png"; }
 		{ String _name = "ExtensionsEntry_eye_camera";	String _source = "Sprite/Extensions/Entry_eye_camera.png"; }
 		{ String _name = "ExtensionsEntry_sharp_ui";	String _source = "Sprite/Extensions/Entry_sharp_ui.png"; }

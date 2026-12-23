@@ -94,6 +94,7 @@ struct Fixes {
     bool shadow_zoom_pulse = true;   // docs/retail_bugs.md §33, SunLight::_extSteadySunBox (sun_camera.cpp): render only, live; the sun box's size steps on a ladder, so a zoom does not move the shadow grid every frame
     bool edge_scroll_focus = true;   // docs/retail_bugs.md §37, src/ext/edge_scroll_focus/: UI only, live; the camera's edge scroll is skipped while the game window is not the foreground window
     bool pile_single_group = true;   // docs/retail_bugs.md §38, src/ext/pile_single_group/ (seam StorageDisplayComponent::SetPileMesh): render only, live; a one-group model's own mesh is its pile
+    bool output_spot_occupant = true;   // docs/retail_bugs.md §39, src/ext/output_spot_occupant/ (seam ConsumeProduce::Execute): sim-visible only where retail crashes, live; a worker passes by an output spot whose object offers no work
     bool stable_order      = false;  // default OFF (ruled 2026-11-19); docs/retail_bugs.md §36, src/ext/stable_order/ (docs/extensions/handins/STABLEORDER.md): sim-visible, the entity update walk and the sim's address-decided choices go by entity id, not by heap address
 };
 

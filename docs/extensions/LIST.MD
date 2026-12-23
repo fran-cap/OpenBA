@@ -13,6 +13,7 @@
 | Fix | Graphics reset during start-up | A graphics driver reset while the game is starting up recovers instead of crashing or hanging. Off under the faithful profile, where retail's crash or hang remains. |
 | Fix | Steady shadows while zooming | Shadows no longer flicker and pulse while the camera zooms in or out. |
 | Fix | Piles for goods with one mesh | A good whose model has no pile meshes shows its own mesh in a stockpile instead of crashing the game. |
+| Fix | Blocked workshop output | A tree or other object on the spot where a workshop puts its goods no longer crashes the game; the workers pass it by. Off under the faithful profile, where retail's crash remains. |
 | Fix | No camera drift without focus | The camera no longer slides up and to the left while another window has the focus, or for a moment when you switch away from the game and back. |
 | Ext A | Eye-level camera | Follow a citizen at eye level (replaces overhead follow). |
 | Ext B | Wider zoom | Zoom in much closer and out much farther (6 to 200 instead of 20 to 130); the steady tilt it once carried is now Camera angle. On by default on a desktop since 1.0.3 (the Android first run seeds it off); also Options > Enhanced > Wider zoom (takes effect at the next new game or load); locked for the game and recorded in saves. |

@@ -28,6 +28,7 @@ Headings are `## vX.Y.Z (YYYY-MM-DD)`; the version is the CMake `VERSION` in `CM
 7. Load screen towns: quitting the game after the Load screen was opened no longer ends with a crash in the crash log (`ext.load_towns`). The list of towns was freed after the game's memory allocator was gone.
 8. A stockpile no longer crashes the game for a good whose model has only one mesh group: it shows the good's own mesh as the pile (retail bug, `fix.pile_single_group`).
 9. Enhanced tab: the Frame rate cap and Data cache on disk rows are shown again. The page's table was three rows too short, so they were never made.
+10. A tree or other object on the spot where a workshop puts its goods no longer crashes the game when the workshop is full or short of materials: the workers pass it by. Seen with large building mods, where some workshops put goods outside their own footprint (retail bug, `fix.output_spot_occupant`, #375).
 ## v1.0.4 (2026-11-22)
 
 **Major Changes:**

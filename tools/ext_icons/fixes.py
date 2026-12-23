@@ -630,7 +630,26 @@ def draw_pile_single_group(px):
     ])
 
 
+def draw_output_spot_occupant(px):
+    # a workshop with a tree on the ground beside it (a tree on the output spot)
+    _paint(px, [
+        "............",
+        "...#........",
+        "..###....#..",
+        ".#####..###.",
+        "#######.###.",
+        ".#...#.#####",
+        ".#...#.#####",
+        ".#.#.#...#..",
+        ".#.#.#...#..",
+        "############",
+        "............",
+        "............",
+    ])
+
+
 ICONS = {
+    "output_spot_occupant": ("fix", draw_output_spot_occupant),   # a workshop, a tree beside it
     "pile_single_group": ("fix", draw_pile_single_group),   # a heap of goods on a ground line
     "edge_scroll_focus": ("fix", draw_edge_scroll_focus),   # a view held in its frame, an arrow to the top left corner
     "stable_order": ("fix", draw_stable_order),     # three figures, numbered 1 2 3

@@ -373,6 +373,14 @@ const Entry kEntries[] = {
       "A good whose model has no pile meshes shows its own mesh in a stockpile instead of crashing "
       "the game.",
       0, [](State& s) -> bool& { return s.fix.pile_single_group; } },
+    // OUTPUTSPOTOCCUPANT (docs/retail_bugs.md section 39): a workshop's worker reads the job of whatever lies
+    // on an output spot. A mod's workshop with a spot outside its footprint can have a tree there, which has
+    // no job, and retail crashes. With the row on such an object is passed by. Nothing saved.
+    { "output_spot_occupant", Tier::Fix, Class::None, true,
+      "Blocked workshop output",
+      "A tree or other object on the spot where a workshop puts its goods no longer crashes the game; "
+      "the workers pass it by.",
+      0, [](State& s) -> bool& { return s.fix.output_spot_occupant; } },
 
     // Extensions. Each one adds a field to Ext::Extensions and a row here:
     // Tier::Extension, its Class, default true for class A / false for B or C, and for class B or C its
