@@ -55,6 +55,7 @@
 #include "Action/CompleteTask.h"
 #include "Action/PathSearch.h"   // RawArray (PickBestDropTarget)
 #include "ext/registry.h"         // Ext::Fix().input_fetch_room
+#include "ext/output_spot_occupant/output_spot_occupant_rule.h"   // fix.output_spot_occupant
 #include "ext/input_fetch_room/input_fetch_room_rule.h"   // fix.input_fetch_room: the fetch count
 #include "ext/recipe_skip/recipe_skip.h"   // EXT SEAM (NOT RETAIL, RECIPESKIP.md): ext.recipe_skip
 // EXT SEAM (NOT RETAIL, docs/extensions/handins/ITEMLIMITS.md): ext.item_limits (class C), the item limit test
@@ -235,13 +236,16 @@ static int FinalizeAction(ConsumeProduce* self, CitizenComponent** citizenIBP, i
 
 
 
-// NOT RETAIL (diagnostics, issue #375): the crash log's "Context:" line for the read that is about to
-// fault. "own footprint" is the cell's blocker, which every footprint cell but '.' carries, the '_'
+// NOT RETAIL (diagnostics, issue #375): names an object without work on an output spot: the crash log's
+// "Context:" line for the read that is about to fault, or, with fix.output_spot_occupant on (`skipped`), a
+// log line for the first skip of each cell. "own footprint" is the cell's blocker, which every footprint cell but '.' carries, the '_'
 // walkway cells included: yes points at the walkway deviation in MapComponent_overlay_dc20, no at an
 // output spot outside the building.
 [[gnu::cold, gnu::noinline]]
 static void NoteOccupantWithoutWork(ComponentEntity* site, ComponentEntity* occupant, const MapCell& cell,
-                                    int spot, int x, int y) {
+                                    int spot, int x, int y, bool skipped) {
+    static Ext::OutputSpotOccupant::LogLimit s_limit;
+    if (skipped && !s_limit.Take(y * GameUpdateLoop::_singleton->m_game->size + x)) return;
     const System::Filename sitePath = site->_description->GetPath();
     const System::Filename occupantPath = occupant->_description->GetPath();
     std::string components;
@@ -259,6 +263,10 @@ static void NoteOccupantWithoutWork(ComponentEntity* site, ComponentEntity* occu
                   occupantPath._data != nullptr ? occupantPath._data : "?",
                   cell.blocker.Get() == site ? "yes" : "no", static_cast<int>(cell.terrainType),
                   components.c_str());
+    if (skipped) {
+        std::fprintf(stderr, "[OutputSpot] passed by: %s\n", text);
+        return;
+    }
     CrashContext::Note(text);
 }
 
@@ -782,11 +790,15 @@ int ConsumeProduce::Execute(CitizenComponent** citizenIBP, System::Time* /*conte
                 if (structEntity != _entity.Get()) {
                     // Found a different entity at this position -- its WorkComponent
                     WorkComponent* locComp = structEntity->FindComponent<WorkComponent>();
-                    // Retail reads +0x28 below with no null test (0x1400e8a72). Not a guard: the read
-                    // still faults, the crash log then names the occupant (issue #375).
+                    // Retail reads +0x28 below with no null test (0x1400e8a72).
+                    // FIX output_spot_occupant (NOT RETAIL, docs/retail_bugs.md §39): an object that
+                    // offers no work is passed by. Row off, the read faults as in retail, and the crash
+                    // log names the occupant (issue #375).
                     if (locComp == nullptr) {
+                        const bool skip = Ext::OutputSpotOccupant::Skip(Ext::Fix().output_spot_occupant, false);
                         NoteOccupantWithoutWork(_entity.Get(), structEntity, structBase2[checkCell],
-                                                posIdx2, cx, cy);
+                                                posIdx2, cx, cy, skip);
+                        if (skip) continue;
                     }
 
                     CitizenComponent* citizenRef3 = *citizenIBP;

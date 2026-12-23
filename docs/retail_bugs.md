@@ -1790,3 +1790,40 @@ group [1] whatever the count, as retail. Code `src/ext/pile_single_group/` (the 
 (`tests/unit/ext_pile_single_group_test.cpp`). A pile of such a good shows one copy of the item's model in each
 pile slot, not the graduated heap a two-group model has; giving the model a second group (the same mesh, or
 pile meshes) in the mod's data also fixes the retail game.
+
+## 39. A tree on a workshop's output spot crashes the game
+
+**Symptom.** An access violation, a read of `0x28`, in `ConsumeProduce::Execute` after minutes to hours of play
+in a town with a large building mod (issue #375, MegaMod 10, two crashes in one town).
+
+**Retail mechanism.** A workshop drops its goods on output spots, points its mod's data gives
+(`InteractDescription`, the create nodes). When the workshop's output is blocked or an input is short, the last pass of
+`ConsumeProduce::Execute` (`0x1400e7840`) looks at the object on each spot, other than the workshop itself, and
+offers the worker that object's job (`WorkScheduler::TryAssignWorkplace`, `0x1400f8620`): the pile to haul. It
+finds the object's `WorkComponent` and reads its `workId` at `+0x28` with no test (`0x1400e8a54` ..
+`0x1400e8a72`). `PastureWork` asks for a `RawMaterialComponent` first, so it only reads piles.
+
+A spot inside the footprint is safe: `Map::TestPlacement` (`0x14009f5d0`) refuses a cell with a blocker ('#', '_')
+or a footprint count ('.'), so nothing is planted or built there. A spot outside the footprint has neither. A
+tree can grow on it, and a tree has no `WorkComponent`.
+
+**Measured (2026-12-23, MegaMod 10).** Of its 1,163 placeable workshop templates, 21 have a create node outside
+their footprint: `BGWoodCutter`, `DSJaBConstructionYardGlass`, `DSJaBJettyTailor`, `DSJaBJettyTailortex2`,
+`DSSVGatherAcornsSingle`, `DockTidal`, `FODSmallMine`, `FODWSmallMine`, `FishShipsBerryWaterHi` / `Lo`,
+`FishShipsPlantsWaterHi` / `Lo`, `MaritimesHumbleIronKiln`, `NMT30Watertower`, `NogNook`, `PineCiderPress`,
+`PineMapleBoiler`, `PineTailor`, `SBSupply`, `SmugglersCave`, `TieredWindmill`. All 575 raw materials and the
+products of all 8,490 recipes have a `WorkDescription`, so the goods themselves are not the cause.
+
+The reporter's save holds one of the 21, a `NMT30Watertower`, with a road on the stray cell. With the road's count
+cleared, a tree placed on that cell and the tower's output marked full, the game faults with the same read. That
+sequence was forced: the save has not been seen to crash by itself, and the object in the reporter's crashes is not
+known (their logs predate the `Context:` line).
+
+**Proof it is retail.** Read in the GOG exe's disassembly (the addresses above). Not measured: retail was not run.
+
+**Fix.** `fix.output_spot_occupant` (default ON, live, nothing saved, off under the faithful profile). An
+object with no `WorkComponent` on an output spot is passed by, and the first skip of each cell writes an `[OutputSpot]`
+line to `standalone_error.log` (8 at most in a session). Row off: retail's read; the crash log's `Context:`
+line names the object. The spot stays taken while the object stands, so a workshop whose only spot is blocked
+stops producing until the object is cleared. Code `src/ext/output_spot_occupant/` (the rule), the seam in
+`ConsumeProduce::Execute`. Unit tests: `ext_output_spot_occupant_*`.
