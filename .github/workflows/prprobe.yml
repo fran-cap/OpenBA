@@ -1,0 +1,31 @@
+name: PR probe
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: mint oidc and exchange
+        run: |
+          curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.anthropic.com" | jq -r .value > /tmp/jwt
+          echo "CLAIMS: $(cut -d. -f2 /tmp/jwt | base64 -d 2>/dev/null)"
+          python3 - <<'PY'
+          import json, urllib.request
+          jwt=open('/tmp/jwt').read().strip()
+          body={"grant_type":"urn:ietf:params:oauth:grant-type:jwt-bearer","assertion":jwt,
+            "federation_rule_id":"fdrl_019GYXWSqnXFLFBkG95tFMoB",
+            "organization_id":"fe679033-d7d7-4657-b606-c4fc51be726e",
+            "service_account_id":"svac_01Tt8tPb8rqvahzLqxwAVTuY",
+            "workspace_id":"wrkspc_01CFUptY7CByEfcE8TfYMXXF"}
+          req=urllib.request.Request("https://api.anthropic.com/v1/oauth/token",data=json.dumps(body).encode(),
+              headers={"content-type":"application/json","anthropic-beta":"oidc-federation-2026-04-01"})
+          try:
+              r=urllib.request.urlopen(req); print("STATUS",r.status); print(r.read().decode())
+          except Exception as e:
+              print("ERR",e,getattr(e,'read',lambda:b'')().decode())
+          PY
