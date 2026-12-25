@@ -118,3 +118,5 @@ under his "Simple Terms of Use": free for private and commercial use, with a don
 The two `.ttf` files are kept unchanged under `tools/release/fonts/` and ship beside `OpenBA.exe`   
 in the release package (with `FrancophilSans_README.txt`), are loaded privately by the exe when the face   
 is not installed, and are not part of OpenBA's code or of its GPL-3.0 licence.  
+
+<!-- tiny docs note -->
