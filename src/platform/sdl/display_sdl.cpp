@@ -165,6 +165,7 @@ bool IsIconic(void* /*window*/) {
 void SetFramed(void* /*window*/, bool framed) {
     SDL_Window* w = Sdl::GameWindow();
     if (w == nullptr) return;
+    if (framed) SetDesktopFullscreen(w, false);
     SDL_SetWindowBordered(w, framed);
     SDL_SetWindowResizable(w, framed);
 }
@@ -208,6 +209,9 @@ void SetWindowPos(void* /*window*/, ZOrder insertAfter, int32_t x, int32_t y,
     SDL_SetWindowPosition(w, cx, cy);
     SDL_SetWindowSize(w, cw, ch);
     SDL_SyncWindow(w);
+    // Linux only (window_posix.cpp): the desktop keeps its panels above a borderless window that
+    // has not asked for the fullscreen state.
+    if (insertAfter == ZOrder::Top) SetDesktopFullscreen(w, true);
 }
 
 // Retail: AdjustWindowRect(&rect, style, FALSE) with the style it had just set. Here the

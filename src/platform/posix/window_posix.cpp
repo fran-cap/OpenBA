@@ -1,13 +1,16 @@
 // ============================================================================
 // src/platform/posix/window_posix.cpp -- Platform::Window hooks (POSIX / Linux)
 // ============================================================================
-// The POSIX half of src/platform/common/platform_window_hooks.h. Linux has no step of
-// its own at these spots, so every body is the identity (or does nothing): the window is
-// created with the Vulkan flag and placed exactly as the shared SDL code places it. A
-// Darwin twin (src/platform/darwin/window_darwin.cpp) replaces this file whole on Apple.
+// The POSIX half of src/platform/common/platform_window_hooks.h. Linux has one step of its
+// own at these spots, SetDesktopFullscreen; every other body is the identity (or does
+// nothing): the window is created with the Vulkan flag and placed exactly as the shared SDL
+// code places it. A Darwin twin (src/platform/darwin/window_darwin.cpp) replaces this file
+// whole on Apple.
 // ============================================================================
 
 #include "platform_window_hooks.h"
+
+#include "app/options.h"
 
 #include <SDL3/SDL_video.h>
 
@@ -32,6 +35,18 @@ void FitToUsableScreen(SDL_Window* window, const FrameBorders& frame, int32_t* c
     (void)clientY;
     (void)clientW;
     (void)clientH;
+}
+
+// xdg_toplevel.set_fullscreen on Wayland, _NET_WM_STATE_FULLSCREEN on X11. The window has no
+// fullscreen mode set, so this is SDL's desktop fullscreen: the display keeps its mode, and the
+// window is not minimised when it loses the focus. A window manager that refuses leaves the
+// borderless window SetWindowPos has just placed.
+void SetDesktopFullscreen(SDL_Window* window, bool fullscreen) {
+    if (fullscreen && Opt().background) return;   // the harness's small window stays small
+    const bool isFullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
+    if (isFullscreen == fullscreen) return;
+    SDL_SetWindowFullscreen(window, fullscreen);
+    SDL_SyncWindow(window);
 }
 
 void ApplyInitialWindowGeometry(SDL_Window* window, int savedX, int savedY, int savedPxW,

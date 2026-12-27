@@ -60,10 +60,12 @@ void* NativeHandle() { return g_win; }
 }  // namespace Window
 }  // namespace Platform
 
-// The Darwin window hook display_sdl.cpp calls (window_darwin.cpp is not linked here): identity.
+// The Darwin window hooks display_sdl.cpp calls (window_darwin.cpp is not linked here): identity.
 namespace Platform {
 namespace Window {
 void FitToUsableScreen(SDL_Window*, const FrameBorders&, int32_t*, int32_t*, int32_t*, int32_t*) {
+}
+void SetDesktopFullscreen(SDL_Window*, bool) {
 }
 }  // namespace Window
 }  // namespace Platform

@@ -169,6 +169,11 @@ void FitToUsableScreen(SDL_Window* window, const FrameBorders& frame, int32_t* c
     (void)clientH;
 }
 
+void SetDesktopFullscreen(SDL_Window* window, bool fullscreen) {
+    (void)window;
+    (void)fullscreen;
+}
+
 void ApplyInitialWindowGeometry(SDL_Window* window, int savedX, int savedY, int savedPxW,
                                 int savedPxH, int videoW, int videoH) {
     (void)window;

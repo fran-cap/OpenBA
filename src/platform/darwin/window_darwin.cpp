@@ -89,6 +89,11 @@ void FitToUsableScreen(SDL_Window* window, const FrameBorders& frame, int32_t* c
     FitClientToUsable(u.x, u.y, u.w, u.h, frame, clientX, clientY, clientW, clientH);
 }
 
+void SetDesktopFullscreen(SDL_Window* window, bool fullscreen) {
+    (void)window;
+    (void)fullscreen;
+}
+
 // ============================================================================
 // The windowed OPENING geometry (the Metal backend's CreateDevice; docs/reference/macos_input_window.md
 // "Opening size"). The engine's windowed back buffer starts as Configuration::windowWidth /
