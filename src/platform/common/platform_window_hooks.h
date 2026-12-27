@@ -40,6 +40,14 @@ void ConfigureBackgroundWindow(SDL_Window* window);
 void FitToUsableScreen(SDL_Window* window, const FrameBorders& frame, int32_t* clientX,
                        int32_t* clientY, int32_t* clientW, int32_t* clientH);
 
+// Fullscreen as the window system knows it. Retail's fullscreen is a borderless window over the
+// monitor (display_sdl.cpp SetFramed + SetWindowPos). The Windows shell takes such a window for a
+// fullscreen one and puts it over the taskbar; a Linux desktop does so only for a window that asks
+// for the fullscreen state. SetWindowPos calls it with true once the borderless window is placed,
+// SetFramed with false before it gives the window its frame back (SDL cannot change the border of a
+// fullscreen window). Nothing to do on Windows, macOS and Android.
+void SetDesktopFullscreen(SDL_Window* window, bool fullscreen);
+
 // The windowed OPENING geometry, called by the renderer's CreateDevice (saved values are
 // Configuration::windowX/Y/Width/Height in engine PIXELS, -1 when none was saved; videoW/H
 // the configured video size). Sizes and places the (still hidden) window in points.

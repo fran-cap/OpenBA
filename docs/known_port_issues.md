@@ -1444,3 +1444,18 @@ destructors, 476f93c31). Retail has no counterpart: `Update` (0x1400c4090), `Pos
 and dereference directly, and the staging searches hand the found node straight to the AVL delete
 (0x14001a6e0). The guard, its `[TreeGuard]` reports and the flag are removed; the walks and removals
 read as retail does.
+
+## 22. On Linux the desktop's panel stayed above a fullscreen game — FIXED
+
+**Where.** `Platform::Window::SetFramed` and `SetWindowPos` (`src/platform/sdl/display_sdl.cpp`), the bodies
+behind `Video::Device::AdjustDisplay` (0x1800f7e20).
+
+**What.** Retail's fullscreen is a borderless window over the whole monitor. The Windows shell takes such a
+window for a fullscreen one and puts it over the taskbar. The port made the same window on Linux and asked
+for nothing else, so the desktop treated it as a normal window: on KDE Plasma, KWin reported
+`fullScreen=false` for it on Wayland and on X11, and kept the panel above it.
+
+**Fix.** The hook `Platform::Window::SetDesktopFullscreen` (`src/platform/posix/window_posix.cpp`) asks the
+window system for the fullscreen state once the borderless window is placed, and gives it up before the frame
+comes back. It is SDL's desktop fullscreen: no display mode is set, so the display keeps its mode. Nothing to
+do on Windows, macOS and Android.
