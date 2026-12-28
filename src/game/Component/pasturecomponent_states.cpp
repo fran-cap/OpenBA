@@ -69,6 +69,8 @@
 #include "Game/terrain_sidecar.h"     // [terrain sidecar] NoteWrite after the +0x29 store
 #include "Game/cell_stamp.h"   // AMBMEMO: CellStamp::NoteWrite after a cell store
 #include "Game/cell_rect.h"    // CACHE_COMPS: StampCellRefs' walk, row by row
+#include "Component/breed_scan.h"   // CACHE_COMPS: Reproduce walks only after an event
+#include "stress_harness.h"         // g_verifyOn, StressHarness_Verify (the COMPPROF=4 shadow)
 #include "ext/item_limits/item_limits.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/ITEMLIMITS.md): ext.item_limits
 #include "ext/map_overlays/map_overlays.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPOVERLAYS.md): ext.map_overlays
 
@@ -142,6 +144,7 @@ void LivestockComponent::SetPasture(PastureComponent* const* pastureRef) {
     LivestockComponent* againRef = this;
     if (target) {
         target->animals.SetSizeFill(target->animals._size + 1, &againRef);   // 0x140003110   // PastureComponent::animals (+0x30)
+        BreedScan::Note();   // [CACHE_COMPS] the animal may bring its breed bit along
         PenInPasture();   // 0x1401240a0
     } else if (town) {
         town->livestock.SetSizeFill(town->livestock._size + 1, &againRef);   // 0x140003110
@@ -198,6 +201,21 @@ void PastureComponent::AdoptWanderers() {
     }
 }
 
+BreedScan::Ledger BreedScan::g_ledger;   // CACHE_COMPS: Component/breed_scan.h
+
+// COMPPROF=4 shadow of a skipped walk: no animal of the pasture may have the breed bit set.
+static void VerifyNoneReady(const PastureComponent* pasture) {
+    int ready = 0;
+    for (int i = 0; i < pasture->animals._size; ++i) {
+        const LivestockComponent* livestock = pasture->animals._data[i].Get();
+        if (!livestock) continue;
+        const ComponentEntity* owner = livestock->_entity.Get();
+        const AnimalComponent* animal = owner ? owner->FindComponent<AnimalComponent>() : nullptr;
+        if (animal && (animal->_flags & 0x200000u) != 0) ++ready;
+    }
+    StressHarness_Verify("BreedScan", ready == 0, ready);
+}
+
 // ============================================================
 // PastureDescription_helper_7370 (0x140127370) — REPRODUCTION.
 //
@@ -208,6 +226,13 @@ void PastureComponent::AdoptWanderers() {
 // spawn a calf/lamb/chick with this animal as the parent.
 // ============================================================
 void PastureComponent::Reproduce() {
+    // CACHE_COMPS, not retail: the walk below does nothing unless an animal has bit 21 set, and
+    // none can since the last walk that nothing came after (Component/breed_scan.h).
+    if (BreedScan::g_ledger.NothingNew(this)) {
+        if (g_verifyOn) VerifyNoneReady(this);
+        return;
+    }
+    const uint64_t eventsBefore = BreedScan::g_ledger.Count();
     const int limit = ComputeCapacity() + 3;
 
     for (int i = 0; i < animals._size; ++i) {
@@ -232,6 +257,8 @@ void PastureComponent::Reproduce() {
             SpawnLivestock(&parent);   // 0x140128670
         }
     }
+    // A birth noted its own SetPasture during the walk, so it is followed by one more walk.
+    BreedScan::g_ledger.Passed(this, eventsBefore);
 }
 
 // ============================================================

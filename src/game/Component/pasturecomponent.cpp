@@ -39,6 +39,7 @@
 #include "Game/PathfinderThread.h"   // PathfinderThread::SetCellTerrain
 #include "Game/terrain_sidecar.h"   // [terrain sidecar] NoteWrite after the +0x29 store (OnEvent)
 #include "Game/cell_stamp.h"   // AMBMEMO: CellStamp::NoteWrite after a cell store
+#include "Component/breed_scan.h"   // CACHE_COMPS: BreedScan::Note when a load fills the animal list
 
 // The exe helpers this file calls, by retail address:
 //   0x140004680 FindComponent<MapComponent>       0x140005500 FindComponent<AnimalComponent>
@@ -261,6 +262,7 @@ void PastureComponent::Persist(IO::Stream& stream) {
     // a no-op).
     if (static_cast<int>(ser.GetDirection()) == 0) {   // IO::Serializer::GetDirection, retail 0x180006210
         animals.SetSize(countBuf);
+        BreedScan::Note();   // [CACHE_COMPS] the list comes from the save, not through SetPasture
     }
 
     // Serialize each InternalPtr and validate its type
