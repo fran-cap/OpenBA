@@ -27,6 +27,7 @@
 #include "Component/CreateRemovalDescription.h"
 #include "Component/ComponentDescription.h"
 #include "Player/RemovalTool.h"
+#include "Player/removal_preview.h"   // PERF CACHE_DIALOGS: CanRemoveField's parts for Draw
 #include "Game/Map.h"
 
 // ============================================================
@@ -276,3 +277,38 @@ uint64_t RemovalTool::CanRemoveField(ComponentEntity* const* param_2, int param_
     }
     return 0;
 }
+
+// ============================================================
+// CanRemoveField in three parts, for RemovalTool::Draw (Player/removal_preview.h): what depends on
+// the tool, on the entity and on the cell. FieldDrag && IsFieldTarget && FieldCellPasses is its
+// answer; the member above stays retail's. Keep the two in step.
+// ============================================================
+namespace RemovalPreview {
+
+const CreateDragDescription* FieldDrag(const CreateRemovalDescription* removal) {
+    const ComponentDescription* remover = removal->_remover;
+    if (!removal->_removeResources || remover == nullptr) return nullptr;
+    const uint32_t dragType = CreateDragDescription::TypeId();
+    for (int i = 0; i < remover->_subDescCount; ++i) {
+        Description* sub = remover->_subDescs[i];
+        if (sub->Type() == dragType)
+            return Object::IsDerivedFromNullSafe(sub, dragType) ? static_cast<CreateDragDescription*>(sub) : nullptr;
+    }
+    return nullptr;
+}
+
+bool IsFieldTarget(const CreateRemovalDescription* removal, const ComponentEntity* entity) {
+    if (entity->FindComponent<NaturalResourceComponent>() == nullptr) return false;
+    const int count = removal->_removeTypes._size;
+    if (count == 0) return true;
+    for (int i = 0; i < count; ++i)
+        if (removal->_removeTypes[i] == entity->_description) return true;
+    return false;
+}
+
+bool FieldCellPasses(const CreateDragDescription* drag, int col, int row) {
+    return GameUpdateLoop::_singleton->m_game->TestPlacement(col, row, drag->_placeBits, 0.0f, 100.0f, 0.0f,
+                                                             static_cast<char>(drag->_ignoreZones), '\0', nullptr);
+}
+
+}  // namespace RemovalPreview
