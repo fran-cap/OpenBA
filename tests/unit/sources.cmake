@@ -217,6 +217,7 @@ set(UNIT_TREE_SRCS
   ${CMAKE_SOURCE_DIR}/src/game/Dialog/eventnotify_remove.cpp      # eventnotify_remove_test.cpp: the ribbon entry removal (0x140011670)
   ${CMAKE_SOURCE_DIR}/src/game/Dialog/statusbarui.cpp             # statusbar_icon_race_test.cpp (review S-006)
   ${CMAKE_SOURCE_DIR}/src/ext/calendar_names/calendar_names_ui.cpp   #   its month-name seam (ext.calendar_names)
+  ${CMAKE_SOURCE_DIR}/src/engine/graphics/xform_memo.cpp          # xform_memo_test.cpp: the real XformMemo::Transform
 )
 if(WIN32)
   # The Windows-only diagnostics a test reaches (src/diag/win is never built off Windows).

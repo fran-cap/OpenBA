@@ -174,6 +174,20 @@ private:
 
 inline Table g_table;
 
+// The instancing loops' hint, for the item kInputAhead places on (it never faults and changes
+// nothing): the lines of a MeshInstance a miss reads (0x120 bytes, Mesh.h), that is the vptr, the
+// transform pair, _mesh / _animation / _nodes and _color. Asking the memo first whether they will be
+// needed measured slower than fetching them (docs/extensions/handins/CACHE_MEMO.md).
+inline constexpr int64_t kInputAhead = 4;
+
+inline void PrefetchInputs(const void* geometry) {
+    const char* const ahead = static_cast<const char*>(geometry);
+    __builtin_prefetch(ahead);
+    __builtin_prefetch(ahead + 0x80);
+    __builtin_prefetch(ahead + 0xc0);
+    __builtin_prefetch(ahead + 0x100);
+}
+
 // ---- counters (the drawing thread; always counted, cheap) -------------------
 inline uint64_t g_calls = 0;       // MeshInstance transform requests inside a scope
 inline uint64_t g_hits = 0;

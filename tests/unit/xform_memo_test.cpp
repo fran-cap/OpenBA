@@ -15,6 +15,8 @@
 // ============================================================================
 #include "unit.h"
 #include "graphics/xform_memo.h"
+#include "graphics/skin_memo.h"
+#include "graphics/Mesh.h"
 #include "math/Math.h"
 
 #include <cstdint>
@@ -238,4 +240,50 @@ UNIT_TEST(xform_memo_two_renderers_bit_identical) {
 UNIT_TEST(xform_memo_write_inside_scope_diverges) {
     const Stats st = Run(3, true, 10);
     CHECK(st.mismatches > 0);   // the census claim is what the memo rests on
+}
+
+// The real XformMemo::Transform (the lookup runs before the type test): an exact MeshInstance is
+// answered from the pool, any other class gets its virtual call every time, at the same key, and is
+// never stored. The unit build's MeshInstance::GetInstanceTransform is a stub that returns `ret`.
+UNIT_TEST(xform_memo_transform_stores_only_mesh_instances) {
+    struct OtherInstance : Graphics::MeshInstance {
+        mutable int calls = 0;
+        Math::Matrix* GetInstanceTransform(Math::Matrix* ret, int node, float t) const override {
+            ++calls;
+            ret->m[0] = static_cast<float>(node) + t;
+            return ret;
+        }
+    };
+    Graphics::MeshInstance mesh;
+    OtherInstance other;
+    Math::Matrix scratch;
+    const uint64_t calls = XformMemo::g_calls;
+    const uint64_t hits = XformMemo::g_hits;
+    const uint64_t misses = XformMemo::g_misses;
+    const uint64_t declines = XformMemo::g_declines;
+
+    // Outside a scope nothing is stored.
+    CHECK(XformMemo::Transform(mesh, 3, 0.5f, &scratch) == &scratch);
+    CHECK(XformMemo::g_declines == declines + 1);
+    {
+        const SkinMemo::Scope scope;
+        const Math::Matrix* const first = XformMemo::Transform(mesh, 3, 0.5f, &scratch);
+        CHECK(first != &scratch);
+        for (int k = 0; k < 3; ++k) {
+            CHECK(XformMemo::Transform(other, 3, 0.5f, &scratch) == &scratch);
+            CHECK(scratch.m[0] == 3.5f);
+            CHECK(other.calls == k + 1);
+            CHECK(XformMemo::Transform(mesh, 3, 0.5f, &scratch) == first);
+        }
+    }
+    CHECK(XformMemo::g_calls == calls + 4);
+    CHECK(XformMemo::g_hits == hits + 3);
+    CHECK(XformMemo::g_misses == misses + 1);
+    CHECK(XformMemo::g_declines == declines + 4);
+    {
+        const SkinMemo::Scope scope;   // the next Renderer::Draw starts empty
+        XformMemo::Transform(mesh, 3, 0.5f, &scratch);
+    }
+    CHECK(XformMemo::g_hits == hits + 3);
+    CHECK(XformMemo::g_misses == misses + 2);
 }
