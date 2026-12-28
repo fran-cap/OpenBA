@@ -501,6 +501,35 @@ template <class AtFn>
     }
 }
 
+// NOT RETAIL: hints only, identical ticks (docs/extensions/handins/CACHE_SCHED.md section 2). The bucket round
+// robin's look-ahead, one visit apart per stage as WalkPrefetchStaged above and always_inline for its reason: the
+// entity's two lines, then its component pointers, then the head of each of the first six components (vptr,
+// _flags at +0x20, the first fields its Update reads). The entry is read from the live bucket at each stage, as the
+// visit does; removals wait for the next Update, so a listed entity is alive for the whole pass.
+[[gnu::always_inline]] static inline void BucketPrefetchStage(const UpdateBucket* bkt, int64_t idx,
+                                                              int32_t stage) {
+    const ComponentEntity* e = bkt->_data[idx].Get();
+    if (stage == 0) {
+        __builtin_prefetch(&e->_lastUpdateTime);
+        __builtin_prefetch(&e->_entityFlags);
+        return;
+    }
+    if ((e->_entityFlags & Bits(ComponentFlags::Update)) == 0) {
+        return;   // the visit reads no component
+    }
+    const Object::InternalPtr<Component>* comps = e->_components._data;
+    if (stage == 1) {
+        __builtin_prefetch(comps);
+        return;
+    }
+    const int32_t count = e->_components._size < 6 ? e->_components._size : 6;
+    for (int32_t k = 0; k < count; ++k) {
+        const char* c = reinterpret_cast<const char*>(comps[k].Get());  // CAST-OK: crash_walk (a prefetch names a line, never a value)
+        __builtin_prefetch(c);
+        __builtin_prefetch(c + 0x3F);
+    }
+}
+
 // The walk's per-component tick: the faithful one exactly as before, or a batched one.
 // kWalk is a Ext::WalkBatch::Walk (walk_batch.h).
 template <int kWalk>
@@ -843,8 +872,12 @@ template <int kWalk>
         };
 
         // Walk, then save the cursor position
-        cursor[bucket] = EntityListBucket::RoundRobin(bucketSize, cursor[bucket], processCount[bucket],
-                                                      tickEntry);
+        // (RoundRobinAhead: NOT RETAIL, the same visits with a prefetch look-ahead, CACHE_SCHED.md section 2)
+        auto prefetch = [bkt](int64_t idx, int32_t stage) __attribute__((always_inline)) {
+            BucketPrefetchStage(bkt, idx, stage);
+        };
+        cursor[bucket] = EntityListBucket::RoundRobinAhead(bucketSize, cursor[bucket], processCount[bucket],
+                                                           tickEntry, prefetch);
     }
     if (prof) { Platform::PerfCounter(&pq1); g_elProfBucketTicks += pq1 - pq0; }
 
