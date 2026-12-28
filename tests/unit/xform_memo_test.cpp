@@ -84,7 +84,7 @@ Stats Run(uint64_t seed, bool writeInsideScope, int frames, bool crowded = false
 
                 table.Open(epoch, tb);
                 const int32_t full = table.SlotOf(XformMemo::HashKey(&pool[i], packed));
-                const int32_t home = crowded ? XformMemo::kSlots - 16 + (full & 31) : full;
+                const int32_t home = crowded ? ((full & 31) - 16) & (XformMemo::kSlots - 1) : full;
                 int32_t s = home;
                 bool evicts = false;
                 const Math::Matrix* got = table.Find(home, &pool[i], packed, &s, &evicts);
