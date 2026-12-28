@@ -20,6 +20,7 @@
 #include "ext/better_water/better_water.h"   // kStripDrawKey
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace {
@@ -59,7 +60,7 @@ UNIT_TEST(ext_render_pipe_snapshot_table_grows_past_its_reset_size) {
     CHECK(table.Find(&keys[4001], -1) == -1);
 }
 
-// A Reset after a grown frame starts empty again, at the grown size.
+// A Reset after a grown frame starts empty again, at the size it asks for.
 UNIT_TEST(ext_render_pipe_snapshot_table_reset_clears_a_grown_table) {
     std::vector<unsigned char> keys(1024);
     PointerTable table;
@@ -125,6 +126,109 @@ UNIT_TEST(ext_render_pipe_snapshot_lean_record_matches_a_second_probe) {
     CHECK(same);
     CHECK(next <= 300);
     CHECK(reused + next == static_cast<int32_t>(walk.size()));
+}
+
+// The table as the builders used it before ExpectedGeometries (candidate C17): the storage's whole
+// size is probed, and a grown table is a new one. The reference for the test below.
+namespace {
+class WholeStorageTable {
+public:
+    void Reset(size_t expected) {
+        size_t want = 64;
+        while (want < expected * 2) want *= 2;
+        if (_slots.size() < want) _slots.resize(want);
+        for (Slot& s : _slots) s = Slot{};
+        _count = 0;
+    }
+    int32_t Find(const void* key, int32_t insert) {
+        size_t i = Hash(key) & (_slots.size() - 1);
+        while (_slots[i].key != nullptr) {
+            if (_slots[i].key == key) return _slots[i].index;
+            i = (i + 1) & (_slots.size() - 1);
+        }
+        if (insert < 0) return -1;
+        if ((_count + 1) * 2 > _slots.size()) {
+            std::vector<Slot> old(_slots.size() * 2);
+            old.swap(_slots);
+            for (const Slot& o : old) {
+                if (o.key == nullptr) continue;
+                size_t at = Hash(o.key) & (_slots.size() - 1);
+                while (_slots[at].key != nullptr) at = (at + 1) & (_slots.size() - 1);
+                _slots[at] = o;
+            }
+            return Find(key, insert);
+        }
+        _slots[i].key   = key;
+        _slots[i].index = insert;
+        ++_count;
+        return -1;
+    }
+
+private:
+    struct Slot {
+        const void* key   = nullptr;
+        int32_t     index = 0;
+    };
+    static size_t Hash(const void* p) {
+        return static_cast<size_t>(std::hash<const void*>{}(p) >> 3);
+    }
+    std::vector<Slot> _slots;
+    size_t            _count = 0;
+};
+}  // namespace
+
+// C17: a run of packets whose item and distinct counts jump both ways. The table sized by the last
+// packet (it grows, and it shrinks inside its storage) gives every item the entry index the item-sized
+// table gives it, no key of an earlier packet survives, and it holds its load at one half.
+UNIT_TEST(ext_render_pipe_snapshot_table_sized_by_last_packet_gives_the_same_entries) {
+    std::vector<unsigned char> keys(20000);
+    PointerTable table;
+    WholeStorageTable reference;
+    uint32_t seed = 77u;
+    size_t lastDistinct = 0;
+    bool same = true;
+    bool loadHeld = true;
+    bool noneLeft = true;
+    bool bounded = true;
+    for (int32_t packet = 0; packet < 60; ++packet) {
+        seed = seed * 1664525u + 1013904223u;
+        const size_t items = 1 + (seed >> 8) % (packet % 3 == 0 ? 9000u : 400u);
+        const size_t pool = 1 + (seed >> 4) % (packet % 4 == 0 ? 20000u : 300u);
+        table.Reset(Ext::RenderPipe::ExpectedGeometries(items, lastDistinct));
+        reference.Reset(items + 16);
+        for (size_t i = 0; i < keys.size(); i += 101) noneLeft = noneLeft && table.Find(&keys[i], -1) == -1;
+        int32_t next = 0;
+        for (size_t i = 0; i < items; ++i) {
+            seed = seed * 1664525u + 1013904223u;
+            const void* const key = &keys[(seed >> 7) % pool];
+            table.Prefetch(key);
+            const int32_t a = table.Find(key, next);
+            const int32_t b = reference.Find(key, next);
+            same = same && a == b;
+            if (b < 0) ++next;
+            loadHeld = loadHeld && table.Capacity() >= static_cast<size_t>(next) * 2;
+        }
+        for (size_t i = 0; i < keys.size(); i += 7) {
+            same = same && table.Find(&keys[i], -1) == reference.Find(&keys[i], -1);
+        }
+        lastDistinct = static_cast<size_t>(next);
+        table.Reset(64);   // the next small packet probes few slots, whatever the storage has grown to
+        bounded = bounded && table.Capacity() == 128;
+    }
+    CHECK(same);
+    CHECK(loadHeld);
+    CHECK(noneLeft);
+    CHECK(bounded);
+}
+
+// C17: the first packet and a packet with fewer items than the last one's geometries ask for the
+// reference's size; otherwise the last count and a quarter.
+UNIT_TEST(ext_render_pipe_snapshot_expected_geometries) {
+    using Ext::RenderPipe::ExpectedGeometries;
+    CHECK(ExpectedGeometries(60000, 0) == 60016);
+    CHECK(ExpectedGeometries(60000, 23000) == 23000 + 5750 + 16);
+    CHECK(ExpectedGeometries(100, 23000) == 116);
+    CHECK(ExpectedGeometries(0, 0) == 16);
 }
 
 // LastEntry never hits a null key (the builders refuse a null geometry before asking), and a

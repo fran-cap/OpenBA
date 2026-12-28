@@ -143,6 +143,7 @@ struct Builder {
     uint32_t                markGen = 0;
     const WorldGeometry*    world   = nullptr;
     std::vector<int32_t>    itemEntry;   // the lean builder: per draw item in walk order, its entry
+    size_t                  lastDistinct = 0;   // the lean builder: its last snapshot's entries
     // A geometry whose items keep the live object whatever their key: ext.better_trees' falling
     // leaves (falling_leaves.h LeavesLiveGeometry: its Draw reads nothing a step writes). Null: none.
     const Geometry*         keepLive = nullptr;
@@ -448,8 +449,11 @@ void CopyEntry(Entry& e, const Builder& b, unsigned char* base) {
 }
 
 // The per-packet reset and the drawables rule, shared by both builders. Returns false with
-// `result.refused` set when a drawable is not the sun.
-bool BeginBuild(Builder& b, const Graphics::Renderer& r, SnapshotResult& result, size_t& itemCount) {
+// `result.refused` set when a drawable is not the sun. The geometry table is sized for
+// `lastDistinct` geometries (ExpectedGeometries; 0: one per draw item, the reference's size).
+bool BeginBuild(Builder& b, const Graphics::Renderer& r, SnapshotResult& result, size_t& itemCount,
+                size_t lastDistinct) {
+    const size_t lastStates = b.states.size();
     b.entries.clear();
     b.states.clear();
     b.world = nullptr;
@@ -464,8 +468,8 @@ bool BeginBuild(Builder& b, const Graphics::Renderer& r, SnapshotResult& result,
     for (int32_t gi = 0; gi < r._drawGroupsUsed && gi < r._drawGroups._size; ++gi) {
         for (const auto& list : r._drawGroups._data[gi]._items) itemCount += static_cast<size_t>(list._size);
     }
-    b.geometries.Reset(itemCount + 16);
-    b.stateTable.Reset(64);
+    b.geometries.Reset(ExpectedGeometries(itemCount, lastDistinct));
+    b.stateTable.Reset(std::max<size_t>(64, lastStates));
 
     for (int32_t i = 0; i < r._drawables._size; ++i) {
         const Graphics::Light* const light = r._drawables._data[i]._object;
@@ -599,7 +603,7 @@ void Publish(int32_t slot, unsigned char* base, size_t bytes) {
 SnapshotResult BuildReference(Builder& b, int32_t slot, Graphics::Renderer& r) {
     SnapshotResult result;
     size_t itemCount = 0;
-    if (!BeginBuild(b, r, result, itemCount)) return result;
+    if (!BeginBuild(b, r, result, itemCount, 0)) return result;
 
     // ---- pass A: admit every drawn geometry, count the bytes ------------------
     size_t bytes = 0;
@@ -676,15 +680,20 @@ SnapshotResult BuildReference(Builder& b, int32_t slot, Graphics::Renderer& r) {
 //     hinted (prefetch);
 //   * a large packet's mesh facts are read ahead on the System::Parallel pool (ReadAhead), and
 //     its copies made there too (CopyAll); the reference builder does both on one thread, so
-//     COMPPROF=4 compares the parallel arena with the sequential one.
+//     COMPPROF=4 compares the parallel arena with the sequential one;
+//   * after that pre-pass, pass A reads the geometries from its dense array (8 bytes an item, the
+//     draw item is 56) and touches a draw item only for a WorldGeometry's key;
+//   * the geometry table is sized by the last snapshot's distinct geometries, not by the draw
+//     items (ExpectedGeometries). An entry's index is its first-seen order, whatever the size.
 // A WorldGeometry item, and an item whose geometry is not yet an entry, run the reference's
 // steps unchanged.
 SnapshotResult BuildLean(Builder& b, int32_t slot, Graphics::Renderer& r) {
     SnapshotResult result;
     size_t itemCount = 0;
-    if (!BeginBuild(b, r, result, itemCount)) return result;
+    if (!BeginBuild(b, r, result, itemCount, b.lastDistinct)) return result;
     if (b.itemEntry.size() < itemCount) b.itemEntry.resize(itemCount);
     const bool ahead = ReadAhead(r, itemCount, g_readAhead);
+    const Geometry* const* const dense = ahead ? g_readAhead.geometry.data() : nullptr;
 
     // ---- pass A: admit every drawn geometry, count the bytes, record each item's entry ----
     size_t   bytes  = 0;
@@ -695,10 +704,15 @@ SnapshotResult BuildLean(Builder& b, int32_t slot, Graphics::Renderer& r) {
     for (int32_t gi = 0; gi < r._drawGroupsUsed && gi < r._drawGroups._size; ++gi) {
         for (const auto& list : r._drawGroups._data[gi]._items) {
             for (int32_t k = 0; k < list._size; ++k) {
-                if (k + kItemAhead < list._size) b.geometries.Prefetch(list._data[k + kItemAhead]._geometry);
-                const Graphics::RendererDrawItem& item = list._data[k];
-                const Geometry* const g = item._geometry;
                 const size_t at = walked++;
+                const Geometry* g = nullptr;
+                if (dense != nullptr) {
+                    if (at + kItemAhead < itemCount) b.geometries.Prefetch(dense[at + kItemAhead]);
+                    g = dense[at];
+                } else {
+                    if (k + kItemAhead < list._size) b.geometries.Prefetch(list._data[k + kItemAhead]._geometry);
+                    g = list._data[k]._geometry;
+                }
                 if (g == nullptr) {
                     result.refused = "a null geometry";
                     return result;
@@ -732,7 +746,7 @@ SnapshotResult BuildLean(Builder& b, int32_t slot, Graphics::Renderer& r) {
                 }
                 if (typeid(*g) == typeid(WorldGeometry)) {
                     last.Clear();
-                    const uint32_t key = item._node;
+                    const uint32_t key = list._data[k]._node;
                     if (!WorldItemCopied(key)) {   // the live object (2.2)
                         b.itemEntry[at] = kKeepLive;
                         ++kept;
@@ -787,6 +801,7 @@ SnapshotResult BuildLean(Builder& b, int32_t slot, Graphics::Renderer& r) {
     result.ok         = true;
     result.geometries = static_cast<uint32_t>(b.entries.size());
     result.bytes      = bytes;
+    b.lastDistinct    = b.entries.size();
     result.items      = static_cast<uint32_t>(walked);
     result.reused     = reused;
     result.kept       = kept;
