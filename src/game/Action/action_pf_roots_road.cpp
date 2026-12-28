@@ -290,7 +290,33 @@ void Map::ResetTerrainHeights(int param_2, int param_3, int param_4, int param_5
 //     reset the terrain heights (0x14009e0e0) over [col..col+1] x [row..row+1].
 //   Then walk the tree at pendingRoadCells (0x28 nodes keyed by cell) and if the cell is
 //   present, delete it (0x14001a6e0). Finally rebuild the road mesh (0x1400af370).
+// NOT RETAIL (docs/extensions/handins/CACHE_ROAD.md): in the "else" arm the final rebuild is
+//   skipped. ResetTerrainHeights ends with the same rebuild, and only pendingRoadCells, which
+//   the mesh does not read, changes after it.
 // ============================================================
+
+// COMPPROF=4 only: what the road draw and the save read of the mesh, as one number.
+static uint64_t RoadMeshHash(const WorldGeometry& geometry) {
+    uint64_t hash = 1469598103934665603ull;
+    const auto mix = [&hash](const void* data, int64_t bytes) {
+        const uint8_t* const p = static_cast<const uint8_t*>(data);
+        for (int64_t i = 0; i < bytes; ++i) hash = (hash ^ p[i]) * 1099511628211ull;
+    };
+    const GeometryBatchArray& roads = geometry._roadBatches;
+    mix(&roads._size, sizeof(roads._size));
+    for (int i = 0; i < roads._size; ++i) {
+        const GeometryBatch& batch = roads._data[i];
+        const int32_t box[4] = { batch.minX, batch.minY, batch.maxX, batch.maxY };
+        mix(&batch.material, sizeof(batch.material));
+        mix(box, sizeof(box));
+        mix(batch.vertices._data, static_cast<int64_t>(sizeof(GeometryBatchVertex)) * batch.vertices._size);
+        mix(batch.indices._data, static_cast<int64_t>(sizeof(uint16_t)) * batch.indices._size);
+    }
+    const Collection::Array<int32_t>& counters = geometry._batchCounters;
+    mix(counters._data, static_cast<int64_t>(sizeof(int32_t)) * counters._size);
+    return hash;
+}
+
 void Map::FinishRoadCell(int param_2, uint8_t param_3, uint param_4) {
     AvlNode28* piVar1;
     int iVar2;
@@ -328,5 +354,12 @@ void Map::FinishRoadCell(int param_2, uint8_t param_3, uint param_4) {
         piVar1 = piVar1->left;
     } while (true);
 LAB_14009c6d2:
-    GameUpdateLoop::_singleton->m_worldGeometry->RebuildRoadMesh(this);   // 0x1400af370
+    WorldGeometry* const geometry = GameUpdateLoop::_singleton->m_worldGeometry;
+    if (param_4 == ToUnderlying(PathType::Normal)) {
+        geometry->RebuildRoadMesh(this);   // 0x1400af370
+    } else if (g_verifyOn) {
+        const uint64_t kept = RoadMeshHash(*geometry);
+        geometry->RebuildRoadMesh(this);   // retail's second pass
+        StressHarness_Verify("RoadMeshOnce", kept == RoadMeshHash(*geometry), param_2);
+    }
 }
