@@ -42,6 +42,9 @@
 #include "Dialog/exe_bodies.h"
 #include "Dialog/TownHallUI.h"   // TownHallInventoryEntry
 #include "Dialog/introsort24.h"  // the inventory sorts' introsort core
+#include "Dialog/inventory_sort.h"   // PERF CACHE_DIALOGS: the same sorts, each name looked up once
+#include "stress_harness.h"          // g_verifyOn / StressHarness_Verify (the TownHallSort shadow)
+#include <vector>
 #include "system/MemoryAllocator.h"   // System::MemoryAllocator::MemAlloc
 
 // B4 X-G1-2b / Y GAMEB: the entry points take their retail objects.
@@ -215,13 +218,33 @@ bool InvDescLess(const InvEntry* a, const InvEntry* b) {
     return InvNameLess(a, b);
 }
 
+// PERF CACHE_DIALOGS (Dialog/inventory_sort.h): the same order with each row's name looked up once.
+// Main thread only, as the windows. More raw materials than slots: retail's sort.
+constexpr int kNameSlots = 1024;
+InventorySort::NameSlot g_nameSlots[kNameSlots];
+
+void SortInventory(InvEntry* items, int count, bool byCount, bool (*retailLess)(const InvEntry*, const InvEntry*)) {
+    std::vector<InvEntry> want;   // COMPPROF=4: retail's sort on a copy, whole rows compared
+    if (g_verifyOn) {
+        want.assign(items, items + count);
+        IntroSort24::Sort(want.data(), count, retailLess);
+    }
+    const bool sorted = InventorySort::Sort(items, count, byCount, g_nameSlots, kNameSlots,
+                                            [](const InvEntry* row) { return LocalizedName(row->desc); });
+    if (!sorted) IntroSort24::Sort(items, count, retailLess);
+    if (g_verifyOn) {
+        const bool same = std::memcmp(want.data(), items, sizeof(InvEntry) * static_cast<size_t>(count)) == 0;
+        StressHarness_Verify("TownHallSort", same, count);
+    }
+}
+
 } // namespace
 
 extern "C" void TownHall_InventorySortAsc(TownHallInventoryEntry* items, int count, void*, void*) {
-    IntroSort24::Sort(items, count, &InvNameLess);   // 0x140015200
+    SortInventory(items, count, false, &InvNameLess);   // 0x140015200
 }
 extern "C" void TownHall_InventorySortDesc(TownHallInventoryEntry* items, int count, void*, void*) {
-    IntroSort24::Sort(items, count, &InvDescLess);   // 0x140015500
+    SortInventory(items, count, true, &InvDescLess);   // 0x140015500
 }
 
 // ===========================================================================
