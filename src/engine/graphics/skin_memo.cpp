@@ -7,7 +7,7 @@
 // 0x180100070, animationstate_transforms.cpp) at its three callers
 // (`MeshInstance::Draw`, `EdgeMeshInstance::Draw`, `MeshInstance::
 // SetSharedInstanceData`) while a `Renderer::Draw` is running. On a miss it
-// runs GetBones itself, into the slot's region; on a hit it hands the caller the
+// runs GetBones itself, into the key's region; on a hit it hands the caller the
 // region another call filled earlier in the same Renderer::Draw from the same
 // inputs. Either way the caller passes the pointer straight to
 // `Context::SetBones(count, ...)`, which copies exactly `count` matrices.
@@ -107,14 +107,15 @@ const Math::Matrix* Bones(const Graphics::MeshInstance& src, float t,
 
     const uint64_t t0 = g_prof ? Now() : 0;
     const uint64_t h = HashKey(key);
-    const int32_t slot = g_table.SlotOf(h);
+    g_table.Open(g_epoch);
+    int32_t slot = -1;
+    const Math::Matrix* const memo = g_table.Find(g_table.SlotOf(h), key, &slot);
     *countOut = count;
 
-    if (g_table.Live(slot, key, g_epoch)) {
+    if (memo != nullptr) {
         ++g_hits;
         if (instanced) ++g_hitsInstanced;
         g_bonesSaved += (uint64_t)count;
-        Math::Matrix* const memo = g_table.Region(slot);
         if (g_prof) g_hitTicks += Now() - t0;
         if (g_verify) {
             // SkinBones: the faithful body on the live inputs, all `count`
@@ -133,10 +134,10 @@ const Math::Matrix* Bones(const Graphics::MeshInstance& src, float t,
 
     ++g_misses;
     if (instanced) ++g_missesInstanced;
-    if (g_table.Occupied(slot, g_epoch)) ++g_evictions;
+    if (slot < 0) ++g_evictions;
     g_bonesComputed += (uint64_t)count;
     if (g_prof && !instanced && AllStill(interp, count)) ++g_stillUnique;
-    Math::Matrix* const out = g_table.Claim(slot, key, g_epoch);
+    Math::Matrix* const out = g_table.Claim(slot, key);
     src.Graphics::MeshInstance::GetBones(t, root, out);
     if (g_prof) g_missTicks += Now() - t0;
     return out;

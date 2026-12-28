@@ -32,21 +32,20 @@ namespace XformMemo {
 
 const Math::Matrix* Transform(const Graphics::Geometry& geometry, int32_t packed, float t,
                               Math::Matrix* scratch) {
-    // Only an exact MeshInstance: its body is the pure function the key covers
-    // (EdgeMeshInstance and ParticleInstance read other state).
-    if (SkinMemo::g_depth <= 0 || typeid(geometry) != typeid(Graphics::MeshInstance)) {
+    if (SkinMemo::g_depth <= 0) {
         ++g_declines;
         return geometry.GetInstanceTransform(scratch, packed, t);
     }
 
-    ++g_calls;
-    const uint32_t tb = Bits(t);
-    const uint64_t epoch = SkinMemo::g_epoch;
-    const int32_t home = g_table.SlotOf(HashKey(&geometry, packed, tb));
+    // The lookup comes before the type test, so a hit never reads the object: only an exact
+    // MeshInstance is ever claimed below, and no geometry is built or freed inside a scope.
+    g_table.Open(SkinMemo::g_epoch, Bits(t));
+    const int32_t home = g_table.SlotOf(HashKey(&geometry, packed));
     int32_t s = home;
     bool evicts = false;
 
-    if (const Math::Matrix* const hit = g_table.Find(home, &geometry, packed, tb, epoch, &s, &evicts)) {
+    if (const Math::Matrix* const hit = g_table.Find(home, &geometry, packed, &s, &evicts)) {
+        ++g_calls;
         ++g_hits;
         if (g_verify) {
             // XformMemo: the virtual call on the live inputs, all 64 bytes
@@ -59,9 +58,17 @@ const Math::Matrix* Transform(const Graphics::Geometry& geometry, int32_t packed
         return hit;
     }
 
+    // Only an exact MeshInstance: its body is the pure function the key covers
+    // (EdgeMeshInstance and ParticleInstance read other state).
+    if (typeid(geometry) != typeid(Graphics::MeshInstance)) {
+        ++g_declines;
+        return geometry.GetInstanceTransform(scratch, packed, t);
+    }
+
+    ++g_calls;
     ++g_misses;
     if (evicts) ++g_evictions;
-    Math::Matrix* const out = g_table.Claim(s, &geometry, packed, tb, epoch);
+    Math::Matrix* const out = g_table.Claim(s, &geometry, packed);
     return geometry.GetInstanceTransform(out, packed, t);
 }
 

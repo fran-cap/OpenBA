@@ -732,6 +732,10 @@ void Renderer::DrawItemList(Video::Context& context, int groupIndex, int listInd
                 batchCount = 0;
                 for (;;) {
                     const RendererDrawItem& cur = items._data[itemIndex];
+                    // NOT RETAIL: a hint only (graphics/xform_memo.h).
+                    if (itemIndex + XformMemo::kInputAhead < count) {
+                        XformMemo::PrefetchInputs(items._data[itemIndex + XformMemo::kInputAhead]._geometry);
+                    }
                     ++batchCount;
                     ++itemIndex;
 
