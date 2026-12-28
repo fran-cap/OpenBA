@@ -49,7 +49,9 @@ GroundDrawFn GroundDraw() {
     g_shadows.store(shadows, std::memory_order_release);
     const FancyTerrain::GroundFn terrain = FancyTerrain::TerrainDraw();
     g_terrain.store(terrain, std::memory_order_release);
-    if (MapOverlays::g_on) MapOverlays::ArmTerrain();
+    // Also while the row is off: with ext.render_pipe the row may come on while this frame is being drawn, and
+    // Draw then reads the clock armed here.
+    MapOverlays::ArmTerrain();
     if (shadows == nullptr && terrain == nullptr && !MapOverlays::g_on && !GridShown())
         return nullptr;
     return &Draw;
