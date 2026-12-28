@@ -39,6 +39,7 @@
 #include "Component/CitizenDescription.h"   // X::TypeId() (B.3.8 callers)
 #include "Component/StatusIconComponent.h"   // X::TypeId() (B.3.8 callers)
 #include "Component/CitizenComponent.h"
+#include "Component/citizen_walk.h"   // PERF CACHE_DIALOGS: the status icon handle, the prefetches
 #include "Entity/CitizenBehavior.h"
 #include "Entity/ComponentEntity.h"
 #include "Game/Calendar.h"
@@ -195,6 +196,11 @@ void StatusBarUI::OnUpdateLayout() {
 
     // Iterate all citizens
     for (int i = 0; i < citizenCount; i++) {
+        CitizenWalk::Prefetch<offsetof(CitizenComponent, age), offsetof(CitizenComponent, health),
+                              offsetof(CitizenComponent, happiness), offsetof(CitizenComponent, school),
+                              offsetof(CitizenComponent, statusIcon), offsetof(CitizenComponent, description)>(
+            town->citizens._data, i, citizenCount);
+        CitizenWalk::PrefetchStatusIcon(town->citizens._data, i, citizenCount);
         const CitizenComponent* citizen = town->citizens._data[i].Get();
 
         if (citizen->age < citizen->description->adultAge || citizen->school != nullptr) {
@@ -207,8 +213,8 @@ void StatusBarUI::OnUpdateLayout() {
             adultCount++;
         }
 
-        // The citizen's StatusIconComponent (retail dereferences it unguarded)
-        const StatusIconComponent* icons = citizen->_entity->FindComponent<StatusIconComponent>();
+        // The citizen's StatusIconComponent (retail finds it on the entity and dereferences it unguarded)
+        const StatusIconComponent* icons = CitizenWalk::StatusIcon(citizen);
 
         uint32_t status = icons->_geometry.activeMask;
         statusBitfield |= status;

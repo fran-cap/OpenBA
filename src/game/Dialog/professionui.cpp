@@ -73,6 +73,7 @@
 #include "Entity/ComponentEntity.h"
 #include "Component/CitizenComponent.h"
 #include "Component/CitizenDescription.h"
+#include "Component/citizen_walk.h"   // PERF CACHE_DIALOGS: the citizen loop's prefetches
 #include "Component/MapComponent.h"
 
 // ============================================================
@@ -522,6 +523,10 @@ void ProfessionUI::OnUpdate(const System::Time& /*time*/) {
     Object::InternalPtr<CitizenComponent>* citizenArray = citizenMgr->citizens._data;
 
     for (int i = 0; i < citizenCount; i++) {
+        // PERF CACHE_DIALOGS: hints only
+        CitizenWalk::Prefetch<offsetof(CitizenComponent, age), offsetof(CitizenComponent, profession),
+                              offsetof(CitizenComponent, school), offsetof(CitizenComponent, description)>(
+            citizenArray, i, citizenCount);
         // CheckPtr on citizen IBP (original does this)
         CitizenComponent* citizen = citizenArray[i].Get();
 

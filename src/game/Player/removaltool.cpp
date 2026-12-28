@@ -31,6 +31,8 @@
 #include "Game/Map.h"
 #include "Game/PlayerToolManager.h"
 #include "Action/PathAvl.h"   // AvlNode28 (Map +0xE8)
+#include "Player/removal_preview.h"   // PERF CACHE_DIALOGS: Draw's per-entity answers
+#include "stress_harness.h"           // g_verifyOn / StressHarness_Verify (COMPPROF=4)
 
 // ============================================================
 // RemovalTool::Startup (vtable +0x20, Slot4)
@@ -257,6 +259,18 @@ void RemovalTool::Draw(Video::Context* ctx, char param3) {
 
         const CreateRemovalDescription* removalDesc = this->removalDesc;
 
+        // PERF CACHE_DIALOGS (Player/removal_preview.h): what does not depend on the cell is asked once
+        // per Draw or per entity. The loop writes no entity, component, description or cell.
+        using RemovalPreview::Question;
+        const CreateDragDescription* const fieldDrag = RemovalPreview::FieldDrag(removalDesc);
+        RemovalPreview::EntityMemo answers;
+        const auto askEntity = [&answers](const ComponentEntity* entity, Question question, auto ask) {
+            const bool answer = answers.Get(entity, question, ask);
+            if (g_verifyOn)   // COMPPROF=4: a kept answer against the question asked again
+                StressHarness_Verify("RemovalEntity", answer == ask(), static_cast<int>(question));
+            return answer;
+        };
+
         for (uint32_t r = minRow; r <= maxRow; r++) {
             for (uint32_t c = minCol; c <= maxCol; c++) {
                 // Get entity at this tile from map grid
@@ -281,7 +295,16 @@ void RemovalTool::Draw(Video::Context* ctx, char param3) {
                 // Check removability
                 bool canRemove = false;
 
-                canRemove = static_cast<uint8_t>(CanRemoveField(&entity, (int)c, (int)r)) != 0;
+                // CanRemoveField 0x1401048a0, in its parts (Player/removal_preview.h)
+                if (fieldDrag != nullptr && entity != nullptr &&
+                    askEntity(entity, Question::FieldTarget,
+                              [&] { return RemovalPreview::IsFieldTarget(removalDesc, entity); })) {
+                    canRemove = RemovalPreview::FieldCellPasses(fieldDrag, (int)c, (int)r);
+                }
+                if (g_verifyOn) {   // COMPPROF=4: against retail's member
+                    const bool retail = static_cast<uint8_t>(CanRemoveField(&entity, (int)c, (int)r)) != 0;
+                    StressHarness_Verify("RemovalField", retail == canRemove, tileIndex);
+                }
 
                 if (!canRemove) {
                     // Additional checks from description flags
@@ -316,27 +339,27 @@ void RemovalTool::Draw(Video::Context* ctx, char param3) {
                     }
 
                     if (!canRemove) {
-                        // Check road removal 0x140104770
-                        ComponentEntity* entityCopy1 = entity;
-                        canRemove = static_cast<uint8_t>(CanRemoveRoad(&entityCopy1)) != 0;
+                        // Check road removal 0x140104770 (no without an entity)
+                        canRemove = entity != nullptr && askEntity(entity, Question::Road, [&] {
+                            return static_cast<uint8_t>(CanRemoveRoad(&entity)) != 0;
+                        });
                     }
 
                     if (!canRemove) {
-                        // Check building removal 0x140104670
-                        ComponentEntity* entityCopy2 = entity;
-                        canRemove = static_cast<uint8_t>(CanRemoveBuilding(&entityCopy2)) != 0;
+                        // Check building removal 0x140104670 (no without an entity)
+                        canRemove = entity != nullptr && askEntity(entity, Question::Building, [&] {
+                            return static_cast<uint8_t>(CanRemoveBuilding(&entity)) != 0;
+                        });
                     }
 
                     if (!canRemove) {
                         // Check the _increasePriority flag (+0x43) and the entity's posted work
                         if (removalDesc && removalDesc->_increasePriority && entity != nullptr) {
-                            ComponentEntity* entityForCheck = entity;
-
                             // The entity's WorkComponent (0x140003050 = FindComponent<WorkComponent>)
-                            WorkComponent* work = entityForCheck->FindComponent<WorkComponent>();
-                            if (work != nullptr) {
-                                canRemove = work->IsWorkPosted();   // 0x14012ead0
-                            }
+                            canRemove = askEntity(entity, Question::WorkPosted, [&] {
+                                WorkComponent* work = entity->FindComponent<WorkComponent>();
+                                return work != nullptr && work->IsWorkPosted();   // 0x14012ead0
+                            });
                         }
                     }
                 }
