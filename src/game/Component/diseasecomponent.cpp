@@ -338,9 +338,13 @@ bool DiseaseComponent::CheckCure() {
 
     int living = 0;
     for (int i = 0; i < list.size; ++i) {
-        if (list.data[i].entity->FindComponent<NaturalResourceComponent>() != nullptr)   // 0x1400052c0
+        if (list.data[i].entity->FindComponent<NaturalResourceComponent>() != nullptr) {   // 0x1400052c0
             ++living;
+            break;   // CACHE_COMPS: retail counts them all and only asks whether there is one
+        }
     }
+    // The list stays as retail builds it: its MemAlloc / MemFree sequence shapes the free lists,
+    // and with them the addresses the update order follows (AMBMEMO).
     ::System::MemoryAllocator::MemFree(list.data);
     return living == 0;
 }
