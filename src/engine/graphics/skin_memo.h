@@ -23,7 +23,7 @@
 //
 // The memo: a fixed slot table keyed on every input above BY IDENTITY AND BITS
 // (pointers to the two arrays, count, instanced, root bits, t bits), each slot
-// holding its key's `count` matrices. It is valid only inside one scope
+// naming its key's `count` matrices. It is valid only inside one scope
 // (`BeginScope` / `EndScope` around `Renderer::Draw`): both bump the epoch, so
 // no entry outlives the draw it was computed in. Outside a scope every call is
 // retail's path. A key never stands for different bytes inside a scope because
@@ -37,6 +37,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>   // std::hash<const void*>
+#include <memory>
 #include <vector>
 
 #include "math/Math.h"
@@ -68,53 +69,104 @@ inline uint64_t HashKey(const Key& k) {
     const std::hash<const void*> ph;   // the pointer's value, with no cast
     uint64_t h = uint64_t{ ph(k.interp) } * 0x9E3779B97F4A7C15ull;
     h ^= uint64_t{ ph(k.binds) } + 0x7F4A7C159E3779B9ull + (h << 6) + (h >> 2);
-    h ^= uint64_t{ k.t } * 0xBF58476D1CE4E5B9ull;
+    // `t` is one value for a whole Renderer::Draw: hashed, it would only move every key each frame.
+    // SameKey still compares it.
     for (int i = 0; i < 7; ++i) h = (h ^ k.root[i]) * 0x94D049BB133111EBull;
     return h ^ (h >> 29);
 }
 
-// A fixed, direct-mapped slot table: slot = hash & (kSlots - 1), each slot one
-// stored key, its epoch and a fixed region of kMaxBones matrices. A slot is
-// live only when its epoch is the current one, so a scope change empties the
-// table with no clear. A different key hashing to a live slot EVICTS it (the
-// next request for the evicted key recomputes; counted). Bounded: kSlots x
-// (kMaxBones x 64 + 64) bytes, allocated on first use; only `count` matrices
-// of a slot are ever written.
-inline constexpr int32_t kSlots    = 4096;   // power of two
+// A fixed key table with a short linear probe, one cache line per slot, and
+// the matrices apart from it in a BUMP buffer (docs/extensions/handins/
+// CACHE_MEMO.md): each miss takes exactly its `count` matrices from the front
+// of what is left, and a new scope starts at the front again, so every frame
+// writes the same few hundred KB. The buffer grows by whole chunks that never
+// move: a caller holds the pointer until SetBones has copied it.
+//
+// A slot is live only when its scope is the open one, so a scope change empties
+// the table with no clear. Nothing is removed inside a scope, so a lookup stops
+// at the first slot that is not live, and a miss fills it. When all kProbe are
+// live the new key is not kept: its bones go to a spill buffer that serves until
+// the next request, and asking again recomputes them (counted). So the buffer
+// never holds more than kSlots regions. All of it is allocated on first use.
+inline constexpr int32_t kSlots    = 2048;   // power of two
+inline constexpr int32_t kProbe    = 8;
 inline constexpr int32_t kMaxBones = 48;     // the larger caller buffer (Draw / EdgeMeshInstance::Draw)
+inline constexpr int32_t kChunkBones = 2048;   // matrices per chunk of the buffer (128 KB)
 
 class Table {
 public:
-    struct Slot { Key key; uint64_t epoch; };
+    struct alignas(64) Slot {
+        Key      key;
+        uint32_t scope;   // 0 = never filled
+        int32_t  bones;   // the region's first matrix: chunk * kChunkBones + offset
+    };
+    static_assert(sizeof(Slot) == 64, "one cache line");
 
-    // The slot for hash `h`; Live() says whether it holds `k` in `epoch`.
     int32_t SlotOf(uint64_t h) const { return (int32_t)(h & (uint64_t)(kSlots - 1)); }
-    bool Live(int32_t s, const Key& k, uint64_t epoch) const {
-        return !_slots.empty() && _slots[(size_t)s].epoch == epoch && SameKey(_slots[(size_t)s].key, k);
-    }
-    // True when filling slot `s` in `epoch` evicts another live key.
-    bool Occupied(int32_t s, uint64_t epoch) const {
-        return !_slots.empty() && _slots[(size_t)s].epoch == epoch;
-    }
-    // Claim slot `s` for `k`; returns its matrix region (kMaxBones matrices).
-    Math::Matrix* Claim(int32_t s, const Key& k, uint64_t epoch) {
-        if (_slots.empty()) {
-            _slots.assign((size_t)kSlots, Slot{ Key{}, 0 });
-            _bones.resize((size_t)kSlots * (size_t)kMaxBones);
+
+    // Before Find / Claim: the epoch they answer for. A change empties the table.
+    void Open(uint64_t epoch) {
+        if (epoch == _epoch) return;
+        _epoch = epoch;
+        _chunk = 0;
+        _used = 0;
+        if (++_scope == 0) {   // the 32-bit scope number wrapped: forget every older one
+            for (Slot& slot : _slots) slot.scope = 0;
+            _scope = 1;
         }
-        _slots[(size_t)s] = Slot{ k, epoch };
-        return Region(s);
     }
-    Math::Matrix* Region(int32_t s) { return _bones.data() + (size_t)s * (size_t)kMaxBones; }
+
+    // The stored matrices when `k` is live in the probe window of `home`, else nullptr with `*place` =
+    // the slot Claim fills: the window's first one that is not live, or -1 when all kProbe are.
+    const Math::Matrix* Find(int32_t home, const Key& k, int32_t* place) const {
+        *place = home;
+        if (_slots.empty()) return nullptr;
+        for (int32_t i = 0; i < kProbe; ++i) {
+            const int32_t s = (home + i) & (kSlots - 1);
+            const Slot& slot = _slots[(size_t)s];
+            if (slot.scope != _scope) {
+                *place = s;
+                return nullptr;
+            }
+            if (SameKey(slot.key, k)) return &_chunks[(size_t)(slot.bones / kChunkBones)][slot.bones % kChunkBones];
+        }
+        *place = -1;
+        return nullptr;
+    }
+    // Claim slot `s` (Find's `*place`) for `k`; returns its `k.count` matrices for the producer to fill.
+    // `k.count` is 1 to kMaxBones.
+    Math::Matrix* Claim(int32_t s, const Key& k) {
+        if (_slots.empty()) _slots.assign((size_t)kSlots, Slot{ Key{}, 0, 0 });
+        if (s < 0) {
+            if (!_spill) _spill = std::make_unique<Math::Matrix[]>((size_t)kMaxBones);
+            return _spill.get();
+        }
+        if (_used + k.count > kChunkBones) {
+            ++_chunk;
+            _used = 0;
+        }
+        if ((size_t)_chunk >= _chunks.size()) {
+            _chunks.push_back(std::make_unique<Math::Matrix[]>((size_t)kChunkBones));
+        }
+        _slots[(size_t)s] = Slot{ k, _scope, _chunk * kChunkBones + _used };
+        Math::Matrix* const out = &_chunks[(size_t)_chunk][_used];
+        _used += k.count;
+        return out;
+    }
 
 private:
     std::vector<Slot> _slots;
-    std::vector<Math::Matrix> _bones;
+    std::vector<std::unique_ptr<Math::Matrix[]>> _chunks;
+    std::unique_ptr<Math::Matrix[]> _spill;
+    uint64_t _epoch = 0;   // g_epoch starts at 1
+    uint32_t _scope = 0;
+    int32_t  _chunk = 0;   // the chunk being filled
+    int32_t  _used = 0;    // matrices handed out of it
 };
 
 // The scope state (main thread only: every Renderer::Draw runs on the thread
 // that owns the Video::Context).
-inline uint64_t g_epoch = 1;   // bumped at every BeginScope and EndScope; 0 marks an empty slot
+inline uint64_t g_epoch = 1;   // bumped at every BeginScope and EndScope; never 0
 inline int      g_depth = 0;   // > 0 inside a Renderer::Draw
 inline uint64_t g_scopes = 0;  // Renderer::Draw scopes opened
 inline Table    g_table;
@@ -138,7 +190,7 @@ inline uint64_t g_hitsInstanced = 0;
 inline uint64_t g_misses = 0;          // = distinct keys per scope, summed
 inline uint64_t g_missesInstanced = 0; // distinct shared (instanced) keys
 inline uint64_t g_declines = 0;        // outside a scope, count <= 0 or above the caller's buffer
-inline uint64_t g_evictions = 0;       // a miss that overwrote another live key's slot
+inline uint64_t g_evictions = 0;       // a miss whose probe window was full: computed, not kept
 inline uint64_t g_bonesComputed = 0;
 inline uint64_t g_bonesSaved = 0;
 // Candidate 2's census (only under g_prof, unique misses): pose arrays whose every

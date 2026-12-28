@@ -8,7 +8,7 @@
 // is reallocated AT THE SAME ADDRESS with new contents (the pointer-key hazard).
 // World A always runs the producer (a stand-in for GetBones: a pure function of
 // the pose bytes, the bind bytes, count, instanced, root and t). World B runs
-// the memo exactly as SkinMemo::Bones does (key, slot, Live / Claim). Writes,
+// the memo exactly as SkinMemo::Bones does (key, Open, Find / Claim). Writes,
 // frees and reallocations happen only between scopes (the census claim); every
 // request's `count` matrices must match bit for bit. A broken variant that
 // writes a pose inside a scope must diverge (the test can tell).
@@ -133,12 +133,14 @@ Stats Run(uint64_t seed, bool writeInsideScope, int frames) {
             Produce(pool[in.pose].data.data(), pool[in.binds].data.data(), in.count, in.instanced, root, t, ref.data());
 
             const uint64_t h = SkinMemo::HashKey(key);
-            const int32_t s = table.SlotOf(h & 63);   // a tiny effective table: force evictions
-            const Math::Matrix* got;
-            if (table.Live(s, key, epoch)) { got = table.Region(s); ++st.hits; }
-            else {
-                if (table.Occupied(s, epoch)) ++st.evictions;
-                Math::Matrix* out = table.Claim(s, key, epoch);
+            table.Open(epoch);
+            int32_t s = -1;
+            const Math::Matrix* got = table.Find(table.SlotOf(h & 63), key, &s);   // a tiny effective table: fill windows
+            if (got != nullptr) {
+                ++st.hits;
+            } else {
+                if (s < 0) ++st.evictions;
+                Math::Matrix* out = table.Claim(s, key);
                 Produce(pool[in.pose].data.data(), pool[in.binds].data.data(), in.count, in.instanced, root, t, out);
                 got = out;
             }
@@ -157,21 +159,74 @@ UNIT_TEST(skin_memo_table_slots_and_epochs) {
     Key a{}; a.interp = &a; a.count = 3; a.t = SkinMemo::Bits(0.5f);
     Key b = a; b.root[2] = SkinMemo::Bits(-0.0f);     // differs only in a sign bit
     CHECK(!SkinMemo::SameKey(a, b));
-    const int32_t s = table.SlotOf(SkinMemo::HashKey(a));
-    CHECK(!table.Live(s, a, 5));
-    CHECK(!table.Occupied(s, 5));
-    Math::Matrix* r = table.Claim(s, a, 5);
+    const int32_t home = table.SlotOf(SkinMemo::HashKey(a));
+    int32_t place = -2;
+    table.Open(5);
+    CHECK(table.Find(home, a, &place) == nullptr);   // empty before first use
+    CHECK_EQ(place, home);
+    Math::Matrix* r = table.Claim(place, a);
     r[0].m[0] = 1.0f;
-    CHECK(table.Live(s, a, 5));
-    CHECK(!table.Live(s, b, 5));                      // a stored key compare, not the hash
-    CHECK(!table.Live(s, a, 6));                      // a new scope: empty, no clear
-    CHECK(!table.Occupied(s, 6));
-    CHECK(table.Occupied(s, 5));
-    table.Claim(s, b, 5);                             // a collision evicts
-    CHECK(!table.Live(s, a, 5));
-    CHECK(table.Live(s, b, 5));
+    table.Open(5);                                    // the same scope: still there
+    CHECK(table.Find(home, a, &place) == r);
+    CHECK(table.Find(home, b, &place) == nullptr);    // a stored key compare, not the hash
+    CHECK_EQ(place, (home + 1) & (SkinMemo::kSlots - 1));
+    Math::Matrix* rb = table.Claim(place, b);
+    CHECK(rb == r + 3);                               // exactly `count` matrices further on
+    CHECK(table.Find(home, a, &place) == r);          // both stay
+    CHECK(table.Find(home, b, &place) == rb);
+    Key c = a;
+    c.t = SkinMemo::Bits(0.25f);                      // another t is another key, though not another hash
+    CHECK(SkinMemo::HashKey(c) == SkinMemo::HashKey(a));
+    CHECK(table.Find(home, c, &place) == nullptr);
+    table.Open(6);                                    // a new scope: empty, no clear
+    CHECK(table.Find(home, a, &place) == nullptr);
+    CHECK_EQ(place, home);
+    CHECK(table.Claim(place, b) == r);                // and the buffer starts at the front again
     CHECK(table.SlotOf(~0ull) == SkinMemo::kSlots - 1);
     CHECK(SkinMemo::Bits(0.0f) != SkinMemo::Bits(-0.0f));
+}
+
+// A full window keeps its keys and serves the next one from the spill buffer. The regions never move
+// and never overlap while the buffer grows over several chunks.
+UNIT_TEST(skin_memo_table_full_window_and_chunks) {
+    SkinMemo::Table table;
+    table.Open(1);
+    std::vector<Key> keys;
+    std::vector<Math::Matrix*> regions;
+    const auto fill = [](Math::Matrix* m, int n, int id) {
+        for (int k = 0; k < n; ++k) m[k].m[15] = static_cast<float>(id * 64 + k);
+    };
+    const int groups = 100;   // each fills one window at the end of a stride of 16 slots
+    for (int id = 0; id < groups * SkinMemo::kProbe; ++id) {
+        Key key{};
+        key.count = 1 + id * 7 % SkinMemo::kMaxBones;
+        key.root[0] = static_cast<uint32_t>(id);
+        int32_t place = -2;
+        const int32_t home = id / SkinMemo::kProbe * 16 + 12;
+        CHECK(table.Find(home, key, &place) == nullptr);
+        CHECK_EQ(place, home + id % SkinMemo::kProbe);
+        keys.push_back(key);
+        regions.push_back(table.Claim(place, key));
+        fill(regions.back(), key.count, id);
+    }
+    Key extra{};
+    extra.count = SkinMemo::kMaxBones;
+    extra.root[0] = ~0u;
+    for (int round = 0; round < 2; ++round) {
+        int32_t place = -2;
+        CHECK(table.Find(12, extra, &place) == nullptr);   // never kept
+        CHECK_EQ(place, -1);
+        fill(table.Claim(place, extra), extra.count, 1 << 12);
+    }
+    for (size_t id = 0; id < keys.size(); ++id) {
+        int32_t place = -2;
+        const int32_t home = static_cast<int32_t>(id) / SkinMemo::kProbe * 16 + 12;
+        const Math::Matrix* const m = table.Find(home, keys[id], &place);
+        CHECK(m == regions[id]);
+        bool same = true;
+        for (int k = 0; k < keys[id].count; ++k) same = same && m[k].m[15] == static_cast<float>(static_cast<int>(id) * 64 + k);
+        CHECK(same);
+    }
 }
 
 UNIT_TEST(skin_memo_two_renderers_bit_identical) {
