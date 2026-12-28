@@ -246,7 +246,7 @@ UNIT_TEST(town_roster_equals_retail_through_random_events) {
                 if (c == nullptr) break;
                 const float old = c->age;
                 c->age = old + 0.5f * static_cast<float>(pick(8));
-                if ((c->adultAge <= old) != (c->adultAge <= c->age) || (old > kMarriageAge) != (c->age > kMarriageAge))
+                if (AgeStepNoted(c->adultAge, kMarriageAge, old, c->age))
                     roster.Note(list, c, CitizenFlagsOf);
                 break;
             }

@@ -41,9 +41,7 @@ extern float g_marriageAge;   // the age kMarriageable is kept for; NaN until Fi
 // The aging step of CitizenComponent::Update, after its store: a citizen that came of age, or to
 // the marriage age.
 inline void NoteAge(const CitizenComponent* citizen, float adultAge, float oldAge, float newAge) {
-    const bool cameOfAge = (adultAge <= oldAge) != (adultAge <= newAge);
-    const bool mayMarry  = (oldAge > g_marriageAge) != (newAge > g_marriageAge);
-    if (cameOfAge || mayMarry) NoteCitizen(citizen);
+    if (AgeStepNoted(adultAge, g_marriageAge, oldAge, newAge)) NoteCitizen(citizen);
 }
 
 // How many citizens of the list have `flag`, every byte up to date.

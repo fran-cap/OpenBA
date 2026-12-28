@@ -45,6 +45,14 @@ inline uint8_t SingleFlags(bool hasSpouse, float age, float marriageAge) {
     return age > marriageAge ? kUnmarried | kMarriageable : kUnmarried;
 }
 
+// Whether an aging step changes either answer above: the citizen came of age, or passed the
+// marriage age.
+inline bool AgeStepNoted(float adultAge, float marriageAge, float oldAge, float newAge) {
+    const bool cameOfAge = (adultAge <= oldAge) != (adultAge <= newAge);
+    const bool mayMarry  = (oldAge > marriageAge) != (newAge > marriageAge);
+    return cameOfAge || mayMarry;
+}
+
 inline uint8_t OpenFlag(int slots, bool anyFree) {
     if (!anyFree) return 0;
     return slots < 2 ? kOpenSingle : kOpenShared;
