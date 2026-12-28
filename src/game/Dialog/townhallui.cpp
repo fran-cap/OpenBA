@@ -61,6 +61,7 @@
 #include "Component/WorkPlaceComponent.h"   // X::TypeId() (B.3.9 CG2)
 #include "Component/WorkComponent.h"   // X::TypeId() (B.3.9 CG2)
 #include "Entity/ComponentEntity.h"
+#include "Component/citizen_walk.h"   // PERF CACHE_DIALOGS: the citizen loops' prefetches
 #include "Object/factory_registration.h"
 #include <cstddef>
 #include "Dialog/exe_bodies.h"
@@ -840,6 +841,11 @@ void TownHallUI::UpdateGeneral() {
     float perCitizen = (totalCitizens > 0) ? (1.0f / (float)totalCitizens) : 0.0f;
 
     for (int i = 0; i < totalCitizens; i++) {
+        // PERF CACHE_DIALOGS: hints only
+        CitizenWalk::Prefetch<offsetof(CitizenComponent, age), offsetof(CitizenComponent, health),
+                              offsetof(CitizenComponent, happiness), offsetof(CitizenComponent, clothingLevel),
+                              offsetof(CitizenComponent, education), offsetof(CitizenComponent, spouse),
+                              offsetof(CitizenComponent, description)>(town->citizens._data, i, totalCitizens);
         CitizenComponent* citizen = town->citizens._data[i].Get();
 
         float age = citizen->age;
@@ -1424,6 +1430,10 @@ void TownHallUI::UpdateInventory() {
     // Phase 3: Count adult citizens per profession
     int citizenCount = town->citizens._size;
     for (int c = 0; c < citizenCount; c++) {
+        // PERF CACHE_DIALOGS: hints only
+        CitizenWalk::Prefetch<offsetof(CitizenComponent, age), offsetof(CitizenComponent, profession),
+                              offsetof(CitizenComponent, school), offsetof(CitizenComponent, description)>(
+            town->citizens._data, c, citizenCount);
         CitizenComponent* citizen = town->citizens._data[c].Get();
 
         float age = citizen->age;

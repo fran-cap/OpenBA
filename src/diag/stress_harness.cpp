@@ -85,6 +85,7 @@
 #include "draw_batch/instance_bank.h"    // issue #253: the backend's instance cap (src/render/common)
 #include "graphics/xform_memo.h"   // XFORMMEMO: the instance-transform memo counters (/xform row) and its shadow hook
 #include "Object/type_cache.h"     // TYPECACHE: the Type() cache's COMPPROF=4 shadow hook
+#include "Component/citizen_walk.h"   // CACHE_DIALOGS: the status icon handle's COMPPROF=4 shadow hook
 #include "ext/draw_gather/draw_gather.h"   // DRAWGATHER: the [Stress::gather] counters
 #include "ext/render_pipe/render_pipe.h"   // RENDERPIPE: the [Stress::pipe] counters
 #include "graphics/stagger_hold.h"         // ext.staggered_passes: the [Stress::stagger] counters
@@ -218,6 +219,11 @@ void Resolve() {
             // DRAWSORT: the draw-item sort's shadow (retail's sort on a copy, whole arrays compared)
             DrawSort::g_report = [](bool ok, long long detail) { StressHarness_Verify("DrawItemSort", ok, detail); };
             DrawSort::g_verify = 1;
+            // CACHE_DIALOGS: the town status window's icon handle against FindComponent (only while it is open)
+            CitizenWalk::g_report = [](bool ok, long long detail) {
+                StressHarness_Verify("CitizenStatusIcon", ok, detail);
+            };
+            CitizenWalk::g_verify = 1;
         }
         SkinMemo::g_prof = cp >= 1 ? 1 : 0;   // SKINMEMO: the /skin row's RDTSC split and the still census
         Ext::DrawBatch::SetCounting(cp >= 2);   // issue #253: the per-shader instancing rows
