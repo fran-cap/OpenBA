@@ -26,6 +26,7 @@ set(UNIT_TREE_SRCS
   ${CMAKE_SOURCE_DIR}/src/engine/collection/introsort.cpp
   ${CMAKE_SOURCE_DIR}/src/engine/object/type_reflection.cpp
   ${CMAKE_SOURCE_DIR}/src/engine/object/external_class.cpp
+  ${CMAKE_SOURCE_DIR}/src/engine/object/type_rows.cpp   # type_rows_test.cpp (CACHE_OBJECT)
   ${CMAKE_SOURCE_DIR}/src/engine/object/internal_class.cpp
   ${CMAKE_SOURCE_DIR}/src/engine/io/serializer_class.cpp
   ${CMAKE_SOURCE_DIR}/src/engine/io/serialize_family.cpp       # decode_exact_test.cpp (issue #13): the reader's array slots

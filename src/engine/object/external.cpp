@@ -45,6 +45,7 @@
 #include "system/string_internal.h"
 #include "object/external_set.h"        // block PATHINDEX: rtresset::IndexedFind
 #include "collection/fold_index.h"
+#include "object/type_rows.h"           // NOT RETAIL: FindNext's list per type (CACHE_OBJECT.md)
 
 namespace RtObject {
 
@@ -414,9 +415,11 @@ static ::Object::Factory* const* FactorySingletonSlot() {
     return &::Object::Factory::_singleton;
 }
 
-const ::Object::External* RtObject_ExternalFactory_FindNext(const ExternalFactory* self,
-                                                  uint32_t typeId,
-                                                  const ::Object::External* prev) {
+// The retail body, unchanged: what runs when the list below declines, and what the debug
+// exe compares every listed answer with.
+static const ::Object::External* FindNextRetail(const ExternalFactory* self,
+                                                uint32_t typeId,
+                                                const ::Object::External* prev) {
 
     ResourceSet::Node* cursor = nullptr;
 
@@ -478,6 +481,40 @@ const ::Object::External* RtObject_ExternalFactory_FindNext(const ExternalFactor
     }
 
     return ours;
+}
+
+// NOT RETAIL (type_rows.h): FindNextRetail's derived-type test, on a type id. Unknown is the
+// lookup that falls off the type map, which retail reads through.
+static TypeRows::Kin TypeKin(uint32_t actual, uint32_t wanted) {
+    if (actual == wanted)
+        return TypeRows::Kin::Yes;
+    using TypeNode = ::Object::Factory::TypeSet::Node;
+    const TypeNode* node = ::Object::Factory::_singleton->_types._root;
+    while (node != nullptr && node->element.typeId != actual)
+        node = actual < node->element.typeId ? node->left : node->right;
+    if (node == nullptr)
+        return TypeRows::Kin::Unknown;
+    for (const ::Object::TypeRecord* r = &node->element.record; r != nullptr; r = r->parent) {
+        if (r->typeId == wanted)
+            return TypeRows::Kin::Yes;
+    }
+    return TypeRows::Kin::No;
+}
+
+// NOT RETAIL in front of the body (docs/extensions/handins/CACHE_OBJECT.md): the rows of a
+// type are listed once per table change, and an enumeration steps through the list.
+const ::Object::External* RtObject_ExternalFactory_FindNext(const ExternalFactory* self,
+                                                  uint32_t typeId,
+                                                  const ::Object::External* prev) {
+    const ::Object::External* listed = nullptr;
+    const bool answered = ResourceTypeRows().Next(&self->_resources, typeId, prev, &TypeKin, &listed);
+    if (answered && !OPENBA_PATHINDEX_CHECK)
+        return listed;
+    const ::Object::External* const walked = FindNextRetail(self, typeId, prev);
+    const char* const after = prev != nullptr ? prev->_path._data : nullptr;
+    Collection::FoldIndex::Check("resources/FindNext", after != nullptr ? after : "(first)", answered, listed,
+                                 walked);
+    return walked;
 }
 
 // ============================================================

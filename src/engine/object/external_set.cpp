@@ -57,6 +57,7 @@
 #include "collection/fold_index.h"   // block PATHINDEX
 #include "collection/ptr_index.h"    // block VISITPASS
 #include "object/resource_ext.h"     // NOT RETAIL: VISITREPLAY.md
+#include "object/type_rows.h"        // NOT RETAIL: CACHE_OBJECT.md
 #include "system/string_internal.h"
 #include "system/MemoryAllocator.h"   // B3R: MemAlloc / MemFree / FreeLockedIgnoringSelf
 
@@ -115,9 +116,17 @@ Collection::PtrIndex& VisitIdx() {
     static Collection::PtrIndex* const index = new Collection::PtrIndex();
     return *index;
 }
+// NOT RETAIL (type_rows.h): the same tree and node under the names External.h gives them.
+const RtObject::ResourceSet* AsResourceSet(const void* set) {
+    return static_cast<const RtObject::ResourceSet*>(set);
+}
+RtObject::ResourceSet::Node* AsResourceNode(Node* node) {
+    return reinterpret_cast<RtObject::ResourceSet::Node*>(node);  // CAST-OK: elem_stride
+}
 void IndexesInsert(const Set* set, Node* fresh) {
     ResIndex().Insert(set, fresh);
     VisitIdx().Insert(set, fresh, fresh != nullptr ? Elem(fresh)->external : nullptr);
+    RtObject::ResourceTypeRows().Insert(AsResourceSet(set), AsResourceNode(fresh));
     // EXT SEAM (NOT RETAIL, docs/extensions/handins/VISITREPLAY.md): a new row.
     ::Object::NotifyResourceEvent(::Object::ResourceEvent::Insert, fresh, nullptr, nullptr);
 }
@@ -134,6 +143,7 @@ bool IndexedFind(const void* set, int32_t count, const char* key, Node** out) {
 void IndexClear(const void* set) {
     ResIndex().Clear(set);
     VisitIdx().Clear(set);
+    RtObject::ResourceTypeRows().Clear(AsResourceSet(set));
     // EXT SEAM (NOT RETAIL, docs/extensions/handins/VISITREPLAY.md): every row freed.
     ::Object::NotifyResourceEvent(::Object::ResourceEvent::Clear, nullptr, nullptr, nullptr);
 }
@@ -558,6 +568,7 @@ void Erase(Set* set, Node* z) {
     ::Object::NotifyResourceEvent(::Object::ResourceEvent::Erase, z, nullptr, nullptr);
     ResIndex().Erase(set, z);               // NOT RETAIL (block PATHINDEX): the key is still live
     VisitIdx().Erase(set, z, Elem(z)->external);   // NOT RETAIL (block VISITPASS)
+    RtObject::ResourceTypeRows().Erase(AsResourceSet(set), AsResourceNode(z));   // NOT RETAIL (type_rows.h)
     Node* retraceFromParent = z->parent;    // [RSP+0x50], "local A"
     set->count -= 1;                        // 0x18002cf85, before anything else
 
