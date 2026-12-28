@@ -62,6 +62,7 @@
 #include "ext/family_tree/family_tree.h"
 #include <new>
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
+#include "Game/town_roster.h"   // PERF (CACHE_CITIZENS): the citizen and residence flags
 #include "Game/PlayerToolManager.h"   // PlayerToolManager::OnEntityRemoved (0x140103480)
 #include <cstdint>
 #include <cstdio>
@@ -142,8 +143,11 @@ void CitizenComponent::OnRemove() {
 
     // Clear the spouse's back-ref to us and our own spouse link (no-op with no spouse).
     if (spouseSlot->Get() != nullptr) {
+        CitizenComponent* const survivor = spouseSlot->Get();
         spouseSlot->Get()->spouse = nullptr;
         *spouseSlot = nullptr;
+        TownRoster::NoteCitizen(survivor);   // PERF (CACHE_CITIZENS)
+        TownRoster::NoteCitizen(this);
     }
 
     // ---- 5. workplace (+0x248) ------------------------------------------------
@@ -188,6 +192,7 @@ void CitizenComponent::OnRemove() {
         // ---- 8. the town citizen list (townMgr+0xa0) — the whole point ---------
         CitizenComponent* selfIBP = this;
         CitizenBehavior* townMgr = GameUpdateLoop::_singleton->m_citizenList;   // re-read, 0x140113fc5
+        TownRoster::CitizenLeaving(this);   // PERF (CACHE_CITIZENS)
         townMgr->citizens.Remove(selfIBP);   // 0x140002cc0, +0xA0
     }
 }

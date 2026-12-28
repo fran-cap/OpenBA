@@ -33,6 +33,7 @@
 #include "Component/CitizenDescription.h" // B.4 W1 COMP-b: description fields by name
 #include "Component/CharacterComponent.h"
 #include "Component/AttendanceComponent.h"
+#include "Game/town_roster.h"   // PERF (CACHE_CITIZENS): the citizen and residence flags
 #include "Game/Profession.h"
 #include "Component/ResidenceComponent.h" // B.3.8 CB1a (TypeId)
 #include "Component/StorageComponent.h"   // B.3.8 CB1a (TypeId)
@@ -469,6 +470,7 @@ void CitizenAIComponent::Update(const System::Time* time) {
     const char* e = Opt().forceWork;
     if (e && e[0] && e[0] != '0' && g_pForceWorkBuilding && citizen->home == nullptr) {
         new (&citizen->home) ::Object::InternalBasePtr(g_pForceWorkBuilding);
+        TownRoster::NoteCitizen(citizen.Get());   // PERF (CACHE_CITIZENS)
         if (s_caiForceWorkLog.fetch_add(1, std::memory_order_relaxed) < 6) {
             fprintf(stderr, "[ForceWork] citizen=%p workplace+0x238=%p\n",
                     (void*)citizen.Get(), g_pForceWorkBuilding);

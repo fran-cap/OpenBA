@@ -17,6 +17,7 @@
 #include "Component/StatusIconComponent.h"
 #include "object/TypeInfo.h"
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
+#include "Game/town_roster.h"   // PERF (CACHE_CITIZENS): the citizen and residence flags
 #include "Object/factory_registration.h"   // ::Object::GetTypeNameById (pre-fault report)
 #include "io/Serializer.h"   // ENDGAME B.3.4 caller batch A
 #include <cstdint>
@@ -111,6 +112,7 @@ void CitizenComponent::LeaveSchool(char reroll) {
             slot = nullptr;
         }
     }
+    TownRoster::NoteCitizen(this);   // PERF (CACHE_CITIZENS)
 }
 
 // ============================================================

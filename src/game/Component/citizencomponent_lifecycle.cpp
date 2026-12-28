@@ -31,6 +31,7 @@
 #include <new>
 #include "Game/exe_bodies.h"
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
+#include "Game/town_roster.h"   // PERF (CACHE_CITIZENS): the citizen and residence flags
 #include "Game/exe_constants.h"   // kRdata_* (B3R Leftovers: the .rdata constants)
 #include "system/String.h"
 #include "collection/introsort_msvc.h"   // rtsort::Introsort (0x1400302a0) / SelectionSortMaxToHigh (0x140030b90)
@@ -235,6 +236,7 @@ void CitizenComponent::Initialize(const Math::Vector3* pos, uint32_t gender, cha
     // spawn port (open H) passes real ages, so the typedef trap is now fixed at every
     // declaration (see docs/history/notes/NEXT_SESSION_BRIEF.md section 4).
     this->age = age;
+    TownRoster::NoteCitizen(this);   // PERF (CACHE_CITIZENS)
 
     // 9. link into family (the parent IBP is dereffed once by the caller, as retail does)
     SetParent(parent);

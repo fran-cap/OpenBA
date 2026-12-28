@@ -40,6 +40,8 @@
 #include "ui/UserInterface.h"
 #include "object/TypeInfo.h"
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
+#include "Game/town_roster.h"   // PERF (CACHE_CITIZENS): the citizen and residence flags
+#include "stress_harness.h"     // PERF (CACHE_CITIZENS): g_verifyOn / StressHarness_Verify
 #include "Component/WorkPlaceComponent.h"   // B.3.8 CB1a (TypeId)
 #include "Component/CitizenComponent.h"   // B.3.8 CB1a (TypeId)
 #include "Component/CitizenDescription.h"  // B.4 W1 COMP-b: description fields by name
@@ -209,13 +211,21 @@ static void PlagueBootReport(CitizenComponent* citizen) {
 extern "C" char CitizenComp_AnyCitizenSick(const CitizenBehavior* mgr) {
     EnsureInit();
     if (!mgr) return 0;
+    // PERF (CACHE_CITIZENS, NOT RETAIL): retail's walk below, answered by a count.
+    const bool sick = TownRoster::CountCitizens(mgr, TownRoster::kSick) != 0;
+    if (g_verifyOn == 0) return sick ? 1 : 0;
+    char retail = 0;
     int count = mgr->citizens._size;
     const Object::InternalPtr<CitizenComponent>* arr = mgr->citizens._data;
     for (int i = 0; i < count; i++) {
         const CitizenComponent* citizen = arr[i].Get();
-        if (citizen->disease != nullptr) return 1;
+        if (citizen->disease != nullptr) {
+            retail = 1;
+            break;
+        }
     }
-    return 0;
+    StressHarness_Verify("AnySick", sick == (retail != 0), count);
+    return retail;
 }
 
 // ============================================================
@@ -413,6 +423,7 @@ void CitizenComponent::Infect(Disease* disease) {
     }
 
     this->disease = disease;
+    TownRoster::NoteCitizen(this);   // PERF (CACHE_CITIZENS)
     CitizenDescription* desc = description;
     float tol = rng->RandFloatTol();   // ?RandFloatTol@Random@System@@ 0x1800c8000
     diseaseTimer._ticks = TimeFromSeconds(
@@ -609,6 +620,7 @@ char CitizenComponent::RecoverOrDie() {
     diseaseSpreadTimer._ticks = 0;
     diseaseTimer._ticks = TimeFromSeconds(desc->immunityLength * SecsPerMonth());
     this->disease = nullptr;
+    TownRoster::NoteCitizen(this);   // PERF (CACHE_CITIZENS)
     if (PlagueTraceOn()) {
         fprintf(stderr, "[Plague] RESOLVE citizen=%p outcome=RECOVERED deathChance=%.5f "
                 "roll=%.5f recipMortality(+0x40)=%.3f careMult=%.4f care(+0x228)=%s "

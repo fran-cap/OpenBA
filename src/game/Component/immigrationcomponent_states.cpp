@@ -60,6 +60,7 @@
 #include "object/TypeInfo.h"
 #include "graphics/Camera.h"
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
+#include "Game/town_roster.h"   // PERF (CACHE_CITIZENS): the citizen and residence flags
 #include "Game/Map.h"
 #include "Game/Calendar.h"
 #include "system/MemoryAllocator.h"   // System::MemoryAllocator::MemAlloc / MemFree
@@ -461,6 +462,8 @@ void ImmigrationComponent::Accept() {
         CitizenComponent* b = convert(i + 1, &nullIBP2, 0, 0);
         b->spouse = a;   // both written unguarded (after 0x14004d745)
         a->spouse = b;
+        TownRoster::NoteCitizen(a);   // PERF (CACHE_CITIZENS)
+        TownRoster::NoteCitizen(b);
         // EXT SEAM (NOT RETAIL, docs/extensions/handins/FAMILYTREE.md): ext.family_tree (class C), an
         // immigrant couple
         Ext::FamilyTree::OnMarried(a, b);
