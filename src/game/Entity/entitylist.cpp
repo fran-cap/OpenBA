@@ -1289,7 +1289,8 @@ static constexpr int kPostUpdateStages = 4;
         __builtin_prefetch(&e->_entityFlags);
         return;
     }
-    if ((e->_entityFlags & Bits(ComponentFlags::PostUpdate)) == 0) {
+    if ((e->_entityFlags & Bits(ComponentFlags::PostUpdate)) == 0 ||
+        (e->_entityFlags & Bits(ComponentFlags::MarkedForRemoval)) != 0) {
         return;   // the visit reads no component
     }
     const Object::InternalPtr<Component>* comps = e->_components._data;
