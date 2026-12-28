@@ -26,6 +26,7 @@
 #include "Entity/EntityList.h"
 #include "Entity/entitylist_bucket.h"   // the bucket round robin and bucket index
 #include "Entity/ComponentEntity.h"
+#include "Entity/sorted_members.h"  // NOT RETAIL, faithful perf (CACHE_SCHED.md): the post-update tree's flat copy
 #include "Entity/tick_list.h"      // [PerfX WALKCACHE] the slot-8 walk, retail and cached
 #include "object/TypeInfo.h"
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
@@ -35,6 +36,9 @@
 #include "Player/EditTool.h"
 #include "Game/PlayerToolManager.h"   // m_toolManager->currentTool
 #include "Component/ModelComponent.h"
+#include "Component/GrowthComponent.h"      // PostUpdate's prefetch (CACHE_SCHED.md)
+#include "Component/NaturalResourceComponent.h"
+#include "Object/type_cache.h"
 #include "Component/ParticleComponent.h"   // AuditDyingEntity's particle arm
 #include "Component/CharacterComponent.h"  // [PREFETCH] the staged walk prefetch (kWalkPrefetch == 2)
 #include "graphics/ParticleInstance.h"     // [PREFETCHCOV] the emitter instance lines (kPrefetchCovParticle)
@@ -79,6 +83,9 @@
 // stress harness's COMPPROF report. Only touched when g_compProfOn.
 long long g_elProfDrainTicks = 0, g_elProfPreTicks = 0, g_elProfTreeTicks = 0, g_elProfBucketTicks = 0;
 long long g_elProfTreeNodes = 0, g_elProfBucketVisits = 0, g_elProfBucketTicked = 0;
+// EntityList::PostUpdate's (CACHE_SCHED.md section 4): the staging pass, the tree walk, the entries staged, the
+// nodes walked.
+long long g_elProfPostStageTicks = 0, g_elProfPostWalkTicks = 0, g_elProfPostStaged = 0, g_elProfPostNodes = 0;
 extern "C" void CompProf_End(int slot, long long qpcTicks);
 
 // One component's slot-8 Tick, as both walks call it.
@@ -246,6 +253,9 @@ extern "C" void EntityList_MarkUpdateTreeDirty() { s_walkDirty = true; }
 // ever fails, every entity takes the retail loop.
 static std::vector<TickList::Entry> s_tickList;
 static bool s_tickSorted = false;
+
+// The EntityList whose post-update tree s_postList copies (CACHE_SCHED.md section 4, below); null: the copy is stale.
+static const EntityList* s_postOwner = nullptr;
 
 // FIX stable_order (NOT RETAIL, docs/extensions/handins/STABLEORDER.md, docs/retail_bugs.md §36):
 // with the row on the walk visits s_walkSnap[s_walkOrder[j]], the snapshot's entities by
@@ -677,6 +687,7 @@ template <int kWalk>
 // removal Arrays; then the body: the +0xE0 byte, the five process counts (the
 // +0xB8 store is retail's qword of 2, H7: two stores) and the cursors.
 EntityList::EntityList() {
+    s_postOwner = nullptr;                 // NOT RETAIL (CACHE_SCHED.md section 4): the flat copy is another list's
     accumulatedTime._ticks = 0;            // +0x00 (retail: before the Arrays)
     shuttingDown = false;                  // +0xE0
     processCount[0] = 0x32;                // +0xA8 50
@@ -1180,6 +1191,36 @@ void EntityList::PreUpdate() {
     stagingUpdate.SetSize(0);
 }
 
+// NOT RETAIL: faithful perf work (docs/extensions/handins/CACHE_SCHED.md section 4). The post-update tree's in-order
+// sequence as a flat array for EntityList::PostUpdate's walk. The tree stays as it is and stays the truth.
+// It changes in PostUpdateStaging (the pass is merged in, Entity/sorted_members.h), in RemoveEntity (one erase) and
+// with the EntityList itself (the constructor marks the array stale: a new list can have the old one's address).
+// A stale array, or one whose size is not the tree's count, is taken from the tree at the next walk.
+static std::vector<ComponentEntity*>                    s_postList;
+static std::vector<ComponentEntity*>                    s_postScratch;
+static std::vector<SortedMembers::Change<ComponentEntity>> s_postChanges;
+// (s_postOwner, the list the array stands for, is declared with the update tree's snapshot above)
+
+static void PostListRebuild(const EntityList* self) {
+    s_postList.clear();
+    for (EntityTreeNode* node = TreeMinimum(self->postUpdateTree._root); node != nullptr; node = TreeSuccessor(node)) {
+        s_postList.push_back(node->element);
+    }
+    // the merge needs the order by address; were the tree ever in another, every walk would come here
+    s_postOwner = TickList::StrictlyAscending(s_postList.data(), s_postList.size()) ? self : nullptr;
+}
+
+// BANISHED_STRESS_COMPPROF=4: the array against the tree's own walk, expect 0 mismatches (detail = the tree's count).
+static void PostListVerify(const EntityList* self) {
+    size_t i = 0;
+    bool ok = true;
+    for (EntityTreeNode* node = TreeMinimum(self->postUpdateTree._root); node != nullptr; node = TreeSuccessor(node)) {
+        ok = ok && i < s_postList.size() && s_postList[i] == node->element;
+        ++i;
+    }
+    StressHarness_Verify("PostUpdateList", ok && i == s_postList.size(), static_cast<long long>(i));
+}
+
 // ============================================================
 // EntityList::PostUpdateStaging (0x1400c3ab0)
 // ============================================================
@@ -1202,6 +1243,9 @@ void EntityList::PostUpdateStaging() {
         uint32_t entityFlags = (*ibpPtr)->_entityFlags;
         bool hasPostUpdateFlag = (entityFlags & Bits(ComponentFlags::PostUpdate)) != 0;
         bool isDeleted = (entityFlags & Bits(ComponentFlags::MarkedForRemoval)) != 0;
+        if (s_postOwner == this) {   // NOT RETAIL (CACHE_SCHED.md section 4): the flat copy follows
+            s_postChanges.push_back({*ibpPtr, static_cast<uint32_t>(i), hasPostUpdateFlag && !isDeleted});
+        }
 
         if (hasPostUpdateFlag && !isDeleted) {
             // Insert into post-update tree
@@ -1231,6 +1275,48 @@ void EntityList::PostUpdateStaging() {
     // B.3.2: Collection::Array<T>::SetSize — retail 0x1400032e0, stride 8 align 8,
     // new tail zeroed. Element is the 8-byte entity InternalBasePtr (byte-copy).
     stagingPostUpdate.SetSize(0);
+    SortedMembers::Apply(s_postList, s_postChanges, s_postScratch);   // NOT RETAIL (CACHE_SCHED.md section 4)
+    s_postChanges.clear();
+}
+
+// NOT RETAIL: hints only (docs/extensions/handins/CACHE_SCHED.md section 4). PostUpdate's look-ahead, a stage per
+// visit: the entity's two lines, its component pointers, the heads of its first six components, then the lines
+// GrowthComponent::PostUpdate (the one PostUpdate body) reads through its own pointers.
+static constexpr int kPostUpdateStages = 4;
+[[gnu::always_inline]] static inline void PostUpdatePrefetchStage(const ComponentEntity* e, int stage) {
+    if (stage == 0) {
+        __builtin_prefetch(&e->_components);
+        __builtin_prefetch(&e->_entityFlags);
+        return;
+    }
+    if ((e->_entityFlags & Bits(ComponentFlags::PostUpdate)) == 0) {
+        return;   // the visit reads no component
+    }
+    const Object::InternalPtr<Component>* comps = e->_components._data;
+    if (stage == 1) {
+        __builtin_prefetch(comps);
+        return;
+    }
+    const int32_t count = e->_components._size < 6 ? e->_components._size : 6;
+    for (int32_t k = 0; k < count; ++k) {
+        const Component* c = comps[k].Get();
+        if (stage == 2) {
+            __builtin_prefetch(c);
+            __builtin_prefetch(&c->_flags);
+            continue;
+        }
+        if ((c->_flags & Bits(ComponentFlags::PostUpdate)) == 0 || TypeCache::TypeOf(c) != GrowthComponent::TypeId()) {
+            continue;
+        }
+        const GrowthComponent* growth = static_cast<const GrowthComponent*>(c);
+        const NaturalResourceComponent* resource = growth->resource.Get();
+        const ModelComponent* model = growth->model.Get();
+        if (resource != nullptr && model != nullptr) {   // the body's own test
+            __builtin_prefetch(&resource->resourceScale);
+            __builtin_prefetch(&model->meshInstance._color[0], 1);
+            __builtin_prefetch(&model->meshInstance._color[3], 1);
+        }
+    }
 }
 
 // ============================================================
@@ -1241,27 +1327,50 @@ void EntityList::PostUpdateStaging() {
 //
 // Decompiled from 0x1400c43d0.
 void EntityList::PostUpdate() {
+    const bool prof = g_compProfOn != 0;
+    int64_t pq0, pq1;
+    if (prof) {
+        g_elProfPostStaged += stagingPostUpdate._size;
+        Platform::PerfCounter(&pq0);
+    }
+
     // Step 1: Process staging post-update array
     PostUpdateStaging();
+    if (prof) { Platform::PerfCounter(&pq1); g_elProfPostStageTicks += pq1 - pq0; pq0 = pq1; }
 
     // Step 2: In-order traversal of post-update tree (+0x78)
     EntityTreeNode* treeRoot = postUpdateTree._root;
     if (!treeRoot) return;
 
-    // Find leftmost node (in-order start)
-    EntityTreeNode* node = TreeMinimum(treeRoot);
-
-    while (node) {
-        // CheckPtr on the node
-        ComponentEntity* entity = node->element;
+    // NOT RETAIL (CACHE_SCHED.md section 4): retail goes from the leftmost node to each in-order successor; this visits
+    // the same entities in the same order from the flat copy, with a prefetch look-ahead. No visit changes the
+    // tree: a flag change goes to stagingPostUpdate (RefreshEntityFlags), and removals wait for the next Update.
+    if (s_postOwner != this || s_postList.size() != static_cast<size_t>(postUpdateTree._count)) {
+        PostListRebuild(this);
+    }
+    if (g_verifyOn != 0) {
+        PostListVerify(this);
+    }
+    const size_t n = s_postList.size();
+    ComponentEntity* const* const list = s_postList.data();
+    for (size_t i = 0; i < n; ++i) {
+        for (int stage = 0; stage < kPostUpdateStages; ++stage) {
+            const size_t ahead = i + static_cast<size_t>(kPostUpdateStages - stage);
+            if (ahead < n) {
+                PostUpdatePrefetchStage(list[ahead], stage);
+            }
+        }
+        ComponentEntity* entity = list[i];
 
         // Check entity not deleted (bit 10 of flags at entity+0x40)
         if (!(entity->_entityFlags & Bits(ComponentFlags::MarkedForRemoval))) {
             entity->PostUpdateComponents();
         }
-
-        // Move to in-order successor
-        node = TreeSuccessor(node);
+    }
+    if (prof) {
+        Platform::PerfCounter(&pq1);
+        g_elProfPostWalkTicks += pq1 - pq0;
+        g_elProfPostNodes += postUpdateTree._count;
     }
 }
 
@@ -1371,6 +1480,9 @@ void EntityList::RemoveEntity(ComponentEntity** entityIBP) {
     }
     if (postUpdateNode != nullptr) {
         WorkBST_BSTRemove_a6e0(&postUpdateTree, postUpdateNode);
+        if (s_postOwner == this) {
+            SortedMembers::Remove(s_postList, *entityIBP);   // NOT RETAIL (CACHE_SCHED.md section 4)
+        }
     }
 
     // Step 5: Delete the entity IBP reference. Object::InternalBasePtr::DeletePtr
