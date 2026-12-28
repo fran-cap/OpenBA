@@ -137,6 +137,7 @@ set(UNIT_TREE_SRCS
   ${CMAKE_SOURCE_DIR}/src/render/common/better_trees/blossom.cpp            # ext_natural_growth_test.cpp (BLOSSOM.md)
   ${CMAKE_SOURCE_DIR}/src/game/Action/grid_search.cpp
   ${CMAKE_SOURCE_DIR}/src/game/Action/zone_fill.cpp
+  ${CMAKE_SOURCE_DIR}/src/game/Action/road_cells.cpp   # road_cells_test.cpp (CACHE_ROAD)
   ${CMAKE_SOURCE_DIR}/src/game/Action/action_pf_region_search.cpp
   ${CMAKE_SOURCE_DIR}/src/game/Action/region_pair_index.cpp   # region_pair_index_test.cpp (PATHBURST)
   ${CMAKE_SOURCE_DIR}/src/game/Game/worldgen_f390_erosion.cpp   # worldgen_erosion_test.cpp (block EROSION)

@@ -62,6 +62,7 @@
 #include "Game/PathfinderThread.h"   // PathfinderThread::SetCellTerrain (0x1400a6fe0)
 #include "Game/PlayerToolManager.h"
 #include "Action/PathAvl.h"
+#include "Action/road_sidecar.h"   // RoadSidecar::NoteWrite after a roadType store
 #include "Work/Work.h"
 #include "Game/WorkScheduler.h"
 #include "Game/WorkSchedulerNodes.h"
@@ -435,6 +436,7 @@ uint64_t Map::RemovePendingRoad(int param_2) {
             CellTrace::NoteCount(this, cell, cell->footprintCount, -r13, "RemovePendingRoad");
             cell->footprintCount = static_cast<uint8_t>(cell->footprintCount - r13);
             cell->roadType = static_cast<uint8_t>(removeKind);
+            RoadSidecar::NoteWrite(cell);   // [road sidecar] mirror
             cell->roadAlpha = r7;
             SetTerrainType(param_2, retLow);   // 0x14009f2f0
             if (removeKind == 0xff) {

@@ -19,6 +19,7 @@
 #include "Game/WorldGeometry.h"
 #include "Action/PathSearch.h"
 #include "Action/PathAvl.h"
+#include "Action/road_sidecar.h"   // RoadSidecar::NoteWrite after a roadType store
 #include "Action/zone_fill.h"      // ZONEFILL: the zone flood on dense arrays (NOT RETAIL, same labels)
 #include "Game/terrain_sidecar.h"
 #include "stress_harness.h"   // PFBENCH: PfMainTimer (ph_fillzones_ms; stress harness only)
@@ -301,6 +302,7 @@ void Map::FinishRoadCell(int param_2, uint8_t param_3, uint param_4) {
         CellTrace::NoteCount(this, lVar4, lVar4->footprintCount, -1, "FinishRoadCell");
         lVar4->footprintCount = lVar4->footprintCount + -1;
         lVar4->roadType = MapCell::kNoRoadBatch;   // disasm: MOV word ptr,0xff over +0x2a / +0x2b (H7)
+        RoadSidecar::NoteWrite(lVar4);   // [road sidecar] mirror
         lVar4->roadAlpha = 0;
         SetTerrainType(param_2, ToUnderlying(PathType::Normal));   // 0x14009f2f0
     } else {
