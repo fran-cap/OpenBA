@@ -103,6 +103,7 @@
 #include "Entity/ComponentEntity.h"   // ComponentEntity::FindComponent<T>
 #include "Component/MapComponent.h"
 #include "Game/Map.h"
+#include "Game/cell_rect.h"   // CACHE_COMPS: HasIdentityInRect's walk, row by row
 #include "Component/BuildingState.h"   // BuildingState (the Infect state gate)
 #include "Work/GridTile.h"   // GridTile, RawArray (0x14009fc00)
 #include "Entity/CitizenBehavior.h"
@@ -206,16 +207,8 @@ static const int kRollBudget = 400;
 // cell field is MapCell::lastGrownDescription (the ExternalPtr identity, Map.h).
 bool Map::HasIdentityInRect(int x, int y, int w, int h,
                             const ComponentDescription* wantIdentity) const {
-    const int32_t width = size;
-
-    for (int64_t dx = 0; dx < w; ++dx) {
-        const MapCell* cell = &cells.GetData()[((int64_t)width * y) + dx + x];
-        for (int64_t dy = 0; dy < h; ++dy) {
-            if (cell->lastGrownDescription == wantIdentity) return true;
-            cell += width;
-        }
-    }
-    return false;
+    // Here the walk is row by row (Game/cell_rect.h, CACHE_COMPS): "is there any" has no order.
+    return CellRect::HasIdentity(cells.GetData(), size, x, y, w, h, wantIdentity);
 }
 
 // ============================================================
