@@ -22,6 +22,7 @@
 #include "ext/winter_ice/walk_cells.h"
 #include "ext/winter_ice/walk_type.h"
 #include "ext/winter_ice/open_mask.h"
+#include "ext/winter_ice/building_scan.h"
 #include "ext/boat_lane/boat_lane.h"
 #include "ext/winter_ice/ice_texture_data.h"
 
@@ -39,6 +40,10 @@
 #include "Game/WeatherSimulation.h"
 #include "Game/WorldGeometry.h"       // _contourOutlines: the trade boats' polyline
 #include "Entity/ComponentEntity.h"   // MapCell::blocker.Get()
+#include "Game/cell_stamp.h"          // CellStamp: the cells' write clock (UpdateBuildings)
+#include "Game/terrain_sidecar.h"     // TerrainSidecar::Types
+#include "Component/still_terrain.h"  // StillTerrain::g_epoch: every heightmap writer bumps it
+#include "stress_harness.h"           // g_verifyOn / StressHarness_Verify (COMPPROF=4 WinterIceBuildings)
 #include "Component/TradeComponent.h" // FindComponent<TradeComponent>: a trading post's cells
 #include "Component/InteractComponent.h"   // the dock's "boat" attach point
 #include "Component/BoatComponent.h"       // BoatRoute_FindAttachPoint
@@ -253,6 +258,20 @@ float CellHeight(const WorldGeometry& geo, int index, int32_t size) {
 // Under the water by Map::ClassifyTerrain's own threshold (0x14009e2c0: below -0.25 is shore or deep).
 constexpr float kUnderwater = -0.25f;
 
+// The terrain type of each of the size * size cells: the terrain sidecar's bytes, or a copy in `copy` where
+// the sidecar does not mirror exactly these cells (a loaded array longer than the map, no memory).
+const uint8_t* CellTypes(const Map& map, std::vector<uint8_t>& copy) {
+    const MapCell* cells = map.cells.GetData();
+    const size_t count = static_cast<size_t>(map.size) * static_cast<size_t>(map.size);
+    if (static_cast<size_t>(map.cells.GetSize()) == count) {
+        const uint8_t* const types = TerrainSidecar::Types(cells, map.cells.GetSize());
+        if (types != nullptr) return types;
+    }
+    copy.resize(count);
+    for (size_t i = 0; i < count; ++i) copy[i] = static_cast<uint8_t>(cells[i].terrainType);
+    return copy.data();
+}
+
 // The boats' way for one trading post, as retail builds it (BoatComponent::SetDestination 0x1400456e0):
 // the polyline's first point in the map -> the dock's "boat" attach point -> the polyline's last point in
 // the map, the two legs through the water (ext/boat_lane/boat_lane.h). When either leg finds no water,
@@ -295,15 +314,14 @@ bool AddPostChannel(ComponentEntity* post, const Map& map, const std::vector<flo
     const int entry = tile(line[2], line[3]);
     const int exit = tile(line[last], line[last + 1]);
     const int dockCell = tile(dock[0] + half, dock[1] + half);
-    std::vector<uint8_t> types(static_cast<size_t>(size) * static_cast<size_t>(size));
-    const MapCell* cells = map.cells.GetData();
-    for (size_t i = 0; i < types.size(); ++i) types[i] = static_cast<uint8_t>(cells[i].terrainType);
+    std::vector<uint8_t> typesCopy;
+    const uint8_t* const types = CellTypes(map, typesCopy);
     BoatLane::LaneLegs legs;
-    if (!BoatLane::Legs(types.data(), size, entry, dockCell, exit, pull, smoothing, legs)) return polylineOnly();
+    if (!BoatLane::Legs(types, size, entry, dockCell, exit, pull, smoothing, legs)) return polylineOnly();
     if (!boatsOnLane) {
-        AddChannel(BoatLane::CellPathLine(BoatLane::BoatWaterPath(types.data(), size, entry, dockCell), size), stamps,
+        AddChannel(BoatLane::CellPathLine(BoatLane::BoatWaterPath(types, size, entry, dockCell), size), stamps,
                    kBoatCut);
-        AddChannel(BoatLane::CellPathLine(BoatLane::BoatWaterPath(types.data(), size, dockCell, exit), size), stamps,
+        AddChannel(BoatLane::CellPathLine(BoatLane::BoatWaterPath(types, size, dockCell, exit), size), stamps,
                    kBoatCut);
     }
     // In from the polyline's last point before the map (the boats skip its first point inside), and out
@@ -345,6 +363,56 @@ void CollectBuildings(const Map& map, const WorldGeometry& geo, std::vector<int>
     }
 }
 
+// The same two lists for the drawing's scan, kept between scans and read again by blocks (building_scan.h).
+// The writers behind the two clocks are CACHE_EXTSCAN.md's list; a building's components do not change while
+// it stands, so whether it is a trading post is read with its cells.
+BuildingScan<ComponentEntity> g_buildings;
+
+struct BuildingCells {
+    const Map& map;
+    const WorldGeometry& geo;
+    const MapCell* cells;
+
+    uint64_t Stamp(int x, int y, int w, int h) const {
+        return CellStamp::RectStamp(cells, map.size, x, y, w, h);
+    }
+    uint64_t Now() const {
+        return CellStamp::Now();
+    }
+    ComponentEntity* At(int cell) const {
+        ComponentEntity* building = cells[cell].occupant.Get();
+        return building != nullptr ? building : cells[cell].blocker.Get();
+    }
+    bool Water(int cell) const {
+        return IsWater(cells[cell].terrainType);
+    }
+    bool Under(int cell) const {
+        return CellHeight(geo, cell, map.size) < kUnderwater;
+    }
+    bool IsPost(const ComponentEntity* building) const {
+        return building->FindComponent<TradeComponent>() != nullptr;
+    }
+};
+
+void UpdateBuildings(const Map& map, const WorldGeometry& geo) {
+    ScanKey key;
+    key.cells = map.cells.GetData();
+    key.size = map.size;
+    key.heights = geo._heights.data;
+    key.heightStride = geo._heightRowStride;
+    key.heightGrid = geo._gridSize;
+    g_buildings.Update(key, StillTerrain::g_epoch, BuildingCells{map, geo, map.cells.GetData()});
+    if (g_verifyOn) {
+        // COMPPROF=4: the plain walk must give the kept lists. Detail = the blocked cells it found.
+        std::vector<int> blocked;
+        std::vector<TradePost> posts;
+        CollectBuildings(map, geo, blocked, posts);
+        bool ok = blocked == g_buildings.Blocked() && posts.size() == g_buildings.Posts().size();
+        for (size_t i = 0; ok && i < posts.size(); ++i) ok = posts[i].post == g_buildings.Posts()[i];
+        StressHarness_Verify("WinterIceBuildings", ok, static_cast<long long>(blocked.size()));
+    }
+}
+
 // The open-water mask's stamps for these buildings: a disc round every blocked water cell, and while there
 // is a trading post the boats' channel of `shape`.
 std::vector<OpenStamp> OpenStamps(const Map& map, const WorldGeometry* geo, const std::vector<int>& blocked,
@@ -367,9 +435,10 @@ std::vector<OpenStamp> OpenStamps(const Map& map, const WorldGeometry* geo, cons
 void ScanMap(const Map& map, const WorldGeometry* geo) {
     const int32_t size = map.size;
     if (size <= 0 || map.cells.GetSize() < size * size || geo == nullptr) return;
-    std::vector<int> blocked;
+    UpdateBuildings(map, *geo);
+    const std::vector<int>& blocked = g_buildings.Blocked();
     std::vector<TradePost> posts;
-    CollectBuildings(map, *geo, blocked, posts);
+    for (ComponentEntity* post : g_buildings.Posts()) posts.push_back(TradePost{post});
     std::vector<const void*> postKey;
     for (const TradePost& post : posts) postKey.push_back(post.post);
     const ChannelShape shape = CurrentChannel();
@@ -397,7 +466,7 @@ void ScanMap(const Map& map, const WorldGeometry* geo) {
         delete m;
         return;
     }
-    g_blocked = std::move(blocked);
+    g_blocked = blocked;
     g_posts = std::move(postKey);
     g_channelShape = shape;
     g_blockedSize = size;
@@ -464,10 +533,8 @@ std::vector<uint8_t> TakeWalkSet(const Map& map, const WorldGeometry& geo) {
     CollectBuildings(map, geo, blocked, posts);
     std::vector<uint8_t> open;
     BuildOpenMask(OpenStamps(map, &geo, blocked, posts, ChannelShape{}, nullptr, nullptr), size, open);
-    std::vector<uint8_t> types(static_cast<size_t>(size) * static_cast<size_t>(size));
-    const MapCell* cells = map.cells.GetData();
-    for (size_t i = 0; i < types.size(); ++i) types[i] = static_cast<uint8_t>(cells[i].terrainType);
-    return WalkCells(size, types.data(), RangeTriangles(geo, geo._contourRangesB, size),
+    std::vector<uint8_t> typesCopy;
+    return WalkCells(size, CellTypes(map, typesCopy), RangeTriangles(geo, geo._contourRangesB, size),
                      RangeTriangles(geo, geo._contourRangesA, size), open);
 }
 
