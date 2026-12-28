@@ -3,8 +3,9 @@
 // ============================================================================
 // The order of Draw's tests over random maps, with each entity question asked every time (retail) and
 // through EntityMemo: the same red / green tiles. Entities come as single cells (trees) and as
-// rectangles (buildings), more of them than the memo has slots. The tests themselves are the
-// game's and are not linked here; COMPPROF=4 compares them in game ("RemovalField", "RemovalEntity").
+// rectangles (buildings), more of them than the memo has slots. The questions are stand-ins
+// here: removal_field_test.cpp tests the field's real bodies, and COMPPROF=4 compares all of them in
+// game ("RemovalField", "RemovalEntity").
 // docs/extensions/handins/CACHE_DIALOGS.md
 // ============================================================================
 #include "unit.h"

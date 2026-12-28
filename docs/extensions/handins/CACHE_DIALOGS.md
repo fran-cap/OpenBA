@@ -85,8 +85,10 @@ still run per cell, in the same order. `CanRemoveField` / `Road` / `Building` st
 
 **Writers to respect.** None: nothing outlives the Draw.
 
-**Checks.** `tests/unit/removal_preview_test.cpp` tests the memo in Draw's order of questions. The three parts against
-`CanRemoveField` are compared only by the shadow `RemovalField`; `RemovalEntity` asks each kept answer again.
+**Checks.** `tests/unit/removal_preview_test.cpp` tests the memo in Draw's order of questions.
+`tests/unit/removal_field_test.cpp` compares the three parts with the real `CanRemoveField` over random templates, type
+lists, entities and cells. Shadows `RemovalField` (the same comparison in game) and `RemovalEntity` (each kept answer
+asked again).
 
 **Not taken.** Prefetching the entities ahead: within noise over trees, slower over buildings. The overlay's own
 cost (six terrain corners and six vertices per tile) is untouched and probably the larger half of a big drag.

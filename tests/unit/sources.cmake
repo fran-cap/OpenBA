@@ -189,6 +189,7 @@ set(UNIT_TREE_SRCS
   ${CMAKE_SOURCE_DIR}/src/game/Component/statemachine_tick.cpp   # sm_memo_test.cpp: the real StateMachine::Tick
   ${CMAKE_SOURCE_DIR}/src/game/Game/mapquery.cpp                  # still_terrain_test.cpp: the real Map::GetTerrainPos
   ${CMAKE_SOURCE_DIR}/src/game/Game/worldgeometry_ray.cpp          # its height: the terrain ray cast (terrain_ray_test.cpp)
+  ${CMAKE_SOURCE_DIR}/src/game/Player/tool_base_path.cpp          # removal_field_test.cpp: the real CanRemoveField, Map::TestPlacement
   ${CMAKE_SOURCE_DIR}/src/game/Game/maparea.cpp                   # clear_area_road_test.cpp: Map::IsGroundClear / IsAreaEmpty
   ${CMAKE_SOURCE_DIR}/src/game/Game/serialize_struct60b.cpp       # geometry_batch_raw_byte_test.cpp: the GeometryBatch ctors (F-008)
   ${CMAKE_SOURCE_DIR}/src/engine/collection/set_core.cpp          # set_ported_test.cpp: the four ported AVL cores
