@@ -143,8 +143,11 @@ void CitizenComponent::OnRemove() {
 
     // Clear the spouse's back-ref to us and our own spouse link (no-op with no spouse).
     if (spouseSlot->Get() != nullptr) {
+        CitizenComponent* const survivor = spouseSlot->Get();
         spouseSlot->Get()->spouse = nullptr;
         *spouseSlot = nullptr;
+        TownRoster::NoteCitizen(survivor);   // PERF (CACHE_CITIZENS)
+        TownRoster::NoteCitizen(this);
     }
 
     // ---- 5. workplace (+0x248) ------------------------------------------------

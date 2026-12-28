@@ -2,14 +2,16 @@
 // tests/unit/town_roster_test.cpp -- CACHE_CITIZENS: the town roster
 // ============================================================================
 // src/game/Game/town_roster_core.h against plain transcriptions of the retail walks it answers
-// for: FindHome's prescan and its residence scan (0x140110e70). The town here is a model: the
-// fields those walks read, in lists shaped like Collection::Array.
+// for: FindHome's prescan and its residence scan (0x140110e70), FindSpouse (0x14010fe40), the
+// counts of GiveBirth (0x140111b90) and the sick test (0x1400893c0). The town here is a model:
+// the fields those walks read, in lists shaped like Collection::Array.
 // docs/extensions/handins/CACHE_CITIZENS.md
 // ============================================================================
 #include "unit.h"
 #include "Game/town_roster_core.h"
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <random>
 #include <vector>
@@ -48,13 +50,20 @@ struct Citizen {
     float adultAge = 10.0f;
     bool  inSchool = false;
     Home* home     = nullptr;
+    int   gender   = 0;
+    bool  sick     = false;
+    Citizen* spouse = nullptr;
 };
+
+constexpr float kMarriageAge   = 14.0f;   // CitizenDescription::marriageAge / marriageRange
+constexpr float kMarriageRange = 6.0f;
 
 uint8_t CitizenFlagsOf(Citizen* const& c) {
     auto homeSlots = [c]() -> int {
         return c->home->hasStore ? static_cast<int>(c->home->families.size()) : kNoResidenceComponent;
     };
-    return AdultFlags(c->age, c->adultAge, c->inSchool, c->home != nullptr, homeSlots);
+    const uint8_t adult = AdultFlags(c->age, c->adultAge, c->inSchool, c->home != nullptr, homeSlots);
+    return adult | SingleFlags(c->spouse != nullptr, c->age, kMarriageAge) | (c->sick ? kSick : 0);
 }
 
 uint8_t HomeFlagsOf(Home* const& h) {
@@ -89,6 +98,48 @@ Prescan RosterPrescan(CitizenRoster& roster, const ListOf<Citizen*>& list, const
     if (roster.Count(kNoStore) != 0) return RetailPrescan(list, self);
     if (roster.Count(kHomeless) != 0) return Prescan::Bails;
     return self->home->families.size() == 1 && roster.Count(kShared) != 0 ? Prescan::Bails : Prescan::No;
+}
+
+// 0x14010fe40, one candidate.
+bool IsMatch(const Citizen* self, const Citizen* cand) {
+    if (cand->gender == self->gender || cand->spouse != nullptr) return false;
+    if (!(kMarriageAge <= cand->age && cand->age != kMarriageAge)) return false;
+    return static_cast<float>(std::fabs(static_cast<double>(cand->age - self->age))) <= kMarriageRange;
+}
+
+const Citizen* RetailSpouse(const ListOf<Citizen*>& list, const Citizen* self) {
+    for (int i = 0; i < list._size; ++i)
+        if (IsMatch(self, list._data[i])) return list._data[i];
+    return nullptr;
+}
+
+const Citizen* RosterSpouse(CitizenRoster& roster, const ListOf<Citizen*>& list, const Citizen* self,
+                            uint8_t mask) {
+    roster.Sync(list, CitizenFlagsOf);
+    for (int i = roster.Next(0, mask); i < list._size; i = roster.Next(i + 1, mask))
+        if (IsMatch(self, list._data[i])) return list._data[i];
+    return nullptr;
+}
+
+// 0x140111b90's two counts, `eligible` in the high half.
+int BirthCounts(const Citizen* cand) {
+    if (cand->spouse != nullptr || !(cand->age <= kMarriageRange)) return 0;
+    return 0x10000 + (cand->gender == 1 ? 1 : 0);
+}
+
+bool SinglesAgree(CitizenRoster& roster, const ListOf<Citizen*>& list, const Citizen* self) {
+    const Citizen* const retail = RetailSpouse(list, self);
+    if (RosterSpouse(roster, list, self, kMarriageable) != retail) return false;
+    if (RosterSpouse(roster, list, self, kUnmarried) != retail) return false;
+    int  retailCounts = 0, counts = 0;
+    bool anySick = false;
+    for (int i = 0; i < list._size; ++i) {
+        retailCounts += BirthCounts(list._data[i]);
+        anySick = anySick || list._data[i]->sick;
+    }
+    for (int i = roster.Next(0, kUnmarried); i < list._size; i = roster.Next(i + 1, kUnmarried))
+        counts += BirthCounts(list._data[i]);
+    return counts == retailCounts && anySick == (roster.Count(kSick) != 0);
 }
 
 bool RetailVisits(const Home* h, bool anyHousehold) {
@@ -155,7 +206,7 @@ UNIT_TEST(town_roster_equals_retail_through_random_events) {
     std::mt19937 rng(511);
     auto pick = [&](int n) { return static_cast<int>(rng() % static_cast<unsigned>(n)); };
     int wrong = 0;
-    int no = 0, bails = 0;
+    int no = 0, bails = 0, spouses = 0, noSpouse = 0;
     for (int run = 0; run < 60; ++run) {
         std::vector<std::unique_ptr<Citizen>> citizens;
         std::vector<std::unique_ptr<Home>>    homes;
@@ -177,7 +228,8 @@ UNIT_TEST(town_roster_equals_retail_through_random_events) {
         auto addCitizen = [&] {
             citizens.push_back(std::make_unique<Citizen>());
             Citizen* c = citizens.back().get();
-            c->age  = static_cast<float>(pick(30));
+            c->age    = static_cast<float>(pick(30));
+            c->gender = pick(2);
             c->home = homes[static_cast<size_t>(pick(static_cast<int>(homes.size())))].get();
             list.Append(c);
             roster.Added(list, c, CitizenFlagsOf);
@@ -188,13 +240,14 @@ UNIT_TEST(town_roster_equals_retail_through_random_events) {
         for (int step = 0; step < 600; ++step) {
             Citizen* c = list._size > 0 ? list._data[pick(list._size)] : nullptr;
             Home*    h = residences._data[pick(residences._size)];
-            switch (pick(9)) {
+            switch (pick(11)) {
             case 0:
             case 1: {   // Update's aging step
                 if (c == nullptr) break;
                 const float old = c->age;
                 c->age = old + 0.5f * static_cast<float>(pick(8));
-                if ((c->adultAge <= old) != (c->adultAge <= c->age)) roster.Note(list, c, CitizenFlagsOf);
+                if ((c->adultAge <= old) != (c->adultAge <= c->age) || (old > kMarriageAge) != (c->age > kMarriageAge))
+                    roster.Note(list, c, CitizenFlagsOf);
                 break;
             }
             case 2:
@@ -212,8 +265,28 @@ UNIT_TEST(town_roster_equals_retail_through_random_events) {
                 break;
             case 5:
                 if (c == nullptr) break;
+                if (Citizen* const widow = c->spouse) {
+                    widow->spouse = c->spouse = nullptr;
+                    roster.Note(list, widow, CitizenFlagsOf);
+                    roster.Note(list, c, CitizenFlagsOf);
+                }
                 roster.Leaving(list, c);
                 list.Remove(c);
+                break;
+            case 9: {   // a marriage, by retail's own search
+                if (c == nullptr || c->spouse != nullptr || c->age < kMarriageAge) break;
+                Citizen* const partner = const_cast<Citizen*>(RetailSpouse(list, c));
+                if (partner == nullptr) break;
+                c->spouse = partner;
+                partner->spouse = c;
+                roster.Note(list, c, CitizenFlagsOf);
+                roster.Note(list, partner, CitizenFlagsOf);
+                break;
+            }
+            case 10:
+                if (c == nullptr) break;
+                c->sick = pick(4) == 0;
+                roster.Note(list, c, CitizenFlagsOf);
                 break;
             case 6:   // AddResident / RemoveResident
                 h->families[static_cast<size_t>(pick(static_cast<int>(h->families.size())))] = pick(3);
@@ -239,6 +312,9 @@ UNIT_TEST(town_roster_equals_retail_through_random_events) {
             const Prescan retail = RetailPrescan(list, &self);
             (retail == Prescan::No ? no : bails)++;
             if (RosterPrescan(roster, list, &self) != retail) ++wrong;
+            Citizen seeker{ static_cast<float>(14 + pick(20)), 10.0f, false, nullptr, pick(2) };
+            (RetailSpouse(list, &seeker) == nullptr ? noSpouse : spouses)++;
+            if (!SinglesAgree(roster, list, &seeker)) ++wrong;
             if (!HomeScanAgrees(homeRoster, residences, false)) ++wrong;
             if (!HomeScanAgrees(homeRoster, residences, true)) ++wrong;
         }
@@ -246,6 +322,37 @@ UNIT_TEST(town_roster_equals_retail_through_random_events) {
     CHECK_EQ(wrong, 0);
     CHECK(no > 1000);
     CHECK(bails > 1000);
+    CHECK(spouses > 1000);
+    CHECK(noSpouse > 1000);
+}
+
+// Every town of up to four citizens in eight states: a boy and a girl too young for the count at a
+// birth, a youth at the marriage age exactly, and older ones, single, married or sick.
+UNIT_TEST(town_roster_singles_equal_retail_on_every_small_town) {
+    Citizen someone;
+    const Citizen states[] = {
+        { 5.0f, 10.0f, false, nullptr, 1 },  { 6.0f, 10.0f, false, nullptr, 0 },
+        { 14.0f, 10.0f, true, nullptr, 1 },  { 15.0f, 10.0f, false, nullptr, 1 },
+        { 16.0f, 10.0f, false, nullptr, 0 }, { 21.0f, 10.0f, false, nullptr, 1, true },
+        { 22.5f, 10.0f, false, nullptr, 1 }, { 16.0f, 10.0f, false, nullptr, 1, false, &someone },
+    };
+    int wrong = 0;
+    for (int count = 0; count <= 4; ++count) {
+        for (int town = 0; town < 1 << (3 * count); ++town) {
+            Citizen others[4];
+            ListOf<Citizen*> list;
+            for (int i = 0; i < count; ++i) {
+                others[i] = states[(town >> (3 * i)) & 7];
+                list.Append(&others[i]);
+            }
+            for (int gender : { 0, 1 }) {
+                Citizen seeker{ 16.5f, 10.0f, false, nullptr, gender };
+                CitizenRoster roster;
+                if (!SinglesAgree(roster, list, &seeker)) ++wrong;
+            }
+        }
+    }
+    CHECK_EQ(wrong, 0);
 }
 
 // A list holding one entry twice, another list at a new address, a list changed without a note

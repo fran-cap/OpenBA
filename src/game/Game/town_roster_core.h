@@ -16,6 +16,9 @@ enum CitizenFlag : uint8_t {
     kHomeless     = 0x01,   // an adult with no home
     kShared       = 0x02,   // an adult whose home has more than one household slot
     kNoStore      = 0x04,   // an adult whose home has no ResidenceComponent (retail faults on it)
+    kUnmarried    = 0x08,   // no spouse, at any age
+    kMarriageable = 0x10,   // no spouse, and older than the marriage age the flags are kept for
+    kSick         = 0x20,   // has a disease
 };
 
 // What FindHome's house scan asks of a residence.
@@ -35,6 +38,11 @@ uint8_t AdultFlags(float age, float adultAge, bool inSchool, bool hasHome, HomeS
     const int slots = homeSlots();
     if (slots == kNoResidenceComponent) return kNoStore;
     return slots > 1 ? kShared : 0;
+}
+
+inline uint8_t SingleFlags(bool hasSpouse, float age, float marriageAge) {
+    if (hasSpouse) return 0;
+    return age > marriageAge ? kUnmarried | kMarriageable : kUnmarried;
 }
 
 inline uint8_t OpenFlag(int slots, bool anyFree) {

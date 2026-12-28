@@ -592,6 +592,8 @@ FindWorkLabel:
 
                     // Set the spouse's spouse reference to this citizen
                     spouse->spouse = this;
+                    TownRoster::NoteCitizen(this);   // PERF (CACHE_CITIZENS)
+                    TownRoster::NoteCitizen(spouse.Get());
                     // EXT SEAM (NOT RETAIL, docs/extensions/handins/FAMILYTREE.md): ext.family_tree (class
                     // C), a marriage
                     Ext::FamilyTree::OnMarried(this, spouse.Get());
@@ -985,8 +987,8 @@ CitizenComponent* CitizenComponent::FindSpouse() {
     GameUpdateLoop* gw = GameUpdateLoop::_singleton;
     CitizenBehavior* list = gw->m_citizenList;
     int64_t n = list->citizens._size;
-    for (int64_t i = 0; i < n; i++) {
-        CitizenComponent* cand = list->citizens._data[i].Get();
+    // Retail's test of one candidate, whole.
+    auto isMatch = [&](const CitizenComponent* cand) -> bool {
         if (cand->gender != gender) {
             if (cand->spouse == nullptr) {
                 float* minAge = &description->marriageAge;
@@ -1002,13 +1004,36 @@ CitizenComponent* CitizenComponent::FindSpouse() {
                     __builtin_memcpy(&diff, &bits, sizeof(diff));
                     float adiff = static_cast<float>(diff);
                     if (adiff <= description->marriageRange) {
-                        return cand;
+                        return true;
                     }
                 }
             }
         }
+        return false;
+    };
+    // PERF (CACHE_CITIZENS, NOT RETAIL): retail tests every citizen of the list. Its test fails on
+    // whoever is married or not past the marriage age, so the first match among the others
+    // (Game/town_roster.h), in list order, is retail's.
+    const float marriageAge = description->marriageAge;
+    CitizenComponent* found = nullptr;
+    for (int i = TownRoster::NextMarriageable(list, 0, marriageAge); i < n;
+         i = TownRoster::NextMarriageable(list, i + 1, marriageAge)) {
+        CitizenComponent* cand = list->citizens._data[i].Get();
+        if (isMatch(cand)) {
+            found = cand;
+            break;
+        }
     }
-    return nullptr;
+    if (g_verifyOn != 0) {
+        CitizenComponent* retail = nullptr;
+        for (int64_t i = 0; i < n && retail == nullptr; i++) {
+            CitizenComponent* cand = list->citizens._data[i].Get();
+            if (isMatch(cand)) retail = cand;
+        }
+        StressHarness_Verify("SpouseScan", retail == found, n);
+        return retail;
+    }
+    return found;
 }
 
 // CitizenComponent::SetParent (0x140111fa0): leave the current parent's children ring
@@ -1247,16 +1272,28 @@ void CitizenComponent::GiveBirth() {
 
     int eligible = 0, mature = 0;
     int total = list->citizens._size;
-    for (int i = 0; i < total; i++) {
-        CitizenComponent* cand = list->citizens._data[i].Get();
+    auto count = [&](const CitizenComponent* cand, int* eligibleOut, int* matureOut) {
         if (cand->spouse == nullptr) {
             float maxAge = description->marriageRange;
             float candAge = cand->age;
             if (candAge <= maxAge) {
-                if (cand->gender == 1) mature++;
-                eligible++;
+                if (cand->gender == 1) ++*matureOut;
+                ++*eligibleOut;
             }
         }
+    };
+    // PERF (CACHE_CITIZENS, NOT RETAIL): retail asks every citizen; only the unmarried ones count.
+    for (int i = TownRoster::NextUnmarried(list, 0); i < total; i = TownRoster::NextUnmarried(list, i + 1)) {
+        count(list->citizens._data[i].Get(), &eligible, &mature);
+    }
+    if (g_verifyOn != 0) {
+        int retailEligible = 0, retailMature = 0;
+        for (int i = 0; i < total; i++) {
+            count(list->citizens._data[i].Get(), &retailEligible, &retailMature);
+        }
+        StressHarness_Verify("BirthCount", retailEligible == eligible && retailMature == mature, total);
+        eligible = retailEligible;
+        mature   = retailMature;
     }
 
     System::Random* randPtr = gw->m_random;

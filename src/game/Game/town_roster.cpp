@@ -6,8 +6,12 @@
 #include "Entity/CitizenBehavior.h"
 #include "Entity/ComponentEntity.h"
 #include "Game/GameUpdateLoop.h"
+#include <limits>
 
 namespace TownRoster {
+
+float g_marriageAge = std::numeric_limits<float>::quiet_NaN();
+
 namespace {
 
 using CitizenPtr   = Object::InternalPtr<CitizenComponent>;
@@ -27,7 +31,11 @@ uint8_t FlagsOfCitizen(const CitizenPtr& ref) {
         const ResidenceComponent* store = c->home->FindComponent<ResidenceComponent>();
         return store != nullptr ? store->residentSlots._size : kNoResidenceComponent;
     };
-    return AdultFlags(c->age, c->description->adultAge, c->school != nullptr, c->home != nullptr, homeSlots);
+    const uint8_t adult =
+        AdultFlags(c->age, c->description->adultAge, c->school != nullptr, c->home != nullptr, homeSlots);
+    const uint8_t single = SingleFlags(c->spouse != nullptr, c->age, g_marriageAge);
+    const uint8_t sick   = c->disease != nullptr ? kSick : 0;
+    return adult | single | sick;
 }
 
 uint8_t FlagsOfResidence(const ResidencePtr& ref) {
@@ -83,6 +91,22 @@ void ResidenceLeaving(ComponentEntity* residence) {
 int CountCitizens(const CitizenBehavior* town, CitizenFlag flag) {
     s_citizens.Sync(town->citizens, FlagsOfCitizen);
     return s_citizens.Count(flag);
+}
+
+int NextUnmarried(const CitizenBehavior* town, int from) {
+    s_citizens.Sync(town->citizens, FlagsOfCitizen);
+    return s_citizens.Next(from, kUnmarried);
+}
+
+int NextMarriageable(const CitizenBehavior* town, int from, float marriageAge) {
+    if (g_marriageAge != marriageAge) {
+        // Take the asker's age the first time (NaN), or when the flags are to be made again anyway.
+        const bool first = g_marriageAge != g_marriageAge;
+        if (first) s_citizens.Invalidate();
+        if (!s_citizens.Trusted(town->citizens)) g_marriageAge = marriageAge;
+    }
+    s_citizens.Sync(town->citizens, FlagsOfCitizen);
+    return s_citizens.Next(from, g_marriageAge == marriageAge ? kMarriageable : kUnmarried);
 }
 
 int NextOpenResidence(const CitizenBehavior* town, int from, bool anyHousehold) {
