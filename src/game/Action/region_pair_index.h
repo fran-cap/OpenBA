@@ -15,6 +15,12 @@
 // built, rebalanced and removed from exactly as retail does: BuildStructure reads it directly
 // (buildstructure.cpp) and the dtor frees it.
 //
+// DISTANCE. Each cell also holds its pair's RegionPairEntry::distance, so a Find that hits reads one
+// line and not a second one in the 3 MB ring. A live slot's distance has two writers, both in
+// Store: a new entry (Insert) and a pair already present (SetDistance). Expire and the ring-full
+// eviction reset only a slot whose key they erase. A NEW WRITER of RegionPairEntry::distance must
+// call SetDistance. The ring keeps every value retail keeps: BuildStructure reads it.
+//
 // OWNERSHIP. The table belongs to one cache: Reset(cache) at Pf_RegionPairCache_Build. Every
 // call names its cache; a cache that is not the owner (a unit test's raw record, a second game
 // before its Build) is answered by the caller's AVL path (Owns() false). Main thread only, as the
@@ -34,8 +40,12 @@ void Reset(const RegionPairCache* owner);
 bool Owns(const RegionPairCache* cache);
 // The ring slot of (hi, lo), or -1 when the pair is not indexed. hi >= lo (retail's normalisation).
 int Find(int hi, int lo);
-// Mirror an AvlInsert30 of {hi, lo, slot} (the key was absent).
-void Insert(int hi, int lo, int slot);
+// The stored distance of (hi, lo), or -1 when the pair is not indexed. (A stored distance can be -1.)
+int32_t Distance(int hi, int lo);
+// Mirror a store to ring.data[slot].distance of (hi, lo): the slot, or -1 when it is not indexed.
+int SetDistance(int hi, int lo, int32_t distance);
+// Mirror an AvlInsert30 of {hi, lo, slot} (the key was absent); `distance` is the entry's.
+void Insert(int hi, int lo, int slot, int32_t distance);
 // Mirror a WorkCellBST_Remove_ca60 of the node keyed (hi, lo).
 void Erase(int hi, int lo);
 // Live pairs (unit tests and the verify shadow).
