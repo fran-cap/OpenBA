@@ -30,13 +30,18 @@ the same questions. Then each assignment read the first record of every workplac
 - `PathGraph::RegionPairCost` answers 0 for a pair the cost table does not hold and stores the cost, so the next
   query answers differently. A row with such a miss is used by its one citizen only. The home's next resident makes
   a new row, in retail's query order. `fix.commute_cost` goes through the same line (`CostBetween`).
+- A missed pair is searched (`CalcDistance`), and the search first rebuilds the map blocks whose terrain changed
+  (`RegionGraph::Flush`), which gives their cells new region ids in the middle of the pass. Retail reads the ids at
+  each ask. So after a rebuild (`RegionSearch::Stats().graphChanges` moved) the workplaces' region ids are read
+  again, also within the row being made, and no earlier row is shared any more (`home_rows.h`).
 - Costs compare as signed numbers. The queue, the scores and their float expression are unchanged.
 - The pass draws no random number after phase 2, and phase 2 is untouched.
 - The invariant above `AssignCitizens` (open seats never outnumber the idle citizens) is as load-bearing as before.
 
 **What a future editor must respect.** Nothing outlives the call: the scratch is kept for its memory only. Inside
-the call the rows trust that no home, home position, map cell (`regionId`, `terrainType`, `zone`), ice set or stored
-pair cost changes. The writers that run are `NormalizeMismatched`, `CitizenComponent::SetWorkplace` (with
+the call the rows trust that no home, home position, map cell (`terrainType`, `zone`), ice set or stored pair cost
+changes, and that a `regionId` changes only in a `RegionGraph::Flush` that ends in `RegionSearch::NoteGraphChanged`.
+The writers that run are `NormalizeMismatched`, `CitizenComponent::SetWorkplace` (with
 `WorkPlaceComponent::Detach` / `Attach`, entity events 2 and 3, status icons) and `CostAdd` for an absent pair. None
 touches those fields (the map writers answer events 1 and 4 only). A new write there breaks the rows.
 `CellsJoined` repeats the test of `Map::ValidateCell` for `PathBits::Walk`: **change the two together**.
@@ -78,6 +83,8 @@ random state and checks the choice and the state left behind (`ReassignNearest`,
 - `tests/unit/assign_candidates_test.cpp`: equal to one tree per workplace on 4,000 random towns (shared homes, one-
   citizen rows, ties, negative and unreachable costs) and on all 69,066 towns of four citizens, two workplaces and
   three costs; the leftover order of phase 5B too. `CellsJoined` equals `ValidateCell`'s test for every pair of types.
+- `tests/unit/home_rows_test.cpp`: every citizen's row, the stored pairs and the searches equal one ask per citizen and
+  workplace on 20,000 random towns with missed pairs and with regions renumbered during the pass.
 - `tests/unit/relocation_scan_test.cpp`: the choice, the draws, the walk tests and the distance queries equal a
   transcription of retail's loop on 20,000 random towns.
 - The tests cover the pure parts. `FillCostRow`, `CollectWorkers` and `ResidenceCell` read live entities and are

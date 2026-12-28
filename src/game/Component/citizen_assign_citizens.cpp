@@ -116,7 +116,6 @@
 #include <cmath>
 #include <map>
 #include <set>
-#include <unordered_map>
 #include <vector>
 #include "Component/exe_bodies.h"
 #include "diag/stress_harness.h"   // g_pfProfOn, g_pathGraphCost
@@ -134,6 +133,8 @@
 #include "Action/PathAvl.h"                  // PathCostTreeInsert (0x140025a10)
 #include "Component/need_queue.h"             // NeedQueue: the Phase 4 priority queue
 #include "Component/assign_candidates.h"      // AssignCandidates::Table: the needs' cost trees (CACHE_ASSIGN)
+#include "Component/home_rows.h"              // AssignCandidates::HomeRows, FillRow (CACHE_ASSIGN)
+#include "Action/region_search.h"             // RegionSearch::Stats: the region graph's rebuilds
 #include "ext/winter_ice/walk_type.h"         // EXT SEAM (NOT RETAIL, WINTERICE.md 5.2): the cell type ValidateCell reads
 #include "ext/registry.h"                     // Ext::Fix().alloc_tiebreak
 #include "ext/alloc_tiebreak/alloc_tiebreak.h"   // EntityKey, ProfessionOrder
@@ -317,7 +318,9 @@ struct RowCounts { int hits, direct; };
 // The scratch of one AssignCitizens call, kept for its memory (main thread only). Nothing in it
 // is read by a later call.
 struct AssignScratch {
-    // Per need: its workplace cell's part of RegionPairCost, read once a call.
+    // Per need: its workplace cell's part of RegionPairCost, read once a call; the region ids
+    // again after each rebuild of the region graph (CostRowSource::Refresh).
+    long long regionChanges = -1;   // RegionSearch::Stats().graphChanges when `region` was read
     std::vector<int32_t>  region;
     std::vector<uint32_t> bit;
     std::vector<uint16_t> zone;
@@ -325,7 +328,7 @@ struct AssignScratch {
     std::vector<RowCounts> counts;    // per row
     std::vector<IdleCitizen> idle;    // in rank order once sorted
     std::vector<int32_t>  rowOfRank;
-    std::unordered_map<ComponentEntity*, int32_t> rowOfHome;   // looked up only, never walked
+    AssignCandidates::HomeRows rowOfHome;
     AssignCandidates::Table table;
 };
 AssignScratch s_assign;
@@ -470,41 +473,57 @@ static int CostBetween(PathGraph* graph, Map* map, int fromCell, int toCell, int
     return Ext::CommuteCost::MissCost(Ext::Fix().commute_cost, static_cast<int32_t>(cost));
 }
 
+// What AssignCandidates::FillRow asks (home_rows.h, NOT RETAIL): RegionPairCost with the needs'
+// cells kept. Nothing inside AssignCitizens writes a cell's type or zone, so those are read once
+// a call, after the zone fill retail's first query would run. The region ids do change there:
+// CostBetween's CalcDistance rebuilds the dirty regions (RegionGraph::Flush 0x1400a8a90).
+struct CostRowSource {
+    PathGraph* graph;
+    Map* map;
+    const std::vector<NeedEntry>& needs;
+    AssignScratch& s;
+
+    void Refresh() {
+        const long long changes = RegionSearch::Stats().graphChanges;
+        const bool firstRow = s.region.size() != needs.size();
+        if (!firstRow && s.regionChanges == changes) return;
+        const MapCell* cells = map->cells.GetData();   // +0x80
+        if (firstRow) {
+            map->FillZones();   // 0x14009c480
+            s.region.resize(needs.size());
+            s.bit.resize(needs.size());
+            s.zone.resize(needs.size());
+            for (size_t n = 0; n < needs.size(); ++n) {
+                const MapCell& cell = cells[needs[n].cellId];
+                s.bit[n]  = Bits(PathBitOf(Ext::WalkOnIce::TypeOf(cell)));
+                s.zone[n] = cell.zone;
+            }
+        }
+        for (size_t n = 0; n < needs.size(); ++n) {
+            s.region[n] = cells[needs[n].cellId].regionId;
+        }
+        s.regionChanges = changes;
+    }
+
+    int32_t Cost(int32_t fromCell, size_t n, bool& missed) const {
+        const MapCell& from = map->cells.GetData()[fromCell];
+        const uint32_t fromBit = Bits(PathBitOf(Ext::WalkOnIce::TypeOf(from)));
+        if (!AssignCandidates::CellsJoined(fromBit, from.zone, s.bit[n], s.zone[n])) return kUnreachable;
+        return CostBetween(graph, map, fromCell, needs[n].cellId, from.regionId, s.region[n], missed);
+    }
+};
+
 // One row of costs: RegionPairCost(map, fromCell, each need's cell), in need order (NOT RETAIL,
-// docs/extensions/handins/CACHE_ASSIGN.md). Nothing inside AssignCitizens writes a cell, so the
-// needs' cells are read once a call, after the zone fill retail's first query would run. Returns
-// false when a pair was missed: the row then answers for this one query only.
+// docs/extensions/handins/CACHE_ASSIGN.md). Returns false when a pair was missed: the row then
+// answers for this one query only.
 static bool FillCostRow(PathGraph* graph, Map* map, int fromCell, const std::vector<NeedEntry>& needs,
                         AssignScratch& s, int32_t* row) {
-    const size_t needCount = needs.size();
     if (fromCell < 0) {
-        std::fill(row, row + needCount, kUnreachable);
+        std::fill(row, row + needs.size(), kUnreachable);
         return true;
     }
-    const MapCell* cells = map->cells.GetData();   // +0x80
-    if (s.region.size() != needCount) {
-        map->FillZones();   // 0x14009c480
-        s.region.resize(needCount);
-        s.bit.resize(needCount);
-        s.zone.resize(needCount);
-        for (size_t n = 0; n < needCount; ++n) {
-            const MapCell& cell = cells[needs[n].cellId];
-            s.region[n] = cell.regionId;
-            s.bit[n]    = Bits(PathBitOf(Ext::WalkOnIce::TypeOf(cell)));
-            s.zone[n]   = cell.zone;
-        }
-    }
-    const MapCell& from = cells[fromCell];
-    const uint32_t fromBit = Bits(PathBitOf(Ext::WalkOnIce::TypeOf(from)));
-    bool missed = false;
-    for (size_t n = 0; n < needCount; ++n) {
-        if (!AssignCandidates::CellsJoined(fromBit, from.zone, s.bit[n], s.zone[n])) {
-            row[n] = kUnreachable;
-            continue;
-        }
-        row[n] = CostBetween(graph, map, fromCell, needs[n].cellId, from.regionId, s.region[n], missed);
-    }
-    return !missed;
+    CostRowSource source{ graph, map, needs, s };
+    return AssignCandidates::FillRow(source, fromCell, needs.size(), row);
 }
 
 // COMPPROF=4: a citizen's row against retail's queries, one per need (AssignCostRow), and
@@ -513,15 +532,18 @@ static bool FillCostRow(PathGraph* graph, Map* map, int fromCell, const std::vec
 static void VerifyCostRow(PathGraph* graph, Map* map, int fromCell, const std::vector<NeedEntry>& needs,
                           const int32_t* row, bool lasting) {
     if (g_pathGraphCost.differ < 0) g_pathGraphCost.differ = 0;
+    // Retail's queries first: ExactCellCost can rebuild dirty regions, which changes their answers.
     size_t wrong = needs.size();
-    for (size_t n = 0; n < needs.size(); ++n) {
-        if (ExactCellCost(map, fromCell, needs[n].cellId) != row[n]) ++g_pathGraphCost.differ;
-        const PathGraphCostCounts counts = g_pathGraphCost;
-        const bool same = !lasting || graph->RegionPairCost(map, fromCell, needs[n].cellId) == row[n];
-        g_pathGraphCost = counts;
+    const PathGraphCostCounts counts = g_pathGraphCost;
+    for (size_t n = 0; lasting && n < needs.size(); ++n) {
+        const bool same = graph->RegionPairCost(map, fromCell, needs[n].cellId) == row[n];
         if (!same && wrong == needs.size()) wrong = n;
     }
+    g_pathGraphCost = counts;
     StressHarness_Verify("AssignCostRow", wrong == needs.size(), static_cast<long long>(wrong));
+    for (size_t n = 0; n < needs.size(); ++n) {
+        if (ExactCellCost(map, fromCell, needs[n].cellId) != row[n]) ++g_pathGraphCost.differ;
+    }
 }
 
 // ===========================================================================
@@ -591,14 +613,15 @@ void PathGraph::AssignCitizens() {
 
     // The candidates (NOT RETAIL, docs/extensions/handins/CACHE_ASSIGN.md): a citizen's costs
     // depend on its home alone, so residents of one home share the home's row of costs. A row
-    // with a missed pair answers for its one citizen (RegionPairCost: 0 now, the cost later).
+    // with a missed pair answers for its one citizen (RegionPairCost: 0 now, the cost later), and
+    // no row is shared across a rebuild of the region graph (home_rows.h).
     AssignScratch& s = s_assign;
     const size_t needCount = needs.size();
     s.region.clear();
     s.costs.clear();
     s.counts.clear();
     s.idle.clear();
-    s.rowOfHome.clear();
+    s.rowOfHome.Clear();
 
     std::map<ProfKey, int> profNeed;    // profession key -> idle-laborer count
     for (int i = 0; i < citCount; ++i) {
@@ -613,11 +636,9 @@ void PathGraph::AssignCitizens() {
 
         // source cell = the citizen's residence (+0x238) node-0 cell, or -1
         ComponentEntity* residence = c->home.Get();   // +0x238
-        int32_t& homeRow = s.rowOfHome.try_emplace(residence, -1).first->second;
-        const bool shared = homeRow >= 0;
+        int32_t row = s.rowOfHome.Find(residence, RegionSearch::Stats().graphChanges);
         bool lasting = true;   // no pair of the row was missed
-        int32_t row = homeRow;
-        if (!shared) {
+        if (row < 0) {
             const int srcCell = residence ? HomeNodeCell(residence, pathData) : -1;
             const PathGraphCostCounts before = g_pathGraphCost;
             row = static_cast<int32_t>(s.counts.size());
@@ -625,7 +646,7 @@ void PathGraph::AssignCitizens() {
             lasting = FillCostRow(this, pathData, srcCell, needs, s, s.costs.data() + row * needCount);
             s.counts.push_back(RowCounts{ g_pathGraphCost.hits - before.hits,
                                           g_pathGraphCost.direct - before.direct });
-            if (lasting) homeRow = row;
+            if (lasting) s.rowOfHome.Keep(residence, row);
         } else if (g_pfProfOn) {
             // The counts stay one per citizen and need, as retail asks them.
             g_pathGraphCost.hits += s.counts[row].hits;
