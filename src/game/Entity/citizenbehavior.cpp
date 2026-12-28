@@ -10,12 +10,14 @@
 // Decompiled from Application-x64.exe using Ghidra.
 
 #include "Entity/CitizenBehavior.h"
+#include "Entity/resource_tally.h"   // NOT RETAIL, faithful perf (CACHE_SCHED.md): one stored item's share of the counts
 // EXT SEAM (NOT RETAIL, docs/extensions/handins/ITEMLIMITS.md): ext.item_limits (class C), the item count
 #include "ext/item_limits/item_limits.h"
 #include "Game/Map.h"                          // Map::size / cells / PathDistance
 #include "Component/ComponentDescription.h"   // StorageComponent::Item::_resource sub-descriptions
 #include "Component/Description.h"
 #include <new>
+#include <vector>
 #include "object/TypeInfo.h"
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
 #include "system/MemoryAllocator.h"   // System::MemoryAllocator::MemAlloc / MemFree
@@ -638,6 +640,11 @@ void PathGraph::BuildPathGraph() {
 //   bit 27             -> entry 20 (Farmer2)       offset 0x280
 //
 // Original: Entity_helper_9ed0
+static void CountStorages(const CitizenBehavior* self, ProfessionResourceEntry* profRes,
+                          ResourceNotifyEntry* notifySummary);   // NOT RETAIL as a function, below
+static void CountStoragesRetail(const CitizenBehavior* self, ProfessionResourceEntry* profRes,
+                                ResourceNotifyEntry* notifySummary);
+
 void CitizenBehavior::CountResources() {
     // --- Phase 0: Shift currentCount -> previousCount and zero currentCount ---
     // The profResources array is 21 entries of 0x20 bytes each (total 0x2A0).
@@ -659,6 +666,103 @@ void CitizenBehavior::CountResources() {
         notifySummary[1].current = 0;      // +0x10: dead resource total
     }
 
+    CountStorages(this, profRes, notifySummary);
+    if (g_verifyOn != 0) {
+        // BANISHED_STRESS_COMPPROF=4: retail's two phases into scratch records, expect 0 mismatches
+        ProfessionResourceEntry counts[ResourceTally::kEntries] = {};
+        ResourceNotifyEntry summary[2] = {};
+        CountStoragesRetail(this, counts, summary);
+        bool ok = true;
+        for (int e = 0; profRes != nullptr && e < ResourceTally::kEntries; ++e) {
+            ok = ok && profRes[e].currentCount == counts[e].currentCount;
+        }
+        for (int k = 0; notifySummary != nullptr && k < 2; ++k) {
+            ok = ok && notifySummary[k].current == summary[k].current &&
+                 notifySummary[k].maxCapacity == summary[k].maxCapacity;
+        }
+        StressHarness_Verify("CountResources", ok, storageLocations._size);
+    }
+}
+
+// NOT RETAIL: faithful perf work (docs/extensions/handins/CACHE_SCHED.md section 3). Phases 1 and 2 (below) with two
+// answers kept: where an entity has its StorageComponent (one slot index per list place, used only while that place
+// holds the same entity and the slot holds a StorageComponent) and, for this count only, what each item
+// template adds (Entity/resource_tally.h). The sums are integers, so gathering them first changes nothing.
+struct StorageSlot {
+    const ComponentEntity* entity = nullptr;
+    int32_t                slot = 0;
+};
+
+static StorageComponent* StorageAt(const CitizenIbpList<ComponentEntity>& list, int32_t idx,
+                                   std::vector<StorageSlot>& slots) {
+    ComponentEntity* entity = list._data[idx].Get();
+    const uint32_t storageType = StorageComponent::TypeId();
+    StorageSlot& known = slots[static_cast<size_t>(idx)];
+    if (known.entity != nullptr && known.entity == entity && known.slot < entity->_components._size) {
+        Component* comp = entity->_components[known.slot].Get();
+        if (comp != nullptr && TypeCache::TypeOf(comp) == storageType) {
+            return static_cast<StorageComponent*>(comp);
+        }
+    }
+    const int32_t count = entity != nullptr ? entity->_components._size : 0;   // the tree's null test, as below
+    for (int32_t i = 0; i < count; ++i) {
+        Component* comp = entity->_components[i].Get();
+        if (comp != nullptr && TypeCache::TypeOf(comp) == storageType) {
+            known.entity = entity;
+            known.slot = i;
+            return static_cast<StorageComponent*>(comp);
+        }
+    }
+    return nullptr;   // read through by the caller, as retail
+}
+
+static ResourceTally::Material MaterialOfTemplate(const ComponentDescription* item) {
+    const int count = item != nullptr ? item->_subDescCount : 0;
+    const uint32_t rawMaterialType = RawMaterialDescription::TypeId();
+    for (int k = 0; k < count; ++k) {
+        const Description* sub = item->_subDescs[k];
+        if (sub != nullptr && TypeCache::TypeOf(sub) == rawMaterialType) {
+            const RawMaterialDescription* material = static_cast<const RawMaterialDescription*>(sub);
+            return ResourceTally::MaterialOf(material->_weight, material->_flags);
+        }
+    }
+    return ResourceTally::kNoMaterial;
+}
+
+static void CountStorages(const CitizenBehavior* self, ProfessionResourceEntry* profRes,
+                          ResourceNotifyEntry* notifySummary) {
+    static ResourceTally::Memo memo;
+    static std::vector<StorageSlot> slots[2];   // storageLocations', marketLocations'
+    memo.BeginCount();
+    ResourceTally::Totals totals;
+    const CitizenIbpList<ComponentEntity>* const lists[2] = {&self->storageLocations, &self->marketLocations};
+    for (int l = 0; l < 2; ++l) {
+        const int32_t count = lists[l]->_size;
+        if (slots[l].size() < static_cast<size_t>(count > 0 ? count : 0)) {
+            slots[l].resize(static_cast<size_t>(count));
+        }
+        for (int32_t idx = 0; idx < count; ++idx) {
+            const StorageComponent* storage = StorageAt(*lists[l], idx, slots[l]);
+            const int32_t rows = storage->storageSlots._size;
+            const StorageComponent::Item* items = storage->storageSlots._data;
+            ResourceTally::AddStorage(
+                totals, memo, rows, storage->capacity, l == 0,
+                [items](int32_t i) -> const ComponentDescription* { return items[i]._resource; },
+                [items](int32_t i) { return items[i]._count; }, MaterialOfTemplate);
+        }
+    }
+    for (int e = 0; profRes != nullptr && e < ResourceTally::kEntries; ++e) {
+        profRes[e].currentCount = static_cast<int32_t>(totals.entry[e]);   // zeroed by the caller
+    }
+    for (int k = 0; notifySummary != nullptr && k < 2; ++k) {
+        notifySummary[k].current = static_cast<int32_t>(totals.stored[k]);
+        notifySummary[k].maxCapacity = static_cast<int32_t>(totals.capacity[k]);
+    }
+}
+
+// Retail's phases 1 and 2 (0x140089ed0): the reference of the shadow above.
+static void CountStoragesRetail(const CitizenBehavior* self, ProfessionResourceEntry* profRes,
+                                ResourceNotifyEntry* notifySummary) {
     // Helper lambda: find a component on an entity by type ID.
     // Returns the found component, or nullptr. The null tests are the tree's.
     auto findComponent = [](ComponentEntity* entity, uint32_t targetId) -> Component* {
@@ -756,10 +860,10 @@ void CitizenBehavior::CountResources() {
     // --- Phase 1: Iterate first entity array (+0x00/+0x08) ---
     // These entities have StorageComponent; their items are tallied for both
     // profession resource counts AND notification summaries.
-    int64_t firstCount = static_cast<int64_t>(storageLocations._size);
+    int64_t firstCount = static_cast<int64_t>(self->storageLocations._size);
     for (int64_t idx = 0; idx < firstCount; idx++) {
         // Find StorageComponent on this entity
-        Component* storageComp = findComponent(storageLocations._data[idx].Get(), StorageComponent::TypeId());
+        Component* storageComp = findComponent(self->storageLocations._data[idx].Get(), StorageComponent::TypeId());
         // (found by the type id and IsDerivedFrom above: B10)
         StorageComponent* storage = static_cast<StorageComponent*>(storageComp);
 
@@ -833,10 +937,10 @@ void CitizenBehavior::CountResources() {
 
     // --- Phase 2: Iterate second entity array (+0x10/+0x18) ---
     // Same logic as Phase 1 but WITHOUT notification summary updates.
-    int64_t secondCount = static_cast<int64_t>(marketLocations._size);
+    int64_t secondCount = static_cast<int64_t>(self->marketLocations._size);
     for (int64_t idx = 0; idx < secondCount; idx++) {
         // Find StorageComponent on this entity
-        Component* storageComp = findComponent(marketLocations._data[idx].Get(), StorageComponent::TypeId());
+        Component* storageComp = findComponent(self->marketLocations._data[idx].Get(), StorageComponent::TypeId());
         StorageComponent* storage = static_cast<StorageComponent*>(storageComp);
 
         // Read item count from storage (+0x30)
