@@ -78,6 +78,9 @@ void MapWindowClosed(MapUI& map);
 // Main thread, every frame, at the end of BeginFrame: snapshots Image() for the terrain draw, which may run
 // on the render thread (ext.render_pipe) and never calls Image() itself.
 void RenderFrame();
+// Main thread, when the frame's ground draw is armed (src/ext/ground_draw.cpp), after the frame's steps: the
+// terrain clock for DrawOnTerrain, which reads the heightmap again only when it moved.
+void ArmTerrain();
 // The terrain: from Graphics::Renderer's ground draw (src/ext/ground_draw.h), between the opaque and the
 // blended lists of the main scene, with that scene's camera, while the row is on.
 void DrawOnTerrain(Video::Context& context, const Graphics::Camera& camera);

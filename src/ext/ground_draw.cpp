@@ -49,6 +49,7 @@ GroundDrawFn GroundDraw() {
     g_shadows.store(shadows, std::memory_order_release);
     const FancyTerrain::GroundFn terrain = FancyTerrain::TerrainDraw();
     g_terrain.store(terrain, std::memory_order_release);
+    if (MapOverlays::g_on) MapOverlays::ArmTerrain();
     if (shadows == nullptr && terrain == nullptr && !MapOverlays::g_on && !GridShown())
         return nullptr;
     return &Draw;
