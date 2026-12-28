@@ -229,6 +229,28 @@ UNIT_TEST(skin_memo_table_full_window_and_chunks) {
     }
 }
 
+// The 32-bit scope number wraps past 0, the mark of a slot never filled: neither such a slot nor one
+// filled before the wrap reads as live after it. (The clear at the wrap, which matters 4 billion scopes
+// later still, is not reached here.)
+UNIT_TEST(skin_memo_scope_wrap) {
+    Key key{};
+    key.count = 2;
+    const auto fillAndFind = [&key](SkinMemo::Table& table, uint64_t epoch) {
+        int32_t place = -2;
+        table.Open(epoch);
+        CHECK(table.Find(7, key, &place) == nullptr);
+        CHECK_EQ(place, 7);
+        Math::Matrix* const m = table.Claim(place, key);
+        CHECK(table.Find(7, key, &place) == m);
+        CHECK(table.Find(300, Key{}, &place) == nullptr);   // never filled
+        CHECK_EQ(place, 300);
+    };
+    for (uint32_t back = 1; back <= 4; ++back) {
+        SkinMemo::Table table(UINT32_MAX - back);
+        for (uint64_t epoch = 1; epoch <= 10; ++epoch) fillAndFind(table, epoch);
+    }
+}
+
 UNIT_TEST(skin_memo_two_renderers_bit_identical) {
     long long req = 0, hits = 0, ev = 0;
     for (uint64_t seed = 1; seed <= 6; ++seed) {

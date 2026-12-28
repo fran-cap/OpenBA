@@ -102,6 +102,10 @@ public:
     };
     static_assert(sizeof(Slot) == 64, "one cache line");
 
+    Table() = default;
+    // The unit test starts just below the scope numbers' wrap.
+    explicit Table(uint32_t lastScope) : _scope(lastScope) {}
+
     int32_t SlotOf(uint64_t h) const { return (int32_t)(h & (uint64_t)(kSlots - 1)); }
 
     // Before Find / Claim: the epoch they answer for. A change empties the table.

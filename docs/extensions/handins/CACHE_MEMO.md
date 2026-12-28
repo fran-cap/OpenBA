@@ -73,10 +73,11 @@ No state is mirrored, so there is no writer to hook. The rules are the memos' ow
 ## Checks
 
 - `tests/unit/xform_memo_test.cpp`: slots, epochs and `t`; the probe window with wrap-around and eviction; the
-  pool's order and growth; the stamp wrap; two renderers compared bit for bit; and the real `XformMemo::Transform`
-  with an exact `MeshInstance` and a derived class at the same key.
+  pool's order and growth; the stamp wrap; two renderers compared bit for bit, once more with crowded
+  windows that evict and a second `t` inside the scope; and the real `XformMemo::Transform` with an exact
+  `MeshInstance` and a derived class at the same key.
 - `tests/unit/skin_memo_test.cpp`: slots and scopes, a full window with the spill, regions over several chunks, and
-  360,000 requests compared bit for bit. The scope-number wrap (after 4 billion scopes) has no test.
+  360,000 requests compared bit for bit, and the scope-number wrap (after 4 billion scopes).
 - Not run: the COMPPROF=4 shadows `XformMemo` and `SkinBones`, which recompute every hit in the game. Expected 0.
 
 ## Measured, on models only

@@ -52,7 +52,9 @@ void Produce(const FakeInstance& g, int32_t packed, uint32_t t, Math::Matrix* ou
 
 struct Stats { long long requests = 0, hits = 0, mismatches = 0, evictions = 0; };
 
-Stats Run(uint64_t seed, bool writeInsideScope, int frames) {
+// `crowded` squeezes the 64 instances into 32 home slots, so the windows overlap, fill and evict,
+// and asks the light's pass at another t, so the table is emptied and refilled inside a scope.
+Stats Run(uint64_t seed, bool writeInsideScope, int frames, bool crowded = false) {
     Stats st;
     static FakeInstance pool[kPool];   // a fixed address per instance
     auto fill = [&](int i, uint64_t s) {
@@ -71,9 +73,9 @@ Stats Run(uint64_t seed, bool writeInsideScope, int frames) {
         }
         ++epoch;   // BeginScope
         const float tf = static_cast<float>(f % 7) * 0.125f;
-        const uint32_t tb = XformMemo::Bits(tf);
         // Four "passes" (shadow, main, a light, reflection) over the same items.
         for (int pass = 0; pass < 4; ++pass) {
+            const uint32_t tb = XformMemo::Bits(crowded && pass == 2 ? tf + 1.0f : tf);
             for (int i = 0; i < kPool; ++i) {
                 const int32_t packed = (pass == 3 ? ((i & 1) << 12) : 0) | (i % 3);
                 if (writeInsideScope && pass == 2 && i == 5) fill(5, rng + 12345u);
@@ -81,7 +83,8 @@ Stats Run(uint64_t seed, bool writeInsideScope, int frames) {
                 Produce(pool[i], packed, tb, &ref);
 
                 table.Open(epoch, tb);
-                const int32_t home = table.SlotOf(XformMemo::HashKey(&pool[i], packed));
+                const int32_t full = table.SlotOf(XformMemo::HashKey(&pool[i], packed));
+                const int32_t home = crowded ? XformMemo::kSlots - 16 + (full & 31) : full;
                 int32_t s = home;
                 bool evicts = false;
                 const Math::Matrix* got = table.Find(home, &pool[i], packed, &s, &evicts);
@@ -234,6 +237,15 @@ UNIT_TEST(xform_memo_two_renderers_bit_identical) {
         const Stats st = Run(seed, false, 40);
         CHECK(st.mismatches == 0);
         CHECK(st.hits > st.requests / 2);   // passes 1 and 2 (and half of 3) hit
+    }
+}
+
+UNIT_TEST(xform_memo_crowded_windows_bit_identical) {
+    for (uint64_t seed = 1; seed <= 6; ++seed) {
+        const Stats st = Run(seed, false, 40, true);
+        CHECK(st.mismatches == 0);
+        CHECK(st.hits > 0);
+        CHECK(st.evictions > 0);
     }
 }
 
