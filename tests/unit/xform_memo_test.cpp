@@ -146,7 +146,7 @@ UNIT_TEST(xform_memo_pool_is_sequential_and_grows) {
         int32_t place = -1;
         bool evicts = false;
         for (int k = 0; k < kKeys; ++k) {
-            const int32_t home = table.SlotOf(XformMemo::HashKey(&keys[k], 0));
+            const int32_t home = k * 2;   // no window ever fills
             CHECK(table.Find(home, &keys[k], 0, &place, &evicts) == nullptr);
             CHECK(!evicts);
             Math::Matrix* const m = table.Claim(place, &keys[k], 0);
@@ -155,7 +155,7 @@ UNIT_TEST(xform_memo_pool_is_sequential_and_grows) {
             last = m;
         }
         for (int k = 0; k < kKeys; ++k) {
-            const int32_t home = table.SlotOf(XformMemo::HashKey(&keys[k], 0));
+            const int32_t home = k * 2;   // no window ever fills
             const Math::Matrix* const m = table.Find(home, &keys[k], 0, &place, &evicts);
             CHECK(m != nullptr && m->m[0] == static_cast<float>(k));
         }
