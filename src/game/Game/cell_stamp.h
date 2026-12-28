@@ -8,7 +8,8 @@
 // computed from a rectangle of cells records Now() after its scan; the rectangle is
 // unchanged since then iff RectStamp(rect) <= that value.
 //
-// The reader is AmbientEnvironmentComponent::Update's biome scan (the memo there). The
+// The readers are AmbientEnvironmentComponent::Update's biome scan (the memo there) and
+// PopulationComponent::Update's habitat scans (Component/habitat_memo.h). The
 // writers, each a single-cell store (the same list the terrain sidecar keeps, plus the
 // blocker / occupant stores):
 //   terrain +0x29  Map::SetTerrainType (action_pf_roots_road.cpp; dc20, dee0, the start
