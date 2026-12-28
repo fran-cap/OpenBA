@@ -34,7 +34,7 @@
 //   Every touch of real game state (residence/occupant/storage fields) and every
 //   leaf helper is called wholesale and byte-faithful.
 //
-//     retail tree local_b8  -> std::set<ResKey>             (empty residences, by ptr asc)
+//     retail tree local_b8  -> std::vector<ResKey>, sorted  (empty residences, by ptr asc)
 //     retail tree local_98  -> std::set<CostRes, CostCmp>   (occupied residences; in-order
 //                                                            = cost DESC, ptr ASC on ties)
 //
@@ -78,9 +78,11 @@
 
 #include "object/TypeInfo.h"
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <set>
 #include <utility>
 #include <vector>
@@ -89,6 +91,8 @@
 #include "Component/CitizenComponent.h"
 #include "Component/CitizenDescription.h"
 #include "Component/InteractComponent.h"
+#include "Component/relocation_scan.h"      // RelocationScan::Nearest (CACHE_ASSIGN)
+#include "diag/stress_harness.h"            // g_verifyOn, StressHarness_Verify
 #include "Entity/ComponentEntity.h"
 #include "Entity/CitizenBehavior.h"
 #include "Game/Map.h"
@@ -188,6 +192,94 @@ extern "C" uint64_t Entity_ReassignCost_6c60(const void* /*param_1*/,   // LEFT:
 }
 
 // ===========================================================================
+// The re-balancer's search with the pair's fixed parts kept (NOT RETAIL, relocation_scan.h,
+// docs/extensions/handins/CACHE_ASSIGN.md). Entity_ReassignCost_6c60 above stays phase 1's
+// body and the COMPPROF=4 reference.
+// ===========================================================================
+// Entity_ReassignCost_6c60's target cell for one residence.
+static uint32_t ResidenceCell(ResidenceComponent* res, const Map* map) {
+    InteractComponent* interact = res->_entity->FindComponent<InteractComponent>();
+    Vector3Slot pos;
+    interact->NodePosition(&pos.v, 0, 0, nullptr);
+    const int width = map->size;
+    int cellX = static_cast<int>(pos.v.x + static_cast<float>(width >> 1));
+    int cellY = static_cast<int>(pos.v.y + static_cast<float>(width >> 1));
+    if (cellX < 0) cellX = 0;
+    if (width <= cellX) cellX = width - 1;
+    if (cellY < 0) cellY = 0;
+    if (width <= cellY) cellY = width - 1;
+    return static_cast<uint32_t>(width * cellY + cellX);
+}
+
+// The occupants of `res` Entity_ReassignCost_6c60 sums over. EntityAnchorCell draws here for a
+// workplace with several nodes: the draws retail makes for the first destination.
+static void CollectWorkers(ResidenceComponent* res, const ProfessionList* reg,
+                           std::vector<RelocationScan::Worker>& out) {
+    out.clear();
+    const ResidenceComponent::Family* family = res->residentSlots._data;
+    for (int i = 0; i < family->_size; ++i) {
+        CitizenComponent* worker = family->_data[i].Get();
+        if (!(worker->description->adultAge <= worker->age)) continue;
+        if (worker->school != nullptr) continue;
+        if (worker->workplace == nullptr) continue;
+        if (worker->profession == reg->laborerProfession) continue;
+        ComponentEntity* workplace = worker->workplace.Get();
+        const InteractComponent* interact = workplace->FindComponent<InteractComponent>();
+        const int nodes = interact != nullptr ? interact->NodeCount(0) : 0;   // 0x140123070
+        const int cell = EntityAnchorCell(&workplace, nullptr);
+        out.push_back({ static_cast<uint32_t>(cell), nodes > 1 ? static_cast<uint32_t>(nodes) : 0u });
+    }
+}
+
+// The index in `empties` of the nearest residence cheaper than `threshold`, or -1.
+// `targets` holds the ResidenceCell of each.
+static int32_t NearestEmpty(ResidenceComponent* src, const std::vector<uint32_t>& targets, int threshold,
+                            std::vector<RelocationScan::Worker>& workers) {
+    GameUpdateLoop* gw = GameUpdateLoop::_singleton;
+    Map* map = gw->m_game;
+    System::Random* random = gw->m_random;
+    CollectWorkers(src, gw->m_professionList, workers);
+    return RelocationScan::Nearest(
+        workers.data(), workers.size(), targets.data(), targets.size(), threshold,
+        [&](uint32_t nodes) { random->Rand(nodes); },
+        [&](uint32_t target, uint32_t cell) {
+            return static_cast<uint8_t>(map->ValidateCell(PathBits::Walk, target, static_cast<int>(cell))) != 0;
+        },
+        [&](uint32_t target, uint32_t cell) { return map->CalcDistance(target, cell); });
+}
+
+// Retail's search, one Entity_ReassignCost_6c60 per empty residence.
+static int32_t NearestEmptyRetail(PathGraph* graph, ResidenceComponent* src, const std::vector<ResKey>& empties,
+                                  int threshold) {
+    int32_t best = -1;
+    for (size_t i = 0; i < empties.size(); ++i) {
+        ResidenceComponent* dest = empties[i].ptr;
+        const int cost = static_cast<int>(Entity_ReassignCost_6c60(graph, &src, &dest));
+        if (cost < threshold) {
+            threshold = cost;
+            best = static_cast<int32_t>(i);
+        }
+    }
+    return best;
+}
+
+// COMPPROF=4: the search twice from the same random state. Both the choice and the state left
+// behind must match; the state kept is retail's.
+static int32_t NearestEmptyVerified(PathGraph* graph, ResidenceComponent* src,
+                                    const std::vector<ResKey>& empties, const std::vector<uint32_t>& targets,
+                                    int threshold, std::vector<RelocationScan::Worker>& workers) {
+    System::Random* random = GameUpdateLoop::_singleton->m_random;
+    const System::Random before = *random;
+    const int32_t fast = NearestEmpty(src, targets, threshold, workers);
+    const System::Random after = *random;
+    *random = before;
+    const int32_t retail = NearestEmptyRetail(graph, src, empties, threshold);
+    const bool sameDraws = std::memcmp(&after, random, sizeof(after)) == 0;
+    StressHarness_Verify("ReassignNearest", fast == retail && sameDraws, retail);
+    return retail;
+}
+
+// ===========================================================================
 // FUN_1400d62a0 (0x1400d62a0) — town residence re-balancer
 // ===========================================================================
 void PathGraph::ReassignWorkers() {
@@ -201,7 +293,7 @@ void PathGraph::ReassignWorkers() {
     // order is the pointer's.
     const bool stableTies = Ext::Fix().alloc_tiebreak;
 
-    std::set<ResKey>              empties;   // retail local_b8: available (occupant==0) residences
+    std::vector<ResKey>           empties;   // in key order once phase 1 is done; retail local_b8: available (occupant==0) residences
     std::set<CostRes, CostCmp>    occupied;  // retail local_98: keyed by relocation cost
 
     // ---------- Phase 1: bucket every residence with fewer than two households ----------
@@ -216,7 +308,7 @@ void PathGraph::ReassignWorkers() {
         int occCount = occList->_size;
         const int32_t tie = stableTies ? Ext::AllocTiebreak::EntityKey(resComp) : 0;
         if (occCount == 0) {
-            empties.insert(ResKey{ tie, resComp });
+            empties.push_back(ResKey{ tie, resComp });
         } else {
             ResidenceComponent* rc2 = resComp;
             ResidenceComponent* rc3 = resComp;
@@ -232,25 +324,27 @@ void PathGraph::ReassignWorkers() {
     // No roster-only hold (review F-088): retail holds nothing here, and SetHome only
     // touches the residence rosters, never WorkPlaceComponent::Attach / Detach.
     if (!empties.empty() && !occupied.empty()) {
+        std::sort(empties.begin(), empties.end());
+        // The empty residences' cells: nothing below moves a building.
+        const Map* map = GameUpdateLoop::_singleton->m_game;
+        std::vector<uint32_t> targets;
+        targets.reserve(empties.size());
+        for (const ResKey& destKey : empties) {
+            targets.push_back(ResidenceCell(destKey.ptr, map));
+        }
+        std::vector<RelocationScan::Worker> workers;
         for (auto it = occupied.begin(); it != occupied.end(); ++it) {
             ResidenceComponent* srcRes    = it->res;   // residence to (maybe) vacate (tree local_98 node)
-            int                 threshold = it->cost;  // its own current cost (retail uVar13)
-            ResidenceComponent* bestDest  = nullptr;   // retail local_res18
-            ResKey              bestKey{ 0, nullptr };
+            const int           threshold = it->cost;  // its own current cost (retail uVar13)
 
             // nearest empty residence whose relocation cost beats `threshold`
-            for (const ResKey& destKey : empties) {   // ascending key == retail in-order walk
-                ResidenceComponent* destRes = destKey.ptr;
-                ResidenceComponent* b = srcRes;
-                ResidenceComponent* a = destRes;
-                int c = static_cast<int>(Entity_ReassignCost_6c60(this, &b, &a));
-                if (c < threshold) {
-                    threshold = c;
-                    bestDest = destRes;
-                    bestKey = destKey;
-                }
-            }
-            if (!bestDest) continue;
+            // (ascending key == retail in-order walk). The workers are read here, not before
+            // the loop: an earlier move changes this residence's roster.
+            const int32_t best = g_verifyOn
+                                     ? NearestEmptyVerified(this, srcRes, empties, targets, threshold, workers)
+                                     : NearestEmpty(srcRes, targets, threshold, workers);
+            if (best < 0) continue;
+            ResidenceComponent* bestDest = empties[best].ptr;   // retail local_res18
 
             // --- re-home every occupant of srcRes into bestDest's owner entity ---
             // Re-read the list header/count each step: SetHome may mutate the
@@ -291,7 +385,8 @@ void PathGraph::ReassignWorkers() {
             }
 
             // --- retire the now-occupied destination from the empty set ---
-            empties.erase(bestKey);
+            empties.erase(empties.begin() + best);
+            targets.erase(targets.begin() + best);
             ++relocations;
             if (empties.empty()) break;           // retail: local_b0 == 0
         }
