@@ -34,6 +34,7 @@
 #include <new>
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
 #include "Game/terrain_sidecar.h"
+#include "Component/work_buckets.h"   // NOT RETAIL, faithful perf (CACHE_SCHED.md)
 #include <cstdint>
 #include "Component/CreateDragDescription.h"
 #include "Component/MapComponent.h"
@@ -501,6 +502,7 @@ void WorkScheduler::PrioritizeWork(int workId) {
                 }
             }
             self->_queueOrder = iVar6;
+            WorkBuckets::InvalidateAll();   // NOT RETAIL (CACHE_SCHED.md): a filed job's key moved
             uint32_t uVar1 = static_cast<uint32_t>(self->_workId);
 
             WorkSchedulerCountNode* cur = queueOrderTree.root;

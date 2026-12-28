@@ -44,6 +44,39 @@ inline int32_t RoundRobin(Size size, int32_t cursor, int32_t toProcess, Visit vi
     return idx;
 }
 
+// NOT RETAIL: faithful perf work (docs/extensions/handins/CACHE_SCHED.md section 2). RoundRobin with a look-ahead:
+// the same visits in the same order and the same cursor, and `ahead(idx, stage)` for the entries that are going to be
+// visited: stage 0 three visits early, 1 two, 2 one (each stage reads only what the one before fetched).
+// `ahead` may prefetch and nothing else. It never names an entry this pass does not visit.
+constexpr int32_t kAheadStages = 3;
+
+template <class Size, class Visit, class Ahead>
+[[gnu::always_inline]] inline int32_t RoundRobinAhead(Size size, int32_t cursor, int32_t toProcess, Visit visit,
+                                                      Ahead ahead) {
+    const int32_t count = size();
+    const int32_t start = (cursor < 0 || cursor >= count) ? 0 : cursor;   // RoundRobin's clamp
+    const int32_t visits = toProcess < count ? toProcess : count;         // it stops after one lap
+    auto entry = [start, count](int32_t n) __attribute__((always_inline)) {
+        const int64_t idx = static_cast<int64_t>(start) + n;   // n < count, so at most one wrap
+        return idx < count ? idx : idx - count;
+    };
+    for (int32_t n = 0; n < kAheadStages && n < visits; ++n) {
+        ahead(entry(n), 0);   // the entries that are already closer than stage 0's distance
+    }
+    int32_t done = 0;
+    return RoundRobin(
+        [count] { return count; }, cursor, toProcess, [&](int64_t idx) __attribute__((always_inline)) {
+            for (int32_t stage = 0; stage < kAheadStages; ++stage) {
+                const int32_t n = done + kAheadStages - stage;
+                if (n < visits) {
+                    ahead(entry(n), stage);
+                }
+            }
+            ++done;
+            visit(idx);
+        });
+}
+
 // The category byte (+0x1F) of an entity that sits in no bucket (RegisterEntity's
 // category 6, index 0xFFFFFF).
 constexpr int32_t kNoBucket = 6;

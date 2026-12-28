@@ -54,6 +54,7 @@
 #include "Entity/ComponentEntity.h"     // ComponentEntity::_entityFlags
 #include "Entity/CitizenBehavior.h"     // CitizenBehavior (0x1C0), PathGraph (0x28)
 #include "Game/PlayerToolManager.h"     // PlayerToolManager (0xB0), TrackedEntityNode
+#include "Component/work_buckets.h"     // NOT RETAIL, faithful perf (CACHE_SCHED.md)
 #include "Game/WorkSchedulerNodes.h"    // WorkScheduler (0x138) and its three node types
 #include "Dialog/ToolRegistryNode.h"    // the tool registry node (PlayerToolManager +0x10)
 #include "Entity/path_cost_index.h"    // PathCostIndex::Clear (HITCH_PAIRSPREAD)
@@ -297,6 +298,7 @@ void PlayerToolManager::Teardown() {
 // (The receiver is the 0x138 WorkScheduler at GameUpdateLoop+0x118; the name
 // is the tree's.)
 void WorkScheduler::Teardown() {
+    WorkBuckets::DropAll();   // NOT RETAIL (CACHE_SCHED.md): the buckets' addresses can be used again
     // In-order walk of the id tree trees[0] (+0x30), dropping each node's Work
     // (+0x08). The nodes themselves are freed by the vector-dtor pass further
     // down, not here.

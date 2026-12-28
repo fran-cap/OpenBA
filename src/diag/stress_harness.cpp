@@ -153,6 +153,7 @@ int g_pfProfOn = 0;   // PFBENCH: 1 while the harness runs (Resolve); the pathfi
 // entitylist.cpp — EntityList_Update sub-phase accumulators (QPC ticks / counts).
 extern long long g_elProfDrainTicks, g_elProfPreTicks, g_elProfTreeTicks, g_elProfBucketTicks;
 extern long long g_elProfTreeNodes, g_elProfBucketVisits, g_elProfBucketTicked;
+extern long long g_elProfPostStageTicks, g_elProfPostWalkTicks, g_elProfPostStaged, g_elProfPostNodes;
 
 namespace {
 
@@ -1299,6 +1300,11 @@ void CompProfReport(int frame) {
                      QpcMs(g_elProfTreeTicks) / s_interval, (double)g_elProfTreeNodes / s_interval,
                      QpcMs(g_elProfBucketTicks) / s_interval, (double)g_elProfBucketVisits / s_interval,
                      (double)g_elProfBucketTicked / s_interval);
+        // CACHE_SCHED: EntityList::PostUpdate, once per frame, in no phase column of its own
+        std::fprintf(o, "[COMPPROF]   EntityList_PostUpdate ms/frame: staging %.3f (%.0f staged/frame)  "
+                        "treeWalk %.3f (%.0f nodes/frame)\n",
+                     QpcMs(g_elProfPostStageTicks) / s_interval, (double)g_elProfPostStaged / s_interval,
+                     QpcMs(g_elProfPostWalkTicks) / s_interval, (double)g_elProfPostNodes / s_interval);
         // FRUSTUMCULL: the scene cull's box tests (AddCulledDrawItems adds its count once
         // per call, so the counter costs nothing per box).
         std::fprintf(o, "[COMPPROF]   frustum cull: boxes tested/frame=%.0f  cull passes/frame=%.2f  (%.0f boxes/pass)\n",
@@ -1355,6 +1361,7 @@ void CompProfReport(int frame) {
     for (int i = 0; i < kCompSlots; ++i) { s_comp[i].ticks = 0; s_comp[i].calls = 0; }
     g_elProfDrainTicks = g_elProfPreTicks = g_elProfTreeTicks = g_elProfBucketTicks = 0;
     g_elProfTreeNodes = g_elProfBucketVisits = g_elProfBucketTicked = 0;
+    g_elProfPostStageTicks = g_elProfPostWalkTicks = g_elProfPostStaged = g_elProfPostNodes = 0;
     g_frustumCullBoxes = g_frustumCullPasses = 0;
     for (int s = 0; s < kFrustumCullSiteCount; ++s) g_frustumCullSiteBoxes[s] = g_frustumCullSiteCalls[s] = 0;   // CULLROUTE
     for (int s = 0; s < kGatherShaderSlots; ++s)   // GATHERPF (split by shader, issue #253)
