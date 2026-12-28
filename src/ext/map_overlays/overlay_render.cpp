@@ -32,7 +32,9 @@
 //
 // THREADS. With ext.render_pipe the ground draw (DrawOnTerrain) runs on the render thread's pass 2. It never calls
 // Image(): RenderFrame (main thread, the end of BeginFrame) copies the image into a snapshot under a mutex
-// when its version changes, and the draw reads only the snapshot.
+// when its version changes, and the draw reads only the snapshot. Likewise ArmTerrain (main thread, when the
+// frame's ground draw is armed) hands the draw the terrain clock, and the draw hashes the heightmap only when
+// it moved (overlay_ground.h).
 //
 // THE DEVICE. A restart (a display change, a lost device) destroys every video External and reloads it by
 // path; our ImageBuffer is no External with a file, as the Minimap's are not. Like the Minimap
@@ -51,6 +53,7 @@
 #include "ext/map_overlays/map_overlays.h"
 #include "ext/map_overlays/overlay_render.h"
 #include "ext/map_overlays/overlay_render_math.h"
+#include "ext/map_overlays/overlay_ground.h"
 #include "ext/kept_render_state.h"
 
 #include "video/ImageBuffer.h"
@@ -74,6 +77,8 @@
 #include "Game/GameUpdateLoop.h"
 #include "Game/Map.h"
 #include "Game/WorldGeometry.h"
+#include "Component/still_terrain.h"   // StillTerrain::g_epoch: every heightmap writer bumps it
+#include "stress_harness.h"            // g_verifyOn / StressHarness_Verify (COMPPROF=4 OverlayGround)
 
 #include <algorithm>
 #include <atomic>
@@ -198,12 +203,7 @@ struct TerrainCache {
     bool built = false;
     bool textured = false;
     bool reportedFailure = false;
-    // the heightmap's summary (GroundOf)
-    const int16_t* heights = nullptr;
-    int heightsDim = 0;
-    uint64_t heightsHash = 0;
-    float groundLow = 0.0f;
-    float groundHigh = 0.0f;
+    GroundSummary ground;   // the heightmap's (overlay_ground.h)
 };
 
 TerrainCache& Cache() {
@@ -267,42 +267,10 @@ struct Ground {
     }
 };
 
-// A number that changes with any height of the heightmap (four FNV-style lanes over its 64-bit words, so the
-// multiplies do not wait on one another: a few hundred microseconds a frame on the largest map at most).
-uint64_t HeightsHash(const int16_t* heights, size_t count) {
-    const unsigned char* bytes = reinterpret_cast<const unsigned char*>(heights);
-    const size_t size = count * sizeof(int16_t);
-    uint64_t lane[4] = {1469598103934665603ull, 1099511628211ull, 7809847782465536322ull, 14695981039346656037ull};
-    size_t at = 0;
-    for (; at + 32 <= size; at += 32) {
-        for (int k = 0; k < 4; ++k) {
-            uint64_t word = 0;
-            std::memcpy(&word, bytes + at + 8 * k, sizeof(word));
-            lane[k] = (lane[k] ^ word) * 1099511628211ull;
-        }
-    }
-    for (; at < size; ++at) lane[0] = (lane[0] ^ bytes[at]) * 1099511628211ull;
-    return lane[0] ^ (lane[1] * 31u) ^ (lane[2] * 961u) ^ (lane[3] * 29791u);
-}
-
-// The heightmap's hash and its lowest and highest ground, worked out again only when the hash changes.
-void GroundOf(const WorldGeometry& terrain, TerrainCache& cache) {
-    const int dim = terrain._heightRowStride;
-    const size_t count = static_cast<size_t>(dim) * static_cast<size_t>(dim);
-    const uint64_t hash = HeightsHash(terrain._heights.data, count);
-    if (cache.heights == terrain._heights.data && cache.heightsDim == dim && cache.heightsHash == hash) return;
-    cache.heights = terrain._heights.data;
-    cache.heightsDim = dim;
-    cache.heightsHash = hash;
-    int16_t low = terrain._heights.data[0];
-    int16_t high = low;
-    for (size_t i = 1; i < count; ++i) {
-        low = std::min(low, terrain._heights.data[i]);
-        high = std::max(high, terrain._heights.data[i]);
-    }
-    cache.groundLow = static_cast<float>(low) * (1.0f / 256.0f);
-    cache.groundHigh = static_cast<float>(high) * (1.0f / 256.0f);
-}
+// The terrain clock (StillTerrain::g_epoch) as ArmTerrain took it for the frame being drawn. The draw may run
+// on the render thread and may not read the clock itself: the release store carries the heights written
+// before it.
+std::atomic<uint64_t> g_groundClock{0};
 
 // The overlay material's render state with the depth test on and depth writes off: show_grid's GridState
 // (the tile overlay's own state shows through everything, which over a whole town would lie on the roofs).
@@ -543,6 +511,26 @@ void RenderFrame() {
     g_terrainShown.store(true, std::memory_order_relaxed);
 }
 
+void ArmTerrain() {
+    const uint64_t clock = StillTerrain::g_epoch;
+    g_groundClock.store(clock, std::memory_order_release);
+    if (g_verifyOn && g_terrainShown.load(std::memory_order_relaxed)) {
+        // COMPPROF=4: while the clock stands still the heightmap must hash as it did. Here and not in the
+        // draw: every writer of the heights is on this thread.
+        const GameUpdateLoop* game = GameUpdateLoop::_singleton;
+        if (game == nullptr || game->m_worldGeometry == nullptr) return;
+        const WorldGeometry& terrain = *game->m_worldGeometry;
+        if (terrain._heights.data == nullptr || terrain._heightRowStride <= 0) return;
+        static GroundSummary seen;
+        GroundSummary now;
+        now.Update(terrain._heights.data, terrain._heightRowStride, clock);
+        if (now.heights == seen.heights && now.dim == seen.dim && now.clock == seen.clock) {
+            StressHarness_Verify("OverlayGround", now.hash == seen.hash, static_cast<long long>(clock));
+        }
+        seen = now;
+    }
+}
+
 void DrawOnTerrain(Video::Context& context, const Graphics::Camera& camera) {
     if (!g_terrainShown.load(std::memory_order_relaxed)) return;
     GameUpdateLoop* game = GameUpdateLoop::_singleton;
@@ -561,17 +549,18 @@ void DrawOnTerrain(Video::Context& context, const Graphics::Camera& camera) {
     ground.heights = terrain->_heights.data;
 
     TerrainCache& cache = Cache();
-    GroundOf(*terrain, cache);
+    cache.ground.Update(terrain->_heights.data, terrain->_heightRowStride,
+                        g_groundClock.load(std::memory_order_acquire));
 
     // what the screen sees of the ground (overlay_render_math.h), and the cells it overlaps
     Point3 corners[8];
     FrustumCorners(camera, origin, origin, corners);
-    const Footprint footprint = FootprintOf(corners, cache.groundLow, cache.groundHigh + kTerrainLift);
+    const Footprint footprint = FootprintOf(corners, cache.ground.low, cache.ground.high + kTerrainLift);
     if (!footprint.Valid()) return;
     const int step = StepFor(footprint, mapSize, cache.step);
     CellRows rows;
     CellRowsOf(footprint, mapSize, step, kTerrainMargin, rows);
-    const uint64_t groundHash = cache.heightsHash ^ static_cast<uint64_t>(base);
+    const uint64_t groundHash = cache.ground.hash ^ static_cast<uint64_t>(base);
 
     Snapshot& s = Snap();
     const Graphics::MaterialInstance* material = nullptr;
