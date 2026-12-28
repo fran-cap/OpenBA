@@ -116,6 +116,7 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <unordered_map>
 #include <vector>
 #include "Component/exe_bodies.h"
 #include "diag/stress_harness.h"   // g_pfProfOn, g_pathGraphCost
@@ -132,6 +133,8 @@
 #include "Component/InteractComponent.h"   // HomeNodeCell: NodePosition (0x140122e20)
 #include "Action/PathAvl.h"                  // PathCostTreeInsert (0x140025a10)
 #include "Component/need_queue.h"             // NeedQueue: the Phase 4 priority queue
+#include "Component/assign_candidates.h"      // AssignCandidates::Table: the needs' cost trees (CACHE_ASSIGN)
+#include "ext/winter_ice/walk_type.h"         // EXT SEAM (NOT RETAIL, WINTERICE.md 5.2): the cell type ValidateCell reads
 #include "ext/registry.h"                     // Ext::Fix().alloc_tiebreak
 #include "ext/alloc_tiebreak/alloc_tiebreak.h"   // EntityKey, ProfessionOrder
 #include "ext/alloc_tiebreak/tie_key.h"       // TieKey: the scratch trees' keys
@@ -268,8 +271,6 @@ struct Candidate {
     int32_t cost;
     int32_t tie;   // the citizen's TieKey id: 0 unless fix.alloc_tiebreak
     CitizenComponent* citizen;
-    int32_t fromCell;
-    int32_t toCell;
     // Ordered by (cost, citizen) — matches the retail cost-tree comparator; the
     // nearest laborer is begin() (min cost), the priority score reads begin()->cost.
     // `tie` sits between the two and is 0 for every candidate with the row off.
@@ -278,7 +279,6 @@ struct Candidate {
         if (tie != o.tie) return tie < o.tie;
         return citizen < o.citizen;
     }
-    IdleKey Key() const { return IdleKey{ tie, citizen }; }
 };
 
 struct NeedEntry {
@@ -291,32 +291,44 @@ struct NeedEntry {
     // Phase 2 skips rosterCount == 0. See the shouting block in the file header.
     int   rosterCount;
     // The need's cost tree (retail: an AVL of {cost, citizen} records, in order of
-    // (cost, citizen)) as a vector sorted once after Phase 3 by the same strict order,
-    // with LAZY removal: an assigned citizen leaves EVERY need at once, so a need's
-    // live candidates are the sorted run from `head` on, minus citizens no longer in
-    // the idle set. `head` is kept on a live candidate for every need that still has
-    // seats (Advance, below), so best() is retail's leftmost node and empty() its
-    // empty tree. (HITCH_PATHGRAPH: the multiset + linear DropCitizen it replaces cost
-    // ~3.7 ms per drain at 800 citizens; the old loop is kept as the COMPPROF=4 shadow.)
-    std::vector<Candidate> candidates;
-    size_t head = 0;
+    // (cost, citizen)) is AssignScratch::table's column of the same index
+    // (assign_candidates.h). HITCH_PATHGRAPH's shadow keeps the trees as multisets.
 
-    bool empty() const { return head >= candidates.size(); }
-    const Candidate& best() const { return candidates[head]; }
-    // Step head past every candidate whose citizen has left the idle set.
-    void Advance(const std::set<IdleKey>& idle) {
-        while (head < candidates.size() && idle.count(candidates[head].Key()) == 0) ++head;
-    }
-
-    // Read with no test, as retail (0x1400d5530, 0x1400d5d36): the tree is never empty
-    // while the need has seats (the invariant above AssignCitizens), and Phase 2 keeps
-    // only rosterCount != 0.
-    int score(float uvScale) const {
-        int minCost = best().cost;
+    // `minCost` = the cost of the tree's first node, read with no test, as retail
+    // (0x1400d5530, 0x1400d5d36): the tree is never empty while the need has seats (the
+    // invariant above AssignCitizens), and Phase 2 keeps only rosterCount != 0.
+    int score(int minCost, float uvScale) const {
         float filled = static_cast<float>(rosterCount - remaining) / static_cast<float>(rosterCount);
         return static_cast<int>(static_cast<float>(minCost) * (uvScale - filled));
     }
 };
+
+// One of retail's idle set: the citizen and the row of costs it reads (its home's).
+struct IdleCitizen {
+    IdleKey key;
+    int32_t row;
+    bool operator<(const IdleCitizen& o) const { return key < o.key; }
+};
+
+// What a row of costs cost to make, for the [Stress::pathgraph] counts of the citizens that
+// share it (only while g_pfProfOn).
+struct RowCounts { int hits, direct; };
+
+// The scratch of one AssignCitizens call, kept for its memory (main thread only). Nothing in it
+// is read by a later call.
+struct AssignScratch {
+    // Per need: its workplace cell's part of RegionPairCost, read once a call.
+    std::vector<int32_t>  region;
+    std::vector<uint32_t> bit;
+    std::vector<uint16_t> zone;
+    std::vector<int32_t>  costs;      // rows of one cost per need
+    std::vector<RowCounts> counts;    // per row
+    std::vector<IdleCitizen> idle;    // in rank order once sorted
+    std::vector<int32_t>  rowOfRank;
+    std::unordered_map<ComponentEntity*, int32_t> rowOfHome;   // looked up only, never walked
+    AssignCandidates::Table table;
+};
+AssignScratch s_assign;
 
 // ---- COMPPROF=4 shadow: the previous multiset allocator loop ------------------
 // Replays Phase 4 + 5A's SELECTION on the old containers (a multiset per need, the
@@ -333,13 +345,19 @@ struct ShadowNeed {
         return static_cast<int>(static_cast<float>(minCost) * (uvScale - filled));
     }
 };
+// `idle` in rank order, `costs` the rows its citizens name (AssignScratch).
 std::vector<std::pair<size_t, CitizenComponent*>> ShadowAssignSequence(const std::vector<NeedEntry>& needs,
+                                                                     const std::vector<IdleCitizen>& idle,
+                                                                     const std::vector<int32_t>& costs,
                                                                      float uvScale) {
     std::vector<ShadowNeed> sh(needs.size());
     for (size_t n = 0; n < needs.size(); ++n) {
         sh[n].remaining = needs[n].remaining;
         sh[n].rosterCount = needs[n].rosterCount;
-        sh[n].candidates.insert(needs[n].candidates.begin(), needs[n].candidates.end());
+        for (const IdleCitizen& c : idle) {
+            const int32_t cost = costs[static_cast<size_t>(c.row) * needs.size() + n];
+            sh[n].candidates.insert(Candidate{ cost, c.key.tie, c.key.ptr });
+        }
     }
     NeedQueue::Queue pq;
     for (size_t n = 0; n < sh.size(); ++n) {
@@ -401,6 +419,11 @@ std::vector<std::pair<size_t, CitizenComponent*>> ShadowAssignSequence(const std
 //                  workplace region pair before AssignCitizens runs, so a miss needs a
 //                  pair the rebuild did not list (a region or a building that changed
 //                  while the pairs drained). docs/retail_bugs.md.
+// AssignCitizens asks a row at a time (FillCostRow, below), with this body as its COMPPROF=4
+// reference; the two share CostBetween.
+static int CostBetween(PathGraph* graph, Map* map, int fromCell, int toCell, int regionA, int regionB,
+                       bool& missed);
+
 int PathGraph::RegionPairCost(Map* map, int fromCell, int toCell) {
     if (fromCell < 0) return kUnreachable;
     if (!static_cast<uint8_t>(map->ValidateCell(PathBits::Walk, static_cast<uint32_t>(fromCell), toCell)))
@@ -409,6 +432,14 @@ int PathGraph::RegionPairCost(Map* map, int fromCell, int toCell) {
     MapCell* cells = map->cells.GetData();   // +0x80
     const int regionA = cells[fromCell].regionId;
     const int regionB = cells[toCell].regionId;
+    bool missed = false;
+    return CostBetween(this, map, fromCell, toCell, regionA, regionB, missed);
+}
+
+// RegionPairCost after its reachability test, on the two cells' regions. `missed` is set when
+// the pair was not in the tree: a later query of it answers differently (0 now, then the cost).
+static int CostBetween(PathGraph* graph, Map* map, int fromCell, int toCell, int regionA, int regionB,
+                       bool& missed) {
     auto euclid = [&]() -> int {
         const int w = map->size;
         const int dx = fromCell / w - toCell / w;
@@ -423,19 +454,74 @@ int PathGraph::RegionPairCost(Map* map, int fromCell, int toCell) {
 
     const int keyHigh = regionA < regionB ? regionB : regionA;
     const int keyLow  = regionA < regionB ? regionA : regionB;
-    if (const int32_t* slot = CostFind(keyHigh, keyLow)) {   // the m_bst map (HITCH_PAIRSPREAD)
+    if (const int32_t* slot = graph->CostFind(keyHigh, keyLow)) {   // the m_bst map (HITCH_PAIRSPREAD)
         if (g_pfProfOn) ++g_pathGraphCost.hits;
         const int cost = *slot;
         return cost < 0 ? kUnreachable : cost;
     }
 
+    missed = true;
     if (g_pfProfOn) ++g_pathGraphCost.misses;
     uint32_t cost = static_cast<uint32_t>(map->CalcDistance(static_cast<uint32_t>(fromCell),
                                                             static_cast<uint32_t>(toCell)));   // 0x140008830
     if (cost <= 1) cost = static_cast<uint32_t>(euclid());   // 0x1400d6152 CMP EAX,1 / JA
-    CostAdd(keyHigh, keyLow, static_cast<int32_t>(cost));   // PathCostTreeInsert 0x140025a10, {high, low, cost}
+    graph->CostAdd(keyHigh, keyLow, static_cast<int32_t>(cost));   // PathCostTreeInsert 0x140025a10, {high, low, cost}
     // FIX commute_cost (NOT RETAIL, docs/retail_bugs.md §6): the stored cost instead of retail's 0.
     return Ext::CommuteCost::MissCost(Ext::Fix().commute_cost, static_cast<int32_t>(cost));
+}
+
+// One row of costs: RegionPairCost(map, fromCell, each need's cell), in need order (NOT RETAIL,
+// docs/extensions/handins/CACHE_ASSIGN.md). Nothing inside AssignCitizens writes a cell, so the
+// needs' cells are read once a call, after the zone fill retail's first query would run. Returns
+// false when a pair was missed: the row then answers for this one query only.
+static bool FillCostRow(PathGraph* graph, Map* map, int fromCell, const std::vector<NeedEntry>& needs,
+                        AssignScratch& s, int32_t* row) {
+    const size_t needCount = needs.size();
+    if (fromCell < 0) {
+        std::fill(row, row + needCount, kUnreachable);
+        return true;
+    }
+    const MapCell* cells = map->cells.GetData();   // +0x80
+    if (s.region.size() != needCount) {
+        map->FillZones();   // 0x14009c480
+        s.region.resize(needCount);
+        s.bit.resize(needCount);
+        s.zone.resize(needCount);
+        for (size_t n = 0; n < needCount; ++n) {
+            const MapCell& cell = cells[needs[n].cellId];
+            s.region[n] = cell.regionId;
+            s.bit[n]    = Bits(PathBitOf(Ext::WalkOnIce::TypeOf(cell)));
+            s.zone[n]   = cell.zone;
+        }
+    }
+    const MapCell& from = cells[fromCell];
+    const uint32_t fromBit = Bits(PathBitOf(Ext::WalkOnIce::TypeOf(from)));
+    bool missed = false;
+    for (size_t n = 0; n < needCount; ++n) {
+        if (!AssignCandidates::CellsJoined(fromBit, from.zone, s.bit[n], s.zone[n])) {
+            row[n] = kUnreachable;
+            continue;
+        }
+        row[n] = CostBetween(graph, map, fromCell, needs[n].cellId, from.regionId, s.region[n], missed);
+    }
+    return !missed;
+}
+
+// COMPPROF=4: a citizen's row against retail's queries, one per need (AssignCostRow), and
+// against the exact per-cell cost (the [Stress::pathgraph] `differ` count). A row that is not
+// `lasting` held a missed pair, which retail's query would no longer miss.
+static void VerifyCostRow(PathGraph* graph, Map* map, int fromCell, const std::vector<NeedEntry>& needs,
+                          const int32_t* row, bool lasting) {
+    if (g_pathGraphCost.differ < 0) g_pathGraphCost.differ = 0;
+    size_t wrong = needs.size();
+    for (size_t n = 0; n < needs.size(); ++n) {
+        if (ExactCellCost(map, fromCell, needs[n].cellId) != row[n]) ++g_pathGraphCost.differ;
+        const PathGraphCostCounts counts = g_pathGraphCost;
+        const bool same = !lasting || graph->RegionPairCost(map, fromCell, needs[n].cellId) == row[n];
+        g_pathGraphCost = counts;
+        if (!same && wrong == needs.size()) wrong = n;
+    }
+    StressHarness_Verify("AssignCostRow", wrong == needs.size(), static_cast<long long>(wrong));
 }
 
 // ===========================================================================
@@ -503,14 +589,23 @@ void PathGraph::AssignCitizens() {
     const Ext::AllocTiebreak::ProfessionOrder profOrder(reg);
     auto profKey = [&](Profession* p) { return ProfKey{ stableTies ? profOrder.Rank(p) : 0, p }; };
 
-    std::set<IdleKey> idle;
+    // The candidates (NOT RETAIL, docs/extensions/handins/CACHE_ASSIGN.md): a citizen's costs
+    // depend on its home alone, so residents of one home share the home's row of costs. A row
+    // with a missed pair answers for its one citizen (RegionPairCost: 0 now, the cost later).
+    AssignScratch& s = s_assign;
+    const size_t needCount = needs.size();
+    s.region.clear();
+    s.costs.clear();
+    s.counts.clear();
+    s.idle.clear();
+    s.rowOfHome.clear();
+
     std::map<ProfKey, int> profNeed;    // profession key -> idle-laborer count
     for (int i = 0; i < citCount; ++i) {
         CitizenComponent* c = CitizenAt(citArray, i);
         if (!IsIdleHealthy(c)) continue;
 
         const int32_t tie = stableTies ? Ext::AllocTiebreak::EntityKey(c) : 0;
-        idle.insert(IdleKey{ tie, c });
         Profession* prof = c->profession;   // +0x1f0
         ++profNeed[profKey(prof)];
 
@@ -518,33 +613,53 @@ void PathGraph::AssignCitizens() {
 
         // source cell = the citizen's residence (+0x238) node-0 cell, or -1
         ComponentEntity* residence = c->home.Get();   // +0x238
-        int srcCell = residence ? HomeNodeCell(residence, pathData) : -1;
+        int32_t& homeRow = s.rowOfHome.try_emplace(residence, -1).first->second;
+        const bool shared = homeRow >= 0;
+        bool lasting = true;   // no pair of the row was missed
+        int32_t row = homeRow;
+        if (!shared) {
+            const int srcCell = residence ? HomeNodeCell(residence, pathData) : -1;
+            const PathGraphCostCounts before = g_pathGraphCost;
+            row = static_cast<int32_t>(s.counts.size());
+            s.costs.resize(s.costs.size() + needCount);
+            lasting = FillCostRow(this, pathData, srcCell, needs, s, s.costs.data() + row * needCount);
+            s.counts.push_back(RowCounts{ g_pathGraphCost.hits - before.hits,
+                                          g_pathGraphCost.direct - before.direct });
+            if (lasting) homeRow = row;
+        } else if (g_pfProfOn) {
+            // The counts stay one per citizen and need, as retail asks them.
+            g_pathGraphCost.hits += s.counts[row].hits;
+            g_pathGraphCost.direct += s.counts[row].direct;
+        }
+        s.idle.push_back(IdleCitizen{ IdleKey{ tie, c }, row });
 
-        for (auto& e : needs) {
-            if (e.candidates.empty()) e.candidates.reserve(static_cast<size_t>(citCount));
-            int cost = RegionPairCost(pathData, srcCell, e.cellId);   // 0x1400d6060
-            if (g_pfProfOn) {
-                ++g_pathGraphCost.calls;
-                if (g_verifyOn) {
-                    if (g_pathGraphCost.differ < 0) g_pathGraphCost.differ = 0;
-                    if (ExactCellCost(pathData, srcCell, e.cellId) != cost) ++g_pathGraphCost.differ;
-                }
+        if (g_pfProfOn) {
+            g_pathGraphCost.calls += static_cast<int>(needCount);
+            if (g_verifyOn) {
+                VerifyCostRow(this, pathData, residence ? HomeNodeCell(residence, pathData) : -1, needs,
+                              s.costs.data() + row * needCount, lasting);
             }
-            e.candidates.push_back(Candidate{ cost, tie, c, srcCell, e.cellId });
         }
     }
-    // The (cost, citizen) order is strict (one candidate per citizen per need), so the
-    // sorted vector is the tree's in-order sequence.
-    for (auto& e : needs) std::sort(e.candidates.begin(), e.candidates.end());
+    // A citizen's rank is its place in retail's idle set; the key is strict (one entry per
+    // citizen), so (cost, rank) orders a need's candidates as the tree orders (cost, citizen).
+    std::sort(s.idle.begin(), s.idle.end());
+    s.rowOfRank.resize(s.idle.size());
+    for (size_t rank = 0; rank < s.idle.size(); ++rank) {
+        s.rowOfRank[rank] = s.idle[rank].row;
+    }
+    AssignCandidates::Table& table = s.table;
+    table.Build(s.costs.data(), static_cast<int32_t>(s.counts.size()), static_cast<int32_t>(needCount),
+                s.rowOfRank.data(), static_cast<int32_t>(s.idle.size()));
 
     // ---------- Phase 4: max-priority queue ----------
     // (score desc, need index asc); begin() is retail's pop (Component/need_queue.h).
     NeedQueue::Queue pq;
     for (size_t n = 0; n < needs.size(); ++n) {
-        pq.insert(NeedQueue::Key{ needs[n].score(uvScale), n });
+        pq.insert(NeedQueue::Key{ needs[n].score(table.BestCost(n), uvScale), n });
     }
     std::vector<std::pair<size_t, CitizenComponent*>> shadowSeq, realSeq;
-    if (g_verifyOn) shadowSeq = ShadowAssignSequence(needs, uvScale);
+    if (g_verifyOn) shadowSeq = ShadowAssignSequence(needs, s.idle, s.costs, uvScale);
 
     int assignedTotal = 0;
 
@@ -554,8 +669,8 @@ void PathGraph::AssignCitizens() {
         pq.erase(pq.begin());
         NeedEntry& e = needs[ni];
 
-        CitizenComponent* citizen = e.best().citizen;   // nearest available laborer
-        const IdleKey citizenKey = e.best().Key();
+        const int32_t rank = table.BestRank(ni);
+        CitizenComponent* citizen = s.idle[rank].key.ptr;   // nearest available laborer
         if (g_verifyOn) realSeq.emplace_back(ni, citizen);
         WorkPlaceComponent* wp = e.workplaceComp;
         Profession*      reqProf  = wp->profession;   // +0x48
@@ -573,8 +688,9 @@ void PathGraph::AssignCitizens() {
         // (= the citizen's post-assignment +0x1f0), which is what we look up here.
         auto pit = profNeed.find(profKey(c->profession));
         if (pit != profNeed.end() && --pit->second == 0) profNeed.erase(pit);
-        idle.erase(citizenKey);
+        table.Remove(rank);
         e.remaining -= 1;
+        if (e.remaining == 0) table.Close(ni);   // retail: remaining != 0 (0x1400d5b05)
         ++assignedTotal;
 
         // Remove the now-employed citizen from EVERY need's candidate set; re-score
@@ -584,19 +700,17 @@ void PathGraph::AssignCitizens() {
         // returned 0) walks the tree for the citizen (0x1400d5bb8): the same node the
         // citizen scan below finds. The re-query is always a tree hit (Phase 3 queried
         // every idle citizen x need pair this call), so it changes nothing. The citizen
-        // has just left `idle`; a need loses it lazily, and its best changes only
-        // when the citizen was its head (Advance moves head to the next live one).
-        for (size_t f = 0; f < needs.size(); ++f) {
-            NeedEntry& nf = needs[f];
-            if (nf.remaining == 0) continue;   // retail: remaining != 0 (0x1400d5b05)
-            const bool wasBest = nf.best().citizen == citizen;
-            if (wasBest) {
-                // Erase the key nf is queued under, scored from the best it was queued
-                // with (0x1400d5c50), then re-insert with the new best's score.
-                pq.erase(NeedQueue::Key{ nf.score(uvScale), f });
-                nf.Advance(idle);
-                pq.insert(NeedQueue::Key{ nf.score(uvScale), f });
-            }
+        // has just left the table; a need loses it lazily, and its best changes only
+        // when the citizen was its first (Advance finds the next live one). A need with
+        // no seat left is closed: its BestRank is no citizen's.
+        for (size_t f = 0; f < needCount; ++f) {
+            if (table.BestRank(f) != rank) continue;
+            // Erase the key the need is queued under, scored from the best it was queued
+            // with (0x1400d5c50), then re-insert with the new best's score.
+            const NeedEntry& nf = needs[f];
+            pq.erase(NeedQueue::Key{ nf.score(table.BestCost(f), uvScale), f });
+            table.Advance(f);
+            pq.insert(NeedQueue::Key{ nf.score(table.BestCost(f), uvScale), f });
         }
     }
 
@@ -608,12 +722,12 @@ void PathGraph::AssignCitizens() {
     }
 
     // ---------- Phase 5B: cleanup — clear workplace of leftover idle laborers ----------
-    while (!profNeed.empty() && !idle.empty()) {
+    for (int32_t first = table.FirstIdle(); !profNeed.empty() && first >= 0; first = table.FirstIdle()) {
         // Both are the leftmost node of their tree: the walks before 0x1400d5e05 follow the
         // profession map down +0x18 (the `key < node` side) and the idle set down +0x10.
         const ProfKey     keyT = profNeed.begin()->first;   // smallest profession key
         Profession*       key  = keyT.ptr;
-        CitizenComponent* c    = idle.begin()->ptr;          // smallest idle citizen key
+        CitizenComponent* c    = s.idle[first].key.ptr;      // smallest idle citizen key
 
         if (c->profession != key ||
             c->workplace != nullptr) {
@@ -632,7 +746,7 @@ void PathGraph::AssignCitizens() {
             c->SetWorkplace(nullptr);   // 0x140111ee0
             c->profession = key;
         }
-        idle.erase(idle.begin());
+        table.Remove(first);
         auto pit = profNeed.find(keyT);
         if (pit != profNeed.end() && --pit->second == 0) profNeed.erase(pit);
     }
