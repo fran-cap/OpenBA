@@ -85,6 +85,7 @@
 #include "object/Internal.h"
 #include "object/External.h"
 #include "object/external_set.h"     // block PATHINDEX: rtresset::IndexClear
+#include "object/reference_slots.h"  // NOT RETAIL: CACHE_OBJECT.md
 #include "system/string_internal.h"
 #include "system/MemoryAllocator.h"   // B3R: rtalloc::FreeLockedIgnoringSelf (0x180009c30)
 
@@ -420,6 +421,7 @@ void RtObject_ExternalFactory_Dtor(::Object::ExternalFactory* self) {
     PathStackArrayDtor(&f->_pathStack);                           // this + 0x30
 
     RtObject::ReferenceSet& refs = f->_references;               // this + 0x20
+    RtObject::ExternalReferenceSlots().Clear();   // NOT RETAIL (reference_slots.h): its nodes go next
     ReferenceSubtreeFree(&refs, refs._root);
     refs._root  = nullptr;
     refs._count = 0;

@@ -45,6 +45,7 @@
 #include "system/string_internal.h"
 #include "object/external_set.h"        // block PATHINDEX: rtresset::IndexedFind
 #include "collection/fold_index.h"
+#include "object/reference_slots.h"     // NOT RETAIL: GetPathForReferenceId's array (CACHE_OBJECT.md)
 #include "object/type_rows.h"           // NOT RETAIL: FindNext's list per type (CACHE_OBJECT.md)
 
 namespace RtObject {
@@ -357,7 +358,15 @@ System::Filename* RtObject_ExternalFactory_GetPathForReferenceId(const ExternalF
     // 0x1800bf1f4..0x1800bf217: the descent from `_references._root` (+0x20),
     // SIGNED compares (`JL` / `JGE`), the order the insert built the tree in
     // (review F-172: the port compared unsigned and missed ids >= 0x80000000).
-    ReferenceSet::Node* n = ::Object::detail::ReferenceFind(self->_references._root, id);
+    //
+    // NOT RETAIL in front of it (reference_slots.h): the table's ids are 1..N, so an array
+    // entry is the same node. The debug exe descends behind every entry and compares.
+    const ReferenceSet::Node* n = ExternalReferenceSlots().Find(id);
+    if (n == nullptr || OPENBA_PATHINDEX_CHECK) {
+        const ReferenceSet::Node* const slot = n;
+        n = ::Object::detail::ReferenceFind(self->_references._root, id);
+        Collection::FoldIndex::Check("references", "(by id)", slot != nullptr, slot, n);
+    }
 
     // `ret` is the hidden return slot in both arms — raw bytes, so placement.
     if (n != nullptr) {

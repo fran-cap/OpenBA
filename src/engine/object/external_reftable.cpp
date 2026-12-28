@@ -86,6 +86,7 @@
 #include "io/Stream.h"       // IO::Stream: _encoding / _direction, the Serializer ctor
 #include "object/External.h"
 #include "object/key_order_cursor.h"      // NOT RETAIL: the read arm's search (CACHE_OBJECT.md)
+#include "object/reference_slots.h"       // NOT RETAIL: `_references` by id (CACHE_OBJECT.md)
 #include "system/string_internal.h"
 #include "rt_libm.h"      // B3R: rtcrt::StrICmp (0x18007eefc)
 
@@ -153,6 +154,12 @@ void RtObjectExternalRefTableSummary();
 
 namespace RtObject {
 
+// NOT RETAIL (reference_slots.h). Never destroyed, as the tree's other indexes (external_set.cpp).
+ReferenceSlots& ExternalReferenceSlots() {
+    static ReferenceSlots* const slots = new ReferenceSlots();
+    return *slots;
+}
+
 void RtObject_ExternalFactory_SerializeReferenceTable(ExternalFactory* self,
                                                       ::IO::Stream* stream) {
     ++g_c.calls;
@@ -166,6 +173,7 @@ void RtObject_ExternalFactory_SerializeReferenceTable(ExternalFactory* self,
     // that passed the factory would be relying on that.
     RtObject::ReferenceSet& refs = self->_references;   // this + 0x20
     if (refs._root) ++g_c.teardownNonEmpty;
+    ExternalReferenceSlots().Clear();   // NOT RETAIL (docs/extensions/handins/CACHE_OBJECT.md)
     RtObjFactoryDtor::ReferenceSubtreeFree(&refs, refs._root);
     refs._root  = nullptr;                       // 1800bcb90, qword
     refs._count = 0;                             // 1800bcb94, DWORD
@@ -228,6 +236,9 @@ void RtObject_ExternalFactory_SerializeReferenceTable(ExternalFactory* self,
                 rtrefset::Node* outSlot = nullptr;   // [RBP-0x20]
                 rtrefset::Insert(reinterpret_cast<rtrefset::Set*>(&refs), &outSlot, &key,  // CAST-OK: elem_stride
                                  &keyPath);
+                // NOT RETAIL (docs/extensions/handins/CACHE_OBJECT.md).
+                ExternalReferenceSlots().Insert(
+                    id, reinterpret_cast<const RtObject::ReferenceSet::Node*>(outSlot));   // CAST-OK: elem_stride
             }                                    // 1800bcc6b — keyPath's release
 
             // Temporary B: a SECOND AddRef'd alias, normalised again, then
