@@ -68,6 +68,7 @@
 #include "Game/exe_constants.h"
 #include "Game/terrain_sidecar.h"     // [terrain sidecar] NoteWrite after the +0x29 store
 #include "Game/cell_stamp.h"   // AMBMEMO: CellStamp::NoteWrite after a cell store
+#include "Game/cell_rect.h"    // CACHE_COMPS: StampCellRefs' walk, row by row
 #include "ext/item_limits/item_limits.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/ITEMLIMITS.md): ext.item_limits
 #include "ext/map_overlays/map_overlays.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPOVERLAYS.md): ext.map_overlays
 
@@ -707,12 +708,9 @@ uint64_t Map::StampCellRefs(int x, int y, int w, int h, ComponentDescription* re
     const int dim = map->size;
     // +0x10 of a cell is its owner ref.
     MapCell* cells = map->cells._data;   // [RCX+0x80], read with no test (0x14009f7cd)
-    for (int64_t dx = 0; dx < w; ++dx) {
-        for (int64_t dy = 0; dy < h; ++dy) {
-            const int64_t cell = (dy + y) * dim + x + dx;
-            cells[cell].lastGrownDescription = ref;
-        }
-    }
+    // Retail stores to every cell, x outside, y inside. Row by row here, and only a cell that
+    // differs is stored to: the same memory (Game/cell_rect.h, CACHE_COMPS).
+    CellRect::StampIdentity(cells, dim, x, y, w, h, ref);
     return 0;
 }
 
