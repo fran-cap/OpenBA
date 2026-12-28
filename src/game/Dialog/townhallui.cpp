@@ -62,6 +62,9 @@
 #include "Component/WorkComponent.h"   // X::TypeId() (B.3.9 CG2)
 #include "Entity/ComponentEntity.h"
 #include "Component/citizen_walk.h"   // PERF CACHE_DIALOGS: the citizen loops' prefetches
+#include "Dialog/town_inventory.h"    // PERF CACHE_DIALOGS: UpdateAll's finds and node memo
+#include "Object/type_cache.h"        // TypeCache::TypeOf
+#include "stress_harness.h"           // g_verifyOn / StressHarness_Verify (COMPPROF=4)
 #include "Object/factory_registration.h"
 #include <cstddef>
 #include "Dialog/exe_bodies.h"
@@ -1391,8 +1394,9 @@ void TownHallUI::UpdateInventory() {
 
             // Check if the workplace accepts workers (workplace+0x50 != 0)
             if (workplaceComp->isAccepting != 0) {
-                // Find WorkPlaceComponent again to get the WorkComponent
-                WorkPlaceComponent* workplaceComp2 = entity->FindComponent<WorkPlaceComponent>();
+                // Retail finds the WorkPlaceComponent again to get the WorkComponent (PERF
+                // CACHE_DIALOGS: nothing is written in between, so it is the one above)
+                WorkPlaceComponent* workplaceComp2 = workplaceComp;
 
                 // Get parent entity (workplace+0x10)
                 ComponentEntity* parentEntity = workplaceComp2->_entity.Get();
@@ -1470,6 +1474,38 @@ void TownHallUI::UpdateInventory() {
     }
 }
 
+// A building's StorageComponent (null when it has none) and the counter its stock goes to, as
+// UpdateAll finds them.
+static StorageComponent* TownHall_FindStorageRetail(ComponentEntity* entity, int* counterIndex) {
+    // Find StorageComponent (DAT_1401c7e78)
+    StorageComponent* storage = entity->FindComponent<StorageComponent>();
+
+    // Find ResidenceComponent (DAT_1401c7cf0)
+    ResidenceComponent* home = entity->FindComponent<ResidenceComponent>();
+
+    if (home != nullptr) {
+        *counterIndex = 2; // a home (the "Items in Homes" column)
+    } else {
+        // Check for TradeComponent (DAT_1401c4b80)
+        TradeComponent* building = entity->FindComponent<TradeComponent>();
+        if (building != nullptr)
+            *counterIndex = 1; // a trading post
+        else
+            *counterIndex = 0; // storage
+    }
+    return storage;
+}
+
+// PERF CACHE_DIALOGS: the same answers from one pass over the component array.
+static StorageComponent* TownHall_FindStorage(ComponentEntity* entity, int* counterIndex) {
+    const TownInventory::Parts parts = TownInventory::FindParts(
+        entity->_components._size, StorageComponent::TypeId(), ResidenceComponent::TypeId(), TradeComponent::TypeId(),
+        [entity](int i) { return TypeCache::TypeOf(entity->_components[i].Get()); });
+    *counterIndex = parts.residence >= 0 ? 2 : (parts.trade >= 0 ? 1 : 0);
+    if (parts.storage < 0) return nullptr;
+    return static_cast<StorageComponent*>(entity->_components[parts.storage].Get());
+}
+
 // ============================================================
 // TownHallUI::UpdateAll (0x14007d590)
 // ============================================================
@@ -1520,25 +1556,21 @@ void TownHallUI::UpdateAll() {
     // Phase 3: For each collected entity, find components and update BST counters
     ComponentEntity** entities = entityArr.GetData();
     int entityCount = entityArr.GetSize();
+    // PERF CACHE_DIALOGS (Dialog/town_inventory.h): the finds as one pass, each material's node kept
+    // for this call. The loop writes only the nodes' counts.
+    TownInventory::NodeMemo<ComponentDescription, InventoryNode> nodes;
+    const auto findNode = [this](const ComponentDescription* key) { return InvBST_Find(invBST.root, key); };
     for (int i = 0; i < entityCount; i++) {
+        TownInventory::PrefetchParts(entities, i, entityCount);
         ComponentEntity* entity = entities[i];
 
-        // Find StorageComponent (DAT_1401c7e78)
-        StorageComponent* storage = entity->FindComponent<StorageComponent>();
-
-        // Find ResidenceComponent (DAT_1401c7cf0)
-        ResidenceComponent* home = entity->FindComponent<ResidenceComponent>();
-
         int counterIndex; // which of the 3 counters to increment
-        if (home != nullptr) {
-            counterIndex = 2; // a home (the "Items in Homes" column)
-        } else {
-            // Check for TradeComponent (DAT_1401c4b80)
-            TradeComponent* building = entity->FindComponent<TradeComponent>();
-            if (building != nullptr)
-                counterIndex = 1; // a trading post
-            else
-                counterIndex = 0; // storage
+        StorageComponent* storage = TownHall_FindStorage(entity, &counterIndex);
+        if (g_verifyOn) {   // COMPPROF=4: against retail's three finds
+            int retailIndex;
+            StorageComponent* const found = TownHall_FindStorageRetail(entity, &retailIndex);
+            StressHarness_Verify("TownHallParts", found == storage && retailIndex == counterIndex,
+                                 entity->_entityId);
         }
 
         // Iterate StorageComponent resource entries
@@ -1551,7 +1583,8 @@ void TownHallUI::UpdateAll() {
             int resourceQty = items[r]._count;
 
             // Look up resource entity in invBST
-            InventoryNode* bstNode = InvBST_Find(invBST.root, resourceEntity);
+            InventoryNode* bstNode = nodes.Get(resourceEntity, findNode);
+            if (g_verifyOn) StressHarness_Verify("TownHallNode", bstNode == findNode(resourceEntity), r);
             if (bstNode) {
                 // Increment the appropriate counter
                 bstNode->counts[counterIndex] += resourceQty;
