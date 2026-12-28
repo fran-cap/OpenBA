@@ -16,7 +16,7 @@
 //                  cemeterycomponent.cpp, citizen_lifeevent_handler.cpp,
 //                  pasturecomponent.cpp, pasturecomponent_states.cpp,
 //                  quarrycomponent_deform.cpp, keystone_a_removalcalcpath.cpp,
-//                  resourceproducecomponent_states.cpp
+//                  resourceproducecomponent_states.cpp, terraformcomponent.cpp
 //   blocker +0x00  Map::StampFootprint (keystone_a_zone.cpp, 0x14009d360)
 //   occupant +0x08 MapComponent_overlay_dc20 / CreateNaturalResource_impl_dee0
 //                  (keystone_a_map.cpp), StartTown_UnmarkResourceCellGrid (starttown.cpp),

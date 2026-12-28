@@ -12,14 +12,14 @@
 // Sync rules (the whole risk of a shadow copy is a stale byte):
 //   * The mirror is keyed on the cell-array BASE POINTER and count: a new grid (new
 //     game, load-time resize) rebuilds it on the next read.
-//   * Every store to a cell's +0x29 calls NoteWrite(cellPtr) right after -- the eight
+//   * Every store to a cell's +0x29 calls NoteWrite(cellPtr) right after -- the ten
 //     single-cell writers: action_pf_roots_road.cpp, cemeterycomponent.cpp,
 //     citizen_lifeevent_handler.cpp (Cemetery_SpawnTombstone_6a90),
 //     pasturecomponent_states.cpp, pasturecomponent.cpp (PastureComponent::OnEvent's
 //     pointer-alias store), quarrycomponent_deform.cpp, keystone_a_removalcalcpath.cpp,
-//     resourceproducecomponent_states.cpp
+//     resourceproducecomponent_states.cpp, terraformcomponent.cpp (two stores)
 //     (the tombstone and the pasture-state writer were missing until PERFXEXT, the
-//     pasture OnEvent writer until AMBMEMO). Bulk rewrites (worldgen classify maptilegrid.cpp, the stream load
+//     pasture OnEvent writer until AMBMEMO, the terraform pair until ZONEFILL). Bulk rewrites (worldgen classify maptilegrid.cpp, the stream load
 //     gamegrid_serialize.cpp) call Invalidate(); CopyMapCell / ZeroMapCell only run inside
 //     the array's own resize, which moves the base or the count.
 //   * BANISHED_STRESS_COMPPROF=4 (g_verifyOn, src/diag/stress_harness.h) makes every hot
@@ -47,6 +47,11 @@ inline uint8_t Get(const MapCell* cells, int count, int idx) {
         return g_mirror[idx];
     return GetSlow(cells, count, idx);
 }
+
+// ZONEFILL: the whole mirror for a reader of every cell, built if need be. Null = no memory.
+const uint8_t* Types(const MapCell* cells, int count);
+// Counts Invalidate() calls: the cell array was rewritten or freed since an older value.
+uint32_t Generation();
 
 // Call right AFTER storing cellPtr->terrainType; copies the new byte into the mirror.
 void NoteWrite(const MapCell* cellPtr);

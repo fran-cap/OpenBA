@@ -36,6 +36,8 @@
 #include "Game/WorldGeometry.h"
 #include "Action/PathAvl.h"           // AvlInsert28 (0x14001a4f0), AvlTreeHead, AvlNode28
 #include "Game/Map.h"
+#include "Game/terrain_sidecar.h"   // TerrainSidecar::NoteWrite after a terrain type store
+#include "Game/cell_stamp.h"        // AMBMEMO: CellStamp::NoteWrite after a cell store
 #include "Game/exe_constants.h"
 
 // ============================================================
@@ -265,6 +267,8 @@ void TerraformComponent::ApplyFootprint() {
 
             map->zonesStale |= 1;
             *type = PathType::Unusable;
+            TerrainSidecar::NoteWrite(&map->cells.GetData()[idx]);   // [terrain sidecar] mirror (missing until ZONEFILL)
+            CellStamp::NoteWrite(&map->cells.GetData()[idx]);        // [AMBMEMO] cell write clock
             map->regionGraph->MarkCellDirty(
                 idx % map->size, idx / map->size);   // 0x1400a8c90 (Pf_FineCellDirty_a8c90's body)
             // 0x1400a6fe0 reads the cell and the type (EDX, R8D) only.
@@ -389,6 +393,8 @@ void TerraformComponent::OnRemove() {
 
             // Set tile type to PathType::Walkable (10)
             *type = PathType::Walkable;
+            TerrainSidecar::NoteWrite(&map->cells.GetData()[tileIndex]);   // [terrain sidecar] mirror (missing until ZONEFILL)
+            CellStamp::NoteWrite(&map->cells.GetData()[tileIndex]);        // [AMBMEMO] cell write clock
 
             // Mark the cell dirty if the old type was zoneless
             if (wasZoneless) {

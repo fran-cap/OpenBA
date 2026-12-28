@@ -19,6 +19,7 @@
 #include "Game/WorldGeometry.h"
 #include "Action/PathSearch.h"
 #include "Action/PathAvl.h"
+#include "Action/zone_fill.h"      // ZONEFILL: the zone flood on dense arrays (NOT RETAIL, same labels)
 #include "Game/terrain_sidecar.h"
 #include "stress_harness.h"   // PFBENCH: PfMainTimer (ph_fillzones_ms; stress harness only)
 #include "Work/exe_bodies.h"       // WorkBST_BSTRemove_a6e0
@@ -27,6 +28,7 @@
 #include <cstring>
 #include "math/Math.h"
 #include <cstdint>
+#include <vector>
 #include "Component/still_terrain.h"   // STILLTERRAIN: StillTerrain::Bump (the terrain epoch)
 #include "Game/cell_stamp.h"   // AMBMEMO: CellStamp::NoteWrite after a cell store
 #include "cell_trace.h"   // red square: BANISHED_CELL_TRACE (src/diag/cell_trace.h)
@@ -56,8 +58,10 @@ inline float RdataF(uint32_t bits) { float f; std::memcpy(&f, &bits, sizeof f); 
 // index: uVar2 below) and R8D (0x14009c520 = R14W, the zone id: sVar6 below) before
 // reading them -- they are its locals, initialised exactly there -- and never touches R9.
 // ============================================================
-void Map::FillZones() {
-    PfMainTimer pfTimer(PF_MAIN_FILLZONES);   // [PFBENCH] one g_pfProfOn branch when the harness is off
+// The body. FillZones below runs it only when the dense fill cannot stand in for it.
+static void FillZonesRetail(Map& map) {
+    MapCellArray& cells = map.cells;
+    uint8_t& zonesStale = map.zonesStale;
     uint uVar1;
     uint64_t uVar2;
     int64_t lVar4;
@@ -85,7 +89,7 @@ void Map::FillZones() {
                 if (((1 << (static_cast<uint8_t>(Ext::WalkOnIce::TypeOf(cells.GetData()[uVar5])) & 0x1f) &
                       Bits(PathBits::Walk)) != 0) &&
                     (static_cast<short>(cells.GetData()[uVar5].zone) == 0)) {
-                    FillZone(static_cast<uint32_t>(static_cast<int>(uVar2)), static_cast<uint16_t>(sVar6));   // 0x14009c170
+                    map.FillZone(static_cast<uint32_t>(static_cast<int>(uVar2)), static_cast<uint16_t>(sVar6));   // 0x14009c170
                     sVar6 = sVar6 + 1;
                 }
                 uVar5 = uVar5 + 1;
@@ -94,6 +98,89 @@ void Map::FillZones() {
             } while (lVar4 != 0);
         }
     }
+}
+
+// ============================================================
+// ZONEFILL (NOT RETAIL, the same zones; docs/extensions/handins/ZONEFILL.md)
+// ============================================================
+// Map::FillZones on dense arrays (zone_fill.h). MapCell::zone stays what every reader reads.
+// The labels of the last fill are kept, and only the cells whose zone changed are written.
+namespace {
+
+struct ZoneLabels {
+    std::vector<uint8_t>  walk;      // per cell: retail's fill may zone it
+    std::vector<uint16_t> next;      // the labels being made
+    std::vector<uint16_t> written;   // what cells[].zone holds, while the three keys match
+    std::vector<int32_t>  work;
+    const MapCell* base       = nullptr;
+    int32_t        count      = 0;
+    uint32_t       generation = 0;   // TerrainSidecar::Generation: a bulk rewrite of the cells
+};
+ZoneLabels g_zoneLabels;   // main thread only, as the fill
+
+// False when the dense fill does not cover this map; the caller then runs retail's.
+bool FillZonesDense(Map& map) {
+    MapCell* const cells = map.cells.GetData();
+    const int32_t  count = map.cells.GetSize();
+    // A loaded array may be longer than size * size (Map::CellsCoverSize).
+    if (map.size <= 0 || static_cast<int64_t>(map.size) * map.size != count) return false;
+    const uint8_t* const types = TerrainSidecar::Types(cells, count);
+    if (types == nullptr) return false;
+    // ext.walk_on_ice: a frozen lake cell reads as walkable (Ext::WalkOnIce::TypeOf).
+    const uint8_t* const frozen = Ext::WalkOnIce::g_frozen;
+    if (frozen != nullptr && (Ext::WalkOnIce::g_base != cells || Ext::WalkOnIce::g_count != count)) return false;
+
+    ZoneLabels& z = g_zoneLabels;
+    z.walk.resize(static_cast<size_t>(count));
+    z.next.resize(static_cast<size_t>(count));
+    for (int32_t i = 0; i < count; ++i)
+        z.walk[i] = static_cast<uint8_t>(((1u << (types[i] & 0x1f)) & Bits(PathBits::Walk)) != 0);
+    if (frozen != nullptr) {
+        static_assert((Bits(PathBitOf(Ext::WalkOnIce::kFrozenType)) & Bits(PathBits::Walk)) != 0);
+        for (int32_t i = 0; i < count; ++i)
+            if (frozen[i] != 0) z.walk[i] = 1;
+    }
+    ZoneFill::Label(z.walk.data(), map.size, z.next.data(), z.work);
+
+    const uint32_t generation = TerrainSidecar::Generation();
+    const bool known = z.base == cells && z.count == count && z.generation == generation;
+    if (g_verifyOn) {
+        // COMPPROF=4: retail's fill writes the cells; both the labels and what the last fill
+        // left there must agree with them. Detail = the first cell that does not.
+        int32_t stale = -1;
+        for (int32_t i = 0; known && i < count && stale < 0; ++i)
+            if (cells[i].zone != z.written[i]) stale = i;
+        StressHarness_Verify("ZoneFillWritten", stale < 0, stale < 0 ? 0 : stale);
+        map.zonesStale = 1;
+        FillZonesRetail(map);
+        int32_t wrong = -1;
+        for (int32_t i = 0; i < count; ++i) {
+            if (wrong < 0 && cells[i].zone != z.next[i]) wrong = i;
+            z.next[i] = cells[i].zone;
+        }
+        StressHarness_Verify("ZoneFill", wrong < 0, wrong < 0 ? 0 : wrong);
+    } else {
+        for (int32_t i = 0; i < count; ++i)
+            if (!known || z.next[i] != z.written[i]) cells[i].zone = z.next[i];
+    }
+    z.written.swap(z.next);
+    z.base       = cells;
+    z.count      = count;
+    z.generation = generation;
+    return true;
+}
+
+}  // namespace
+
+void Map::FillZones() {
+    PfMainTimer pfTimer(PF_MAIN_FILLZONES);   // [PFBENCH] one g_pfProfOn branch when the harness is off
+    if (zonesStale == 0) return;
+    if (FillZonesDense(*this)) {
+        zonesStale = 0;
+        return;
+    }
+    g_zoneLabels.base = nullptr;   // the cells are written behind the kept labels
+    FillZonesRetail(*this);
 }
 
 
