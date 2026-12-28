@@ -87,6 +87,7 @@
 #include "Game/Map.h"   // m_game's class (B.4 GAME-a)
 #include "Entity/CitizenBehavior.h"         // B4 GAME-a: CitizenBehavior::Serialize / PostLoad
 #include "Game/citizenlist_bounds.h"   // review S-008: the saved residence cells PostLoad files
+#include "Game/town_roster.h"   // PERF (CACHE_CITIZENS): the citizen and residence flags
 #include <cstdio>
 #include "collection/Collection.h"
 #include "Component/LivestockComponent.h"
@@ -475,6 +476,7 @@ void CitizenBehavior::Serialize(IO::Stream& stream) {
     SerializeIBPArray(residences, ser, ComponentEntity::TypeId());
     SerializeIBPArray(healers, ser, HealerComponent::TypeId());
     SerializeIBPArray(citizens, ser, CitizenComponent::TypeId());
+    if (SerializerLoading(ser)) TownRoster::Invalidate();   // PERF (CACHE_CITIZENS)
 
     // Unconditional TREE #1: 0x140017a40, its keys ExternalPtr<Profession> (0x140018020; B7 LX2).
     SerializeCompRefTree<Profession>(workplacesByProfession, ser);   // 0x140017a40 -> 0x140018020 (Profession)

@@ -34,6 +34,7 @@
 #include "Component/BuildingState.h"          //   the answer event ids (BuildingEvent)
 #include "Entity/EntityList.h"                //   the master entity array (town hall scan)
 #include "Game/Calendar.h"                    //   the month of the year
+#include "Game/town_roster.h"   // PERF (CACHE_CITIZENS): the citizen and residence flags
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -661,6 +662,7 @@ bool ProbeCase(const char* label, CitizenComponent* seeker, CitizenComponent* ca
     const CitizenDescription* d = seeker->description;            // +0x288
     const float saved = cand->age;
     cand->age = candAge;
+    TownRoster::NoteCitizen(cand);   // PERF (CACHE_CITIZENS): an age set outside Update
     CitizenComponent* got = seeker->FindSpouse();                 // 0x14010fe40
     bool ok = expectCand ? got == cand : got != cand;
     if (got != nullptr) {
@@ -674,6 +676,7 @@ bool ProbeCase(const char* label, CitizenComponent* seeker, CitizenComponent* ca
                  candAge - seeker->age, got == cand ? "THE CANDIDATE " : "", static_cast<void*>(got),
                  got ? got->age : 0.0f, ok ? "ok" : "WRONG");
     cand->age = saved;
+    TownRoster::NoteCitizen(cand);
     return ok;
 }
 
@@ -701,6 +704,7 @@ void SpouseProbe(int frameNum) {
     const float w = d->marriageRange;
     const float savedSeeker = seeker->age;
     seeker->age = d->marriageAge + w + 2.0f;
+    TownRoster::NoteCitizen(seeker);
     const float a = seeker->age;
     std::fprintf(stderr, "[SpouseProbe] frame %d: seeker %p (gender %d) candidate %p (gender %d); "
                  "marriageAge(+0x48) %.2f window(+0x4c) %.2f\n", frameNum, static_cast<void*>(seeker),
@@ -711,6 +715,7 @@ void SpouseProbe(int frameNum) {
     ok = ProbeCase("older, inside", seeker, cand, a + w * 0.5f, true) && ok;
     ok = ProbeCase("younger, inside", seeker, cand, a - w * 0.5f, true) && ok;
     seeker->age = savedSeeker;
+    TownRoster::NoteCitizen(seeker);
     std::fprintf(stderr, "[SpouseProbe] %s frame %d: the age window holds in both directions\n",
                  ok ? "PASS" : "FAIL", frameNum);
     std::fflush(stderr);
@@ -785,6 +790,7 @@ void SpouseOrganic(int frameNum) {
         husbandOfB->HandleLifeEvent(3, nullptr);
         const float w = s_widower->description->marriageRange;
         s_widow->age = s_widower->age + w + 1.0f;
+        TownRoster::NoteCitizen(s_widow);
         std::fprintf(stderr, "[SpouseOrganic] frame %d: widowed %p (gender 1, age %.2f) and %p "
                      "(gender 0, age %.2f -- set to the window %.2f + 1 above him); spouses now %p / %p\n",
                      frameNum, static_cast<void*>(s_widower), s_widower->age,
@@ -805,6 +811,7 @@ void SpouseOrganic(int frameNum) {
                          "of %.2f (window %.2f); setting her age inside it\n", frameNum,
                          frameNum - s_organicFrame, s_widow->age - s_widower->age, w);
             s_widow->age = s_widower->age + w * 0.5f;
+            TownRoster::NoteCitizen(s_widow);
             s_organicStage = OrganicStage::InsideWindow;
             s_organicFrame = frameNum;
         }

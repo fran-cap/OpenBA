@@ -55,6 +55,7 @@
 #include "Tutorial/exe_bodies.h"
 #include "Game/exe_bodies.h"   // B3R STORAGE: g_gameSettings
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
+#include "Game/town_roster.h"   // PERF (CACHE_CITIZENS): the citizen and residence flags
 #include "Game/WeatherSimulation.h"            // B4 P2 CIT-4: GameUpdateLoop::m_weather
 #include "Game/Map.h"                          // B4 P2 CIT-4: GameUpdateLoop::m_game cells
 #include "Game/WorkScheduler.h"                // B4 P2 CIT-4: GameUpdateLoop::m_tutorial trees
@@ -208,6 +209,7 @@ void CitizenComponent::Update(const System::Time* timeArg) {
     float agingRate = desc->agingRate;
     float newAge = age + dt_sec * agingRate;
     this->age = newAge;
+    TownRoster::NoteAge(this, adultAge, age, newAge);   // PERF (CACHE_CITIZENS)
 
     // --- Accumulate timers ---
     foodTimer._ticks += dt_ticks;        // food timer
@@ -1557,13 +1559,27 @@ ComponentEntity* CitizenComponent::FindHome(int32_t* slot, bool anyHousehold) {
         }
         return false;
     };
+    // PERF (CACHE_CITIZENS, NOT RETAIL): the same yes / no from two counts of the town roster
+    // (Game/town_roster.h). We have a home, so we are not among the homeless; and where the other
+    // homes matter ours has one slot, so we are not among the shared either: leaving ourselves
+    // out needs no test. A home without a ResidenceComponent sends the question to the walk.
+    auto rosterBails = [&]() -> bool {
+        const ResidenceComponent* ownStore = home->FindComponent<ResidenceComponent>();
+        const int homeless = TownRoster::CountCitizens(townMgr, TownRoster::kHomeless);
+        if (ownStore == nullptr || TownRoster::CountCitizens(townMgr, TownRoster::kNoStore) != 0) {
+            return prescanBails(true);
+        }
+        if (homeless != 0) return true;
+        return ownStore->residentSlots._size == 1 &&
+               TownRoster::CountCitizens(townMgr, TownRoster::kShared) != 0;
+    };
     if (home != nullptr) {
         bool bails;
         if (g_verifyOn != 0) {
             bails = prescanBails(false);
-            StressHarness_Verify("HomePrescan", bails == prescanBails(true), townMgr->citizens._size);
+            StressHarness_Verify("HomePrescan", bails == rosterBails(), townMgr->citizens._size);
         } else {
-            bails = prescanBails(true);
+            bails = rosterBails();
         }
         if (bails) return nullptr;   // LAB_140111497
     }
@@ -1586,7 +1602,26 @@ ComponentEntity* CitizenComponent::FindHome(int32_t* slot, bool anyHousehold) {
         if (mapW <= homeY) homeY = mapW - 1;
         int64_t homeCellIdx = static_cast<int64_t>(homeY * mapW + homeX);
 
-        for (int64_t entryIdx = 0; entryIdx < count; entryIdx++) {
+        // PERF (CACHE_CITIZENS, NOT RETAIL): only the residences the body below does anything for,
+        // in retail's order. For the others retail walks both component lists, finds no free
+        // household slot and goes on. The shadow asks every residence the body's own two tests.
+        if (g_verifyOn != 0) {
+            int64_t missed = -1;
+            for (int64_t i = 0; i < count; i++) {
+                const ResidenceComponent* res =
+                    townMgr->residences._data[i]->FindComponent<ResidenceComponent>();
+                bool open = false;
+                for (int slot = 0; slot < res->residentSlots._size; slot++) {
+                    open = open || res->residentSlots[slot]._size < 1;
+                }
+                open = open && (param_4 != '\0' || res->residentSlots._size < 2);
+                const bool visited = TownRoster::NextOpenResidence(townMgr, static_cast<int>(i), anyHousehold) == i;
+                if (open != visited) missed = i;
+            }
+            StressHarness_Verify("HomeScan", missed < 0, missed);
+        }
+        for (int64_t entryIdx = TownRoster::NextOpenResidence(townMgr, 0, anyHousehold); entryIdx < count;
+             entryIdx = TownRoster::NextOpenResidence(townMgr, static_cast<int>(entryIdx) + 1, anyHousehold)) {
             ComponentEntity* entry = townMgr->residences._data[entryIdx].Get();  // local_98
 
             Component* resComp = FindEntityComp(entry, ResidenceComponent::TypeId());   // 0x1401c7cf0
@@ -2222,6 +2257,7 @@ char CitizenComponent::TryEnrolInSchool(AttendanceComponent* exclude) {
             // exe 0x140003110 IS Collection::Array<void*>::SetSize(n, fill) (kSpec_PtrZero).
             found->queue.SetSizeFill(found->queue._size + 1, &keyIBP);
             school = found;
+            TownRoster::NoteCitizen(this);   // PERF (CACHE_CITIZENS)
             hasBeenSchooled = true;
             return 1;
         }

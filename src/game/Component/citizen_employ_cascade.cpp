@@ -28,6 +28,7 @@
 #include <new>
 #include "object/TypeInfo.h"
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
+#include "Game/town_roster.h"   // PERF (CACHE_CITIZENS): the citizen and residence flags
 #include "Object/factory_registration.h"   // ::Object::GetTypeIdByName
 #include <cstdint>
 #include <cstdio>
@@ -499,4 +500,5 @@ void CitizenComponent::OnAdded() {
     ref[0] = this;   // the InternalBasePtr ctor's one store
     townMgr->citizens
         .SetSizeFill(townMgr->citizens._size + 1, ref);
+    TownRoster::CitizenAdded(this);   // PERF (CACHE_CITIZENS)
 }
