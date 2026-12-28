@@ -91,11 +91,12 @@ UNIT_TEST(relocation_scan_equals_retail_on_random_towns) {
         }
         std::vector<RelocationScan::Worker> workers(rng() % 6);
         for (RelocationScan::Worker& worker : workers) {
-            worker = { rng() % kMap, rng() % 5 };
+            worker.cell = static_cast<uint32_t>(rng() % kMap);
+            worker.nodes = static_cast<uint32_t>(rng() % 5);
         }
         // At least one destination, as in the game: the search runs only while one is left.
         std::vector<uint32_t> targets(1 + rng() % 12);
-        for (uint32_t& target : targets) target = rng() % kMap;
+        for (uint32_t& target : targets) target = static_cast<uint32_t>(rng() % kMap);
         const int32_t threshold = static_cast<int32_t>(rng() % 60);
 
         Town retail = town;
