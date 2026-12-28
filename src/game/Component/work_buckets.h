@@ -9,6 +9,8 @@
 //   a job leaves one                  NoteRemove, before either changes and before the Work dies
 //   a filed Work's _workId or         InvalidateAll
 //     _queueOrder changes
+//   a Work dies and no bucket under   NoteStranded, before the Work dies
+//     its GetTarget held it
 //   the buckets are loaded or freed   DropAll
 // Work::_entity needs no call: it is set by the constructor and by the load stream only. Work::_lastRejectStep
 // needs none as long as it is only ever set to WorkScheduler::stepCount.
@@ -19,6 +21,7 @@
 #include "Work/Work.h"
 
 struct WorkSchedulerTree;   // Game/WorkScheduler.h
+struct WorkSchedulerBucketNode;   // Game/WorkSchedulerNodes.h
 
 namespace WorkBuckets {
 
@@ -36,5 +39,9 @@ void NoteInsert(const WorkSchedulerTree* bucket, Work* work);
 void NoteRemove(const WorkSchedulerTree* bucket, Work* work);
 void InvalidateAll();
 void DropAll();
+
+// The job `workId` was not in the bucket its GetTarget names: whichever bucket under `root` still has its node keeps
+// that node after the Work is freed, as in retail.
+void NoteStranded(const WorkSchedulerBucketNode* root, int32_t workId);
 
 }  // namespace WorkBuckets

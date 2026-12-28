@@ -234,7 +234,7 @@ void WorkScheduler::TaskCleanup(int taskIdx) {
                 }
             }
             if (e == nullptr) {
-                WorkBuckets::InvalidateAll();   // NOT RETAIL (CACHE_SCHED.md): filed under another profession
+                WorkBuckets::NoteStranded(professionBucketRoot, taskIdx);   // NOT RETAIL (CACHE_SCHED.md)
             }
         }
     }

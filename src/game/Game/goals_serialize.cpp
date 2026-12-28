@@ -602,6 +602,7 @@ void WorkScheduler::Serialize(IO::Stream& stream) {
                             EraseIdNode(&cNode->bucket.entries, subMatch);
                         }
                     }
+                    WorkBuckets::NoteStranded(professionBucketRoot, deadId);   // NOT RETAIL (CACHE_SCHED.md)
 
                     idTreeNode->work.DeletePtr();
                     EraseIdNode(&trees[0], idTreeNode);

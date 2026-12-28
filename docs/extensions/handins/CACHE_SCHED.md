@@ -25,18 +25,19 @@ into a copy, and after a change every stamp is read from the job. When the first
 changed a bucket, the second pass is built from the live tree as before (`BuildFlat`), from the leftmost node
 found before the first pass, as retail does.
 
-One difference, in undefined behaviour only: if a job were ever filed under a profession its `GetTarget` no longer
-answers, retail leaves a freed Work in the old bucket. The lists are then dropped and read again from the tree
-once, not at every search.
+If a job is filed under a profession its `GetTarget` no longer answers, retail frees the Work and leaves its node in the
+old bucket. That memory can become another job, whose key and entity the old bucket's searches then read. So a bucket
+with such a node is marked (`NoteStranded`) and its list is built for every search, as before this change, until the next
+load or teardown.
 
 **Writers to respect** (each calls `WorkBuckets`):
 
 | writer | call |
 |---|---|
 | `WorkScheduler::Insert`, `Rekey` (`citizenai_work_scheduler.cpp`) | `NoteInsert`, `NoteRemove`; `InvalidateAll` if a filed job is posted again |
-| `WorkScheduler::TaskCleanup` (`action_base_complete.cpp`) | `NoteRemove` before the erase; `InvalidateAll` on a miss |
+| `WorkScheduler::TaskCleanup` (`action_base_complete.cpp`) | `NoteRemove` before the erase; `NoteStranded` on a miss |
 | `WorkScheduler::PrioritizeWork` (`keystone_a_removalcalcpath.cpp`) | `InvalidateAll` (it moves `_queueOrder` of a filed job) |
-| `WorkScheduler::Serialize`, loading (`goals_serialize.cpp`) | `DropAll` |
+| `WorkScheduler::Serialize`, loading (`goals_serialize.cpp`) | `DropAll`; `NoteStranded` for a dead job it deletes |
 | `WorkScheduler::Teardown` (`gameupdateloop_teardown.cpp`) | `DropAll` |
 
 A new writer of a bucket's id tree, or of `_workId` / `_queueOrder` / `_entity` of a filed Work, must call it too. A new

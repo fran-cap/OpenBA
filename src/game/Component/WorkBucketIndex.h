@@ -53,7 +53,7 @@ public:
     ListRef Acquire(const void* bucket, int32_t count, Feed feed) {
         Slot* s = Find(bucket);
         if (s == nullptr) {
-            slots_.push_back(Slot{bucket, nullptr, 0, 0, false});
+            slots_.push_back(Slot{bucket, nullptr, 0, 0, false, false});
             s = &slots_.back();
         }
         if (!s->current || s->count != count) {
@@ -117,6 +117,20 @@ public:
         }
     }
 
+    // A job is about to die while the bucket's id tree keeps its node. From then on each search of the bucket reads
+    // the tree and its jobs again, as retail does: the dead job's memory can become another job, with another
+    // key, and nobody is told. Until DropAll.
+    void NoteStranded(const void* bucket) {
+        ++version_;
+        Slot* s = Find(bucket);
+        if (s == nullptr) {
+            slots_.push_back(Slot{bucket, nullptr, 0, 0, false, true});
+            return;
+        }
+        s->current = false;
+        s->stranded = true;
+    }
+
     // The buckets themselves are gone (a world's teardown or load): their addresses can be used again.
     void DropAll() {
         ++version_;
@@ -169,6 +183,7 @@ private:
         int32_t     count;     // the bucket tree's count the list stands for
         size_t      left;      // the entries whose job left
         bool        current;
+        bool        stranded;  // the tree holds a dead job: no list of it is kept (NoteStranded)
     };
 
     struct IdOf {
@@ -235,7 +250,7 @@ private:
         s.count = count;
         s.left = 0;
         // A dropped repeat (one job filed twice) has no entry to keep in step: such a list serves this search only.
-        s.current = build_.Size() == filed;
+        s.current = build_.Size() == filed && !s.stranded;
     }
 
     std::vector<Slot>         slots_;   // one per profession that was ever searched: about twenty

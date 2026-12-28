@@ -63,6 +63,21 @@ void DropAll() {
     Get().DropAll();
 }
 
+void NoteStranded(const WorkSchedulerBucketNode* root, int32_t workId) {
+    if (root == nullptr) {
+        return;
+    }
+    const WorkSchedulerIdNode* node = root->bucket.entries.root;
+    while (node != nullptr && node->key != workId) {
+        node = workId < node->key ? node->left : node->right;
+    }
+    if (node != nullptr) {
+        Get().NoteStranded(&root->bucket.entries);
+    }
+    NoteStranded(root->left, workId);
+    NoteStranded(root->right, workId);
+}
+
 }  // namespace WorkBuckets
 
 // ==================================================================================

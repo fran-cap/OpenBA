@@ -8,7 +8,8 @@
 // descent), then the walk of 0x1400f7b60 with the job's own stamp. The other searches through BucketIndex the way
 // Helper_sub_79b0_Kept does. Checked: every visit, its order, every stamp, every answer. A visit can change
 // the buckets and can start a search inside the search, as a job's Execute can.
-// Finished jobs stay in memory: retail's snapshot still walks them.
+// Finished jobs stay in memory: retail's snapshot still walks them. A stranded job (deleted while a bucket's id tree
+// keeps its node) gives its memory to a later post, as the game's allocator does.
 // ============================================================================
 #include "unit.h"
 #include "Component/WorkBucketIndex.h"
@@ -61,11 +62,40 @@ public:
     explicit Town(bool kept) : kept_(kept) {}
 
     int Post(int bucket, int owner, bool atOldPlace, int32_t cost) {
+        return PostJob(NewJob(), bucket, owner, atOldPlace, cost);
+    }
+
+    // The job dies and its bucket's tree keeps the node (WorkScheduler::TaskCleanup after GetTarget moved on).
+    void Strand(int serial) {
+        FakeJob* j = jobs_[static_cast<size_t>(serial)].get();
+        if (j->bucket >= 0) {
+            index_.NoteStranded(&buckets_[j->bucket]);
+            j->bucket = -1;
+            freed_.push_back(j);
+        }
+    }
+
+    // A post whose Work gets the memory of the last stranded one.
+    void PostInFreed(int bucket, int owner) {
+        if (freed_.empty()) {
+            return;
+        }
+        FakeJob* j = freed_.back();
+        freed_.pop_back();
+        j->stamp = 0;
+        PostJob(j, bucket, owner, false, 0);
+    }
+
+    FakeJob* NewJob() {
         auto job = std::make_unique<FakeJob>();
         FakeJob* j = job.get();
         j->serial = static_cast<int>(jobs_.size());
-        j->owner = &g_owners[owner];
         jobs_.push_back(std::move(job));
+        return j;
+    }
+
+    int PostJob(FakeJob* j, int bucket, int owner, bool atOldPlace, int32_t cost) {
+        j->owner = &g_owners[owner];
         j->id = nextId_++;
         if (atOldPlace) {
             while (CostTaken(cost)) {
@@ -126,6 +156,7 @@ public:
             bucket.clear();
         }
         index_.DropAll();
+        freed_.clear();
         step_ = 1;
         for (auto& j : jobs_) {
             j->stamp = 0;
@@ -289,6 +320,7 @@ private:
 
     bool kept_;
     std::vector<std::unique_ptr<FakeJob>> jobs_;
+    std::vector<FakeJob*> freed_;
     IdTree buckets_[kBuckets];
     Index index_;
     std::vector<int> log_;
@@ -394,6 +426,46 @@ UNIT_TEST(work_bucket_index_all_short_histories_search_as_retail) {
         }
     }
     CHECK_EQ(bad, 0);
+}
+
+// Histories in which jobs are stranded and their memory is posted again, in the same bucket or another one.
+UNIT_TEST(work_bucket_index_stranded_jobs_search_as_retail) {
+    int bad = 0;
+    int searches = 0;
+    for (uint32_t round = 0; round < 400; ++round) {
+        Rng rng{round * 104729u + 3u};
+        Town retail(false);
+        Town kept(true);
+        for (int e = 0; e < 120; ++e) {
+            const uint32_t op = rng.Next() % 12;
+            const uint32_t a = rng.Next();
+            const uint32_t b = rng.Next();
+            for (Town* t : {&retail, &kept}) {
+                const int jobs = t->Jobs();
+                if (op < 3 || jobs == 0) {
+                    t->Post(static_cast<int>(a % kBuckets), static_cast<int>(b % kOwners), false, 0);
+                } else if (op == 3) {
+                    t->Strand(static_cast<int>(a % static_cast<uint32_t>(jobs)));
+                } else if (op < 6) {
+                    t->PostInFreed(static_cast<int>(a % kBuckets), static_cast<int>(b % kOwners));
+                } else if (op == 6) {
+                    t->Finish(static_cast<int>(a % static_cast<uint32_t>(jobs)));
+                } else if (op == 7) {
+                    t->Step();
+                } else if (op == 8 && a % 32 == 0) {
+                    t->Reload();
+                } else {
+                    // depth 9: the visits post and finish too, but the freed memory is only used between searches
+                    t->Search(static_cast<int>(a % kBuckets), b % 3 == 0 ? &g_owners[(b >> 4) % kOwners] : nullptr,
+                              true, a ^ b, 9);
+                    ++searches;
+                }
+            }
+        }
+        bad += retail.SameState(kept) ? 0 : 1;
+    }
+    CHECK_EQ(bad, 0);
+    CHECK(searches > 10000);
 }
 
 // Posting and finishing jobs keeps the list: it is built once, not once per search.
