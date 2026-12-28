@@ -841,11 +841,6 @@ void TownHallUI::UpdateGeneral() {
     float perCitizen = (totalCitizens > 0) ? (1.0f / (float)totalCitizens) : 0.0f;
 
     for (int i = 0; i < totalCitizens; i++) {
-        // PERF CACHE_DIALOGS: hints only
-        CitizenWalk::Prefetch<offsetof(CitizenComponent, age), offsetof(CitizenComponent, health),
-                              offsetof(CitizenComponent, happiness), offsetof(CitizenComponent, clothingLevel),
-                              offsetof(CitizenComponent, education), offsetof(CitizenComponent, spouse),
-                              offsetof(CitizenComponent, description)>(town->citizens._data, i, totalCitizens);
         CitizenComponent* citizen = town->citizens._data[i].Get();
 
         float age = citizen->age;
