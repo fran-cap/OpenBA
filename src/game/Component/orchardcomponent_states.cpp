@@ -422,8 +422,13 @@ char OrchardComponent::TryHarvest(StateMachine* sm) {
     WeatherSimulation* weather = gw ? gw->m_weather : nullptr;
     if (weather && weather->temperature >= kWeatherThreshold) {
         const unsigned m = static_cast<unsigned>(OrchardCurrentMonth() - 7);
-        if (m < 5 && GetGrowth() > 0.0f)
-            return OnHarvestEvent(sm);
+        if (m < 5) {
+            if (GetGrowth() > 0.0f)
+                return OnHarvestEvent(sm);
+            // CACHE_COMPS: retail walks the slots again for the ripe test below. Nothing changed
+            // in between, and a growth that is not above 0 is not above 0.99 either.
+            return 0;
+        }
     }
     if (GetGrowth() > kRipeGrowth)
         return OnHarvestEvent(sm);
