@@ -12,6 +12,9 @@
 
 #include "Component/PopulationComponent.h"
 #include "Component/PopulationDescription.h"
+#include "Component/habitat_memo.h"   // CACHE_COMPS: Update's memo of the habitat scans
+#include "Game/cell_stamp.h"          // CACHE_COMPS: the write clock the memo is checked against
+#include "stress_harness.h"           // g_verifyOn, StressHarness_Verify (the COMPPROF=4 shadow)
 #include "Component/ComponentDescription.h"
 #include "Component/HerdComponent.h"
 #include "Component/HerdDescription.h"
@@ -417,6 +420,35 @@ void PopulationComponent::OnRemove() {
     townMgr->populations.Remove(selfRef);   // 0x140002cc0
 }
 
+// CACHE_COMPS, not retail: Update's memo of the habitat scans (Component/habitat_memo.h).
+namespace {
+
+HabitatMemo::Table& s_habitatMemo = *new HabitatMemo::Table();   // never destroyed: no exit order
+
+HabitatMemo::Entry* HabitatMemoFor(const PopulationComponent* self, const Map* map,
+                                   const PopulationDescription* desc) {
+    HabitatMemo::Key key;
+    key.cells           = map->cells.GetData();
+    key.mapSize         = map->size;
+    key.habitatDim      = self->habitatDim;
+    key.habitatCells    = self->cells._size;
+    key.block           = desc->_habitatBlock;
+    key.habitatTerrain  = desc->_habitatTerrain;
+    key.blockingTerrain = desc->_blockingTerrain;
+    key.habitatDensity  = desc->_habitatDensity;
+    key.blockedByEntity = desc->_blockedByEntity;
+    return s_habitatMemo.Use(key);
+}
+
+// COMPPROF=4 shadow: retail's scan, which leaves its own answer in the cell.
+void VerifyHabitat(PopulationComponent* self, Map* map, int idx) {
+    const int32_t remembered = self->cells[idx].density;
+    self->ScanHabitability(map, idx);
+    StressHarness_Verify("HabitatMemo", self->cells[idx].density == remembered, idx);
+}
+
+}  // namespace
+
 // [9] 0x140054070. RDX is a pointer to the elapsed System::Time (EntityList
 // bucket tick 0x1400c42af).
 // ============================================================
@@ -460,11 +492,25 @@ void PopulationComponent::Update(const System::Time* timeV) {
 
     Cell* gridData = cells._data;
 
+    // CACHE_COMPS: the answers of earlier scans, valid while no cell of the block was written.
+    HabitatMemo::Entry* const memo = HabitatMemoFor(this, terrainGrid, owner);
+    const MapCell* const mapCells = terrainGrid->cells.GetData();
+    const int block = owner->_habitatBlock;
+
     for (int i = 0; i < cellsToProcess; i++) {
         int idx = scanIndex;
 
-        // Scan habitability
-        ScanHabitability(terrainGrid, idx);
+        // Scan habitability, or take the last scan's answer when the block is as it was
+        const uint64_t stamp = CellStamp::RectStamp(mapCells, terrainGrid->size, (idx % habitatDim) * block,
+                                                    (idx / habitatDim) * block, block, block);
+        if (HabitatMemo::Stands(memo[idx], stamp)) {
+            cells[idx].density = memo[idx].density;
+            if (g_verifyOn) VerifyHabitat(this, terrainGrid, idx);
+        } else {
+            ScanHabitability(terrainGrid, idx);
+            memo[idx].clock = CellStamp::Now();   // the scan writes no map cell
+            memo[idx].density = cells[idx].density;
+        }
 
         // Clamp smoothed and minimum to density
         Cell& cellBase = gridData[idx];
