@@ -350,13 +350,6 @@ void DestroyComponent::RunStateMachine() {
 // region (0x1400a8c90) and queues a worker job (0x1400a6fe0); else applies the
 // removal (0x14009f2f0) and rebuilds the road mesh (0x1400af370). Returns bool.
 // ============================================================
-
-// NOT RETAIL (docs/extensions/handins/CACHE_ROAD.md): non-null only inside RemovalTool::CalcPath's
-// call of RemovePendingRoad. The rebuild is then recorded here, and CalcPath makes one for the
-// whole rectangle: a rebuild starts from nothing, so only the last one shows. Retail makes one per
-// cell of a cancelled road upgrade.
-static bool* s_roadMeshDue = nullptr;
-
 uint64_t Map::RemovePendingRoad(int param_2) {
     InitTypeIds();
     const AvlNode28* root = pendingRoadCells.root;
@@ -449,11 +442,7 @@ uint64_t Map::RemovePendingRoad(int param_2) {
             if (removeKind == 0xff) {
                 result = 0;
             } else {
-                if (s_roadMeshDue != nullptr) {
-                    *s_roadMeshDue = true;
-                } else {
-                    GameUpdateLoop::_singleton->m_worldGeometry->RebuildRoadMesh(this);   // 0x1400af370
-                }
+                GameUpdateLoop::_singleton->m_worldGeometry->RebuildRoadMesh(this);   // 0x1400af370
                 result = 1;
             }
         } else {
@@ -670,15 +659,6 @@ bool RemovalTool::CalcPath(int param_2, int param_3) {
     Map* local_a0 = puVar18;
     bool bVar5 = false;          // roadMeshDirty
 
-    // NOT RETAIL: the rebuild the cells so far owe (s_roadMeshDue). It is made before anything that
-    // could change what the mesh reads (the heightmap), so that it sees what retail's last one saw.
-    bool meshDue = false;
-    const auto rebuildDueMesh = [&meshDue, puVar18] {
-        if (!meshDue) return;
-        meshDue = false;
-        GameUpdateLoop::_singleton->m_worldGeometry->RebuildRoadMesh(puVar18);
-    };
-
     if ((int)uVar26 <= (int)uVar13) {
         do {
             int iVar24 = (int)uVar26;  // current row
@@ -730,9 +710,7 @@ bool RemovalTool::CalcPath(int param_2, int param_3) {
                             hit = true;
                         }
                         if (hit) {
-                            s_roadMeshDue = &meshDue;
                             uint64_t rc = piVar15->RemovePendingRoad(piVar15->size * iRow + iCol);
-                            s_roadMeshDue = nullptr;
                             if ((char)rc == 0) {
                                 bVar5 = true;
                             } else {
@@ -761,7 +739,6 @@ bool RemovalTool::CalcPath(int param_2, int param_3) {
                                         lr->_entity->FindComponent<StateMachineComponent>();
                                     // the current node's slot 2 (+0x10): PostEvent(&machine, active, 0)
                                     ControllerComponent::Controller* head = machine->stateMachine.current;
-                                    rebuildDueMesh();
                                     head->PostEvent(&machine->stateMachine,
                                                     machine->stateMachine.activeState,
                                                     SmId(BuildingEvent::Cancel));
@@ -774,7 +751,6 @@ bool RemovalTool::CalcPath(int param_2, int param_3) {
                     ComponentEntity* local_b8 = local_e8;
                     if ((char)CanRemoveBuilding(&local_b8) != 0) {
                         DestroyComponent* comp = local_e8->FindComponent<DestroyComponent>();
-                        rebuildDueMesh();
                         comp->RunStateMachine();   // 0x14011dfa0
                     }
 
@@ -823,8 +799,6 @@ bool RemovalTool::CalcPath(int param_2, int param_3) {
         // 0x1400af370 is void.
         if (bVar5)
             GameUpdateLoop::_singleton->m_worldGeometry->RebuildRoadMesh(puVar18);
-        else
-            rebuildDueMesh();
     }
 
     // FIX(lead-verify): faithful CONCAT71 — roadMesh return in the upper bytes, low byte 1.
