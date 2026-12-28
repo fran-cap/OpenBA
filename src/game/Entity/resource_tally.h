@@ -51,7 +51,8 @@ public:
 
     template <class Resolve>
     const Material& Get(const void* item, Resolve resolve) {
-        Row& row = rows_[(reinterpret_cast<uintptr_t>(item) >> 4) * 0x9E3779B1u % kRows];   // CAST-OK: ptr_int (a hash)
+        const uint32_t address = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(item) >> 4);   // CAST-OK: ptr_int (a hash)
+        Row& row = rows_[(address * 0x9E3779B1u) >> (32 - kRowBits)];
         if (row.item != item || row.count != count_) {
             row.material = resolve();
             row.item = item;
@@ -61,13 +62,13 @@ public:
     }
 
 private:
-    static constexpr size_t kRows = 128;
+    static constexpr uint32_t kRowBits = 8;
     struct Row {
         const void* item = nullptr;
         uint64_t    count = 0;   // the count it was asked in
         Material    material = kNoMaterial;
     };
-    Row      rows_[kRows];
+    Row      rows_[size_t{1} << kRowBits];
     uint64_t count_ = 0;
 };
 
