@@ -336,6 +336,7 @@ Graphics::Geometry::Geometry() {
     Geometry* const self = this;   // B.4: the class's own fields (the POD view retired)
     self->_attachParent      = nullptr;
     self->_attachNode        = -1;
+    self->_extNodeHandle     = 0;              // NOT RETAIL (scene_dirty.h)
     self->_attached._data    = nullptr;
     self->_attached._size    = 0;
     self->_attached._capacity= 0;
@@ -532,7 +533,7 @@ void Geometry::SetTransform(const Math::Transform& xf) {
     if (TransformDiffers(&_transform._current, &xf)) {
         _transform._previous = _transform._current;
         _transform._current     = xf;
-        _dirtyFlags   |= RtGraphics::kDirtyTransform | RtGraphics::kDirtyBounds;
+        MarkDirty(RtGraphics::kDirtyTransform | RtGraphics::kDirtyBounds);
         tailCall = _attached.GetSize() > 0;
     }
 
@@ -596,7 +597,7 @@ void Geometry::UpdateAttached() {
             if (TransformDiffers(&child->_transform._current, p)) {
                 child->_transform._previous = child->_transform._current;
                 child->_transform._current     = *p;
-                child->_dirtyFlags   |= RtGraphics::kDirtyTransform | RtGraphics::kDirtyBounds;
+                child->MarkDirty(RtGraphics::kDirtyTransform | RtGraphics::kDirtyBounds);
                 if (child->_attached.GetSize() > 0)
                     child->UpdateAttached();                                  // slot 4
             }
@@ -698,7 +699,7 @@ void Geometry::SetBounds(const ::Box& box) {
         _localBounds.max.y != box.max.y ||
         _localBounds.max.z != box.max.z) {
         _localBounds = box;
-        _dirtyFlags |= RtGraphics::kDirtyBounds;
+        MarkDirty(RtGraphics::kDirtyBounds);
     }
 }
 

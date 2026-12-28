@@ -475,7 +475,7 @@ void StatusIconComponent::Tick(const System::Time* /*time*/) {
     // (+0xa4/+0xa8); dirty bit 2 on change.
     float scaleVal = (float)(settings->statusIconOpacity) / 100.0f;
     if (scaleVal != _geometry._opacity) {
-        _geometry._dirtyFlags |= RtGraphics::kDirtyOpacity;
+        _geometry.MarkDirty(RtGraphics::kDirtyOpacity);
         _geometry._opacity = scaleVal;
         _geometry._opacityPrev = scaleVal;
     }

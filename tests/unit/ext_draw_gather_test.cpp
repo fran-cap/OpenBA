@@ -13,12 +13,15 @@
 //     record the gather would trust holds the live box (the "dirty epoch");
 //   * the gather order: a walk over records gives the same visible sequence as
 //     a walk over the live objects, over random worlds;
-//   * the scene table's LRU, the add log's drain and overflow.
+//   * the scene table's LRU, the add log's drain and overflow;
+//   * DIRTYSET (graphics/scene_dirty.h): the dirty table on its own, and a scripted
+//     scene cleaned twice, by the marked nodes and by the full walk: same state.
 // docs/extensions/handins/DRAWGATHER.md
 // ============================================================================
 #include "unit.h"
 #include "ext/draw_gather/gather_side.h"
 #include "ext/registry.h"
+#include "graphics/scene_dirty.h"
 #include "graphics/scene_ext.h"
 
 #include <cstring>
@@ -333,4 +336,134 @@ UNIT_TEST(ext_draw_gather_registry_row) {
     CHECK(e->cls == Ext::Class::A);
     CHECK(e->defaultOn);   // class A ships ON (DESIGN.md section 2, ruled 2026-10-18)
     CHECK(e->formatVersion == 0);
+}
+
+// DIRTYSET -- src/engine/graphics/scene_dirty.h.
+using Graphics::SceneDirtyTable;
+
+UNIT_TEST(ext_draw_gather_dirty_table_collects_marks_in_order) {
+    constexpr int kRow = 3;
+    const uint32_t chunk = SceneDirtyTable::kChunkSize;
+    SceneDirtyTable::Mark(SceneDirtyTable::Handle(kRow, 5 * chunk));   // no chunk yet: dropped, no crash
+    CHECK(!SceneDirtyTable::Marked(kRow, 5 * chunk));
+
+    const uint32_t ids[] = { 0, 7, 8, 1001, chunk - 1, chunk, 3 * chunk + 2 };   // chunk 2 stays absent
+    for (uint32_t id : ids) CHECK(SceneDirtyTable::Reserve(kRow, id));
+    for (int k = 6; k >= 0; --k) SceneDirtyTable::Mark(SceneDirtyTable::Handle(kRow, ids[k]));
+
+    std::vector<int32_t> out;
+    SceneDirtyTable::Collect(kRow, static_cast<int32_t>(3 * chunk + 3), out);
+    CHECK(out.size() == 7);
+    for (size_t k = 0; k < out.size(); ++k) CHECK(static_cast<uint32_t>(out[k]) == ids[k]);
+
+    out.clear();
+    SceneDirtyTable::Collect(kRow, 8, out);   // the count is exclusive, also inside a word
+    CHECK(out.size() == 2);
+    out.clear();
+    SceneDirtyTable::Collect(2, 5000, out);   // another scene's row is its own
+    CHECK(out.empty());
+
+    for (uint32_t id : ids) SceneDirtyTable::Unmark(kRow, id);
+    out.clear();
+    SceneDirtyTable::Collect(kRow, static_cast<int32_t>(3 * chunk + 3), out);
+    CHECK(out.empty());
+    CHECK(!SceneDirtyTable::Reserve(kRow, SceneDirtyTable::kMaxId));   // past the table: not tracked
+    SceneDirtyTable::Mark(0xffffffffu);                                // a garbage handle writes nothing
+}
+
+namespace {
+
+// ModelGeo with the engine's handle: MarkDirty's half of the contract.
+struct TrackedGeo : ModelGeo {
+    uint32_t handle = 0;
+    void Raised(uint32_t before) {
+        if (dirty != before && handle != 0) SceneDirtyTable::Mark(handle);
+    }
+};
+
+void DrainMarks(Graphics::SceneAddLog& log, int row) {
+    log.Drain([&](const Graphics::SceneAddLog::Entry& e) {
+                  SceneDirtyTable::Reserve(row, e.id);
+                  SceneDirtyTable::Mark(SceneDirtyTable::Handle(row, e.id));
+              },
+              [](bool) {});
+}
+
+}  // namespace
+
+// Two copies of one scripted scene: one cleaned by every node, one by the marked nodes
+// (draw_gather.cpp CleanNode's rule). Adds, removals, id reuse by another geometry, moves
+// in and out of the scene. The states must be the same after every Clean.
+UNIT_TEST(ext_draw_gather_marked_clean_equals_the_full_clean) {
+    constexpr int kRow = 1;
+    std::mt19937 rng(4242);
+    Graphics::SceneAddLog log;
+    ModelScene full, part;
+    part.log = &log;
+    std::vector<ModelGeo>   a(96);
+    std::vector<TrackedGeo> b(96);
+    for (ModelGeo& g : a) { std::memcpy(g.local, kBox0, sizeof(kBox0)); std::memcpy(g.world, kBox0, sizeof(kBox0)); }
+    for (ModelGeo& g : b) { std::memcpy(g.local, kBox0, sizeof(kBox0)); std::memcpy(g.world, kBox0, sizeof(kBox0)); }
+    std::vector<int> nodeOf(a.size(), -1);
+
+    long long visits = 0, live = 0;
+    for (int step = 0; step < 40000; ++step) {
+        const size_t k = rng() % a.size();
+        const uint32_t before = b[k].dirty;
+        switch (rng() % 6) {
+            case 0:
+                if (nodeOf[k] < 0) {
+                    nodeOf[k] = static_cast<int>(full.AddObject(&a[k]));
+                    CHECK(static_cast<int>(part.AddObject(&b[k])) == nodeOf[k]);
+                }
+                break;
+            case 1:
+                if (nodeOf[k] >= 0 && rng() % 4 == 0) {
+                    full.RemoveObject(static_cast<uint32_t>(nodeOf[k]));
+                    part.RemoveObject(static_cast<uint32_t>(nodeOf[k]));
+                    nodeOf[k] = -1;
+                }
+                break;
+            case 2: {
+                const float x = static_cast<float>(rng() % 50);
+                a[k].SetTransform(x);
+                b[k].SetTransform(x);
+                b[k].Raised(before);
+                break;
+            }
+            case 3: {
+                const float box[6] = { 0, 0, 0, 1.0f + static_cast<float>(rng() % 4), 1, 1 };
+                a[k].SetBounds(box);
+                b[k].SetBounds(box);
+                b[k].Raised(before);
+                break;
+            }
+            case 4: DrainMarks(log, kRow); break;   // a gather drains the log between Cleans
+            default: {
+                if (rng() % 4 != 0) break;
+                for (ModelGeo* g : full.nodes)
+                    if (g != nullptr && g->dirty != 0) g->Clean();
+                DrainMarks(log, kRow);
+                std::vector<int32_t> ids;
+                SceneDirtyTable::Collect(kRow, static_cast<int32_t>(part.nodes.size()), ids);
+                for (int32_t i : ids) {
+                    TrackedGeo* g = static_cast<TrackedGeo*>(part.nodes[static_cast<size_t>(i)]);
+                    SceneDirtyTable::Unmark(kRow, static_cast<uint32_t>(i));
+                    if (g == nullptr) continue;
+                    if (g->dirty != 0) g->Clean();
+                    g->handle = SceneDirtyTable::Handle(kRow, static_cast<uint32_t>(i));
+                    if (g->dirty != 0) SceneDirtyTable::Mark(g->handle);
+                    ++visits;
+                }
+                for (size_t j = 0; j < a.size(); ++j) {
+                    CHECK(a[j].dirty == b[j].dirty);
+                    CHECK(std::memcmp(a[j].world, b[j].world, sizeof(a[j].world)) == 0);
+                    live += nodeOf[j] >= 0;
+                }
+                break;
+            }
+        }
+    }
+    CHECK(visits > 1000);
+    CHECK(visits < live);   // and it did skip nodes
 }

@@ -43,6 +43,7 @@ void SideArray::Reserve(int32_t n) {
 void SideArray::Clear() {
     std::vector<SideRecord>().swap(_rec);
     std::vector<const void*>().swap(_owner);
+    tracked = false;
 }
 
 SideArray* SceneSides::Find(const void* scene) {
@@ -65,6 +66,12 @@ SideArray& SceneSides::Acquire(const void* scene) {
     _slots[pick].scene   = scene;
     _slots[pick].lastUse = ++_clock;
     return _slots[pick].side;
+}
+
+int SceneSides::IndexOf(const SideArray& side) const {
+    for (int i = 0; i < _n; ++i)
+        if (&_slots[i].side == &side) return i;
+    return -1;
 }
 
 void SceneSides::ForgetAll() {

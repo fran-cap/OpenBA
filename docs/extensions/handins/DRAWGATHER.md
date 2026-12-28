@@ -230,3 +230,38 @@ helpers), dispatched at the same point, so the draw items are unchanged. Part of
 (no switch of its own): the retail gather is the extension off. The counter line gains
 `fused walks/served/unused` per frame (expected 1 / 1 / 0 with the sun drawing its map, 0 / 0 / 0 on
 an `ext.staggered_passes` held frame).
+
+## 11. DIRTYSET: Clean visits only the dirty nodes
+
+Section 1.1's `Scene::Clean` row is one scattered Geometry line per live node per frame, about 3 MB for
+49k nodes, to find the few thousand that are dirty. On a CPU with 96 MB of L3 that is free. On 4 to 12 MB
+it goes to RAM every frame and evicts the walk's working set as it goes.
+
+`src/engine/graphics/scene_dirty.h` keeps one byte per node id for each held scene. The invariant: a live
+node whose `_dirtyFlags != 0` is marked. A spurious mark is harmless, because a visit makes retail's test.
+
+| who | what |
+|---|---|
+| `Geometry::MarkDirty(bits)` | the one way code outside `Geometry::Clean` raises a dirty bit: `_dirtyFlags \|= bits`, then marks the node of `_extNodeHandle` (+0x14, a hole retail never writes; 0 = none) |
+| `ExtClean`, first Clean of a scene | walks every node as before, gives each geometry its handle, and sets `SideArray::tracked` |
+| `ExtClean`, later Cleans | collects the marks in ascending id order (retail's order, so the `GridReindex` calls and cell chains are the same) and visits those nodes. A mark is cleared once a visit leaves `_dirtyFlags == 0`: Clean's "rolled" bits need a second call |
+| `DrainLog` | marks every node `Scene::AddObject` logged: its geometry has no handle for that node yet |
+
+A forgotten or evicted scene, a log overflow, a toggle, or an id past two million clears `tracked`, and the
+next Clean is a full walk. The two hints are refreshed only on a visit; they were never trusted (section 1.3).
+Retail's `Scene::Clean` body is unchanged. With the extension off a `MarkDirty` costs one test of a zero handle.
+
+**A new writer of `_dirtyFlags` must call `MarkDirty`**, or its geometry keeps a stale box. The COMPPROF=4 shadow
+`DrawGatherDirty` checks the invariant before every marked Clean (detail = the first node missed; expected 0).
+
+**Measured under Cachegrind only**, on a synthetic town (the engine's own bodies, 49k nodes, 2,000 citizens,
+10 iterations a frame, no game data): last-level misses per frame, in thousands.
+
+| last-level cache | 1 MB | 4 MB | 6 MB | 8 MB | 12 MB | 16 MB |
+|---|---|---|---|---|---|---|
+| every node | 545 | 226 | 210 | 199 | 109 | 13 |
+| dirty nodes | 453 | 127 | 88 | 38 | 2 | 0 |
+
+Cachegrind models no prefetching and gives no time. A 60-frame script of moves, bound and opacity changes, removals
+and re-adds left the same scene state (every geometry field, cell chain and visible list) as retail's body.
+Open: the stress A/B on a small-L3 machine, and the shadows in a real run.
