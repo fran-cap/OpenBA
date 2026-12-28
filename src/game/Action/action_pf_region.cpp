@@ -814,7 +814,7 @@ int RegionGraph::PathLength(int start, uint32_t goal) {
 // NOT RETAIL (perf, region_pair_index.h): the lookup is answered by the hash mirror of `index`
 // when it owns this cache; the insert and the eviction keep the mirror in step with the tree.
 
-// COMPPROF=4 only: retail's descent of `index` for (hi, lo) against the mirror's slot.
+// COMPPROF=4 only: retail's descent of `index` for (hi, lo) against the mirror's slot and distance.
 static void VerifyPairIndex(const RegionPairCache* cache, int hi, int lo, int mirrorSlot) {
     const AvlNode30* node = cache->index.root;
     int treeSlot = -1;
@@ -828,7 +828,9 @@ static void VerifyPairIndex(const RegionPairCache* cache, int hi, int lo, int mi
             break;
         }
     }
-    const bool ok = treeSlot == mirrorSlot && cache->index.count == RegionPairIndex::Count();
+    const int32_t distance = treeSlot < 0 ? -1 : cache->ring.data[treeSlot].distance;
+    const bool ok = treeSlot == mirrorSlot && cache->index.count == RegionPairIndex::Count() &&
+                    distance == RegionPairIndex::Distance(hi, lo);
     StressHarness_Verify("PairCacheIndex", ok, (static_cast<long long>(hi) << 32) | static_cast<uint32_t>(lo));
 }
 
@@ -843,10 +845,10 @@ void RegionPairCache::Store(int param_2, int param_3, uint32_t param_4) {
     AvlNode30* piVar4 = piVar6;
     const bool mirrored = RegionPairIndex::Owns(this);
     if (mirrored) {
-        const int slot = RegionPairIndex::Find(iVar7, iVar8);
         if (g_verifyOn) {
-            VerifyPairIndex(this, iVar7, iVar8, slot);
+            VerifyPairIndex(this, iVar7, iVar8, RegionPairIndex::Find(iVar7, iVar8));
         }
+        const int slot = RegionPairIndex::SetDistance(iVar7, iVar8, static_cast<int32_t>(param_4));
         if (slot >= 0) {
             ring.data[slot].distance = static_cast<int32_t>(param_4);
             return;
@@ -938,7 +940,8 @@ LAB_1400a5c1b:
     AvlNode30* out = nullptr;
     AvlInsert30(&index, &out, key);   // 0x14001c940
     if (mirrored && out != nullptr) {
-        RegionPairIndex::Insert(key[0], key[1], key[2]);   // NOT RETAIL: the mirror (region_pair_index.h)
+        // NOT RETAIL: the mirror (region_pair_index.h)
+        RegionPairIndex::Insert(key[0], key[1], key[2], static_cast<int32_t>(param_4));
     }
 }
 
@@ -950,14 +953,14 @@ LAB_1400a5c1b:
 uint32_t RegionPairCache::Find(int a, int b) const {
     int hi = a, lo = b;
     if (a < b) { hi = b; lo = a; }
-    // NOT RETAIL (perf, region_pair_index.h): the same (key -> ring slot) answer from the hash
-    // mirror of `index`; at COMPPROF=4 the descent below runs too and the two slots are compared.
+    // NOT RETAIL (perf, region_pair_index.h): the same distance from the hash mirror of `index`,
+    // which holds it beside the ring slot; at COMPPROF=4 the descent below runs too and the slots
+    // and the distances are compared.
     if (RegionPairIndex::Owns(this)) {
-        const int slot = RegionPairIndex::Find(hi, lo);
         if (g_verifyOn) {
-            VerifyPairIndex(this, hi, lo, slot);
+            VerifyPairIndex(this, hi, lo, RegionPairIndex::Find(hi, lo));
         }
-        return slot < 0 ? 0xffffffffu : static_cast<uint32_t>(ring.data[slot].distance);
+        return static_cast<uint32_t>(RegionPairIndex::Distance(hi, lo));
     }
     const AvlNode30* node = index.root;
     while (true) {
