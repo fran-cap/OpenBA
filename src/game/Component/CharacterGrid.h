@@ -113,8 +113,9 @@ public:
     // The other writers of a model's transform place natural resources, raw materials,
     // tombstones and buildings, none of which carries a CharacterComponent.
     // A debug build stops at a query that scores a position the model does not have
-    // (CheckPosition, in the leaf walk it runs beside the index); COMPPROF=4 checks every linked entry at each query (shadow GridPos) and
-    // the batched step's own note (shadow GridPosStep).
+    // (CheckPosition, in the leaf walk it runs beside the index); COMPPROF=4 checks every
+    // linked entry at each query (shadow GridPos) and the batched step's own note (shadow
+    // GridPosStep).
     //
     // [NEARINDEX -- faithful perf work, exact] the same entries, in buckets by position
     // (charactergrid_near_index.h), so the query reads the characters near its point only.
