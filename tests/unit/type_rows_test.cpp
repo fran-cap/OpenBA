@@ -12,6 +12,7 @@
 #include "object/type_rows.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <new>
@@ -84,7 +85,9 @@ struct Table {
             else
                 return false;
         }
-        TypedExternal* const external = new TypedExternal(type);
+        // Object::Base::operator delete frees with the engine's allocator (std::free in this build) and
+        // the class declares no operator new, so a plain `new` would pair operator new with free.
+        TypedExternal* const external = ::new (std::malloc(sizeof(TypedExternal))) TypedExternal(type);
         external->_path = key;
         void* const raw = ::operator new(sizeof(Node));
         std::memset(raw, 0, sizeof(Node));
