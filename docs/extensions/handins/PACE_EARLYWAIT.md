@@ -115,6 +115,8 @@ enough to hide it would be the old sleep again.
 
 ## The phone (Galaxy S10, 60 Hz panel, perf flavour, render scale 50, `ext.fps_cap` 60)
 
+The branch here is 0eb5c7a2d: the first version of the limiter's part, and the cap's part as above.
+
 Order: base, branch, branch. The closing base leg was not run (Play Protect held the install), so the base has one
 leg a row. Frame start to display is per frame, out of a 6 s `atrace` (sched, gfx): the main thread's last pacing
 wait, QueuePresent, SurfaceFlinger's latch, plus its mean latch to present (14.5 ms). About 355 frames a leg, battery
@@ -151,4 +153,19 @@ switch (class A, live) turns it off. It adds nothing to the sim, the save or the
 own row (`ext.fps_cap`) keeps its meaning, the rate. Ruled: no row and no key
 of its own; the row's text says that the extra frame of latency is not there behind an fps limiter.
 
-Not measured: a phone, a GPU-bound view.
+## With the step rule (`docs/android/P13_OVERLAP.md` section 11)
+
+The numbers above are from before the two were put together. Together, same town and machine, CLEAN, last row,
+a5c339de3 / this:
+
+| leg | age, mean ms | sd of the present interval, ms | presents over 1 ms late, rows 2 and 3 |
+|---|---|---|---|
+| 140 limiter, 10x | 14.28 / 7.14 | 0.000 / 0.001 | 0 / 0 |
+| 140 limiter, 50x | 14.28 / 7.14 | 0.000 / 0.007 | 0 / 4 |
+| cap 60, 10x | 17.57 / 3.50 | 0.37 / 0.37 | 2 / 5 |
+| 140 limiter, zoom 300, visual rows at their heaviest (GPU 2.1 ms), 10x | 14.28 / 7.14 | 0.001 / 0.001 | 0 / 0 |
+
+The same heavy view without a limiter: 425 -> 463 fps, presents over 1 ms late 600 -> 19-151 of about 4600 a row.
+
+Not measured: FIFO on a lit desktop display (a stress run on Vulkan never picks FIFO, and the display was asleep; a
+normal game with VSync on ran 95 s without a fault), a desktop GPU slow enough to hold each emit for 2 ms.
