@@ -14,6 +14,9 @@
 //     same pair for `residences`.
 //   * NoteResidence after a store to a Family's `_size`; Invalidate after a change of
 //     ResidenceComponent::residentSlots._size and after the load of the lists.
+//   * ResidencesReordered after `residences` is put in another order with its length kept: the
+//     bytes are kept by list position, and the length test cannot see a reorder. The employ
+//     cascade's house shuffle (0x1400896a0) is the one such writer.
 //   * BANISHED_STRESS_COMPPROF=4 runs retail's walks beside the answers: shadows `HomePrescan`,
 //     `HomeScan`, `SpouseScan`, `BirthCount` and `AnySick`, expect 0 mismatches.
 #pragma once
@@ -35,6 +38,7 @@ void CitizenLeaving(CitizenComponent* citizen);
 void NoteResidence(ComponentEntity* residence);
 void ResidenceAdded(ComponentEntity* residence);
 void ResidenceLeaving(ComponentEntity* residence);
+void ResidencesReordered();
 
 extern float g_marriageAge;   // the age kMarriageable is kept for; NaN until FindSpouse first asks
 

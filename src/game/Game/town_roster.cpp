@@ -88,6 +88,10 @@ void ResidenceLeaving(ComponentEntity* residence) {
     s_residences.Leaving(Town()->residences, ResidencePtr(residence));
 }
 
+void ResidencesReordered() {
+    s_residences.Invalidate();
+}
+
 int CountCitizens(const CitizenBehavior* town, CitizenFlag flag) {
     s_citizens.Sync(town->citizens, FlagsOfCitizen);
     return s_citizens.Count(flag);

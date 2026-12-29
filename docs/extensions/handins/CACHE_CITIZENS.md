@@ -59,6 +59,7 @@ no-op. So world build and load are not hooked field by field.
 | `::description`, and `CitizenDescription::adultAge` in play | `NoteCitizen` / `Invalidate` | none: `Startup` runs before the citizen is in the list |
 | the citizen list | `CitizenAdded` after an append, `CitizenLeaving` before `Remove` | `OnAdded`, `OnRemove` |
 | the residence list | `ResidenceAdded`, `ResidenceLeaving` | `EnterBuilt`, `EvictAndUnregister` |
+| the residence list's order, its length kept | `ResidencesReordered` | the employ cascade's house shuffle (`Shuffle896a0`, 0x1400896a0, citizen_employ_cascade.cpp) |
 | a `Family`'s `_size` | `NoteResidence` | `AddResident`, `RemoveResident` |
 | `residentSlots._size` | `Invalidate` (it is also part of the residents' flags) | `SetFamilyCount` |
 | the load of either list | `Invalidate` | `CitizenBehavior::Serialize` |
@@ -74,8 +75,13 @@ asks before the load is done.
   in eight states; all five on 60 random towns through 600 random events each. The test sends its own notes, so it
   proves the flags and the questions, not that the game's writer list is complete.
 - `BANISHED_STRESS_COMPPROF=4` proves the writer list; expect 0 mismatches: `HomePrescan` (retail's walk against the counts), `HomeScan` (each
-  residence visited or not), `SpouseScan`, `BirthCount`, `AnySick`. **To be run**, with `--no-houses` as well, so that households wait.
-- `town_roster.cpp` and the hooks are compiled, not executed, by anything here.
+  residence visited or not), `SpouseScan`, `BirthCount`, `AnySick`.
+- Shadow run (stress town, 6,000 frames, faithful, with and without `--no-houses`): `HomePrescan` 1,053 checks,
+  `HomeScan` 1,536, `SpouseScan` 42, `BirthCount` 158, 0 mismatches each; `AnySick` did not fire (nobody fell ill).
+  The first run of it found the one writer the list above had missed: the employ cascade's house shuffle reorders
+  `residences` with its length kept, and `HomeScan` showed 817 mismatches of 1,265 until `ResidencesReordered` was
+  added. With it, a `--mode repeatable` stress run holds main's sim digest in every row.
+- `town_roster.cpp` and the hooks are executed only by that run, not by the unit tests.
 
 ## Measured under Cachegrind only, on a model
 

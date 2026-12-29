@@ -357,6 +357,28 @@ UNIT_TEST(town_roster_singles_equal_retail_on_every_small_town) {
 
 // A list holding one entry twice, another list at a new address, a list changed without a note
 // of the append, and the first / last entry of every eight-byte word.
+// The employ cascade shuffles the residence list in place (0x1400896a0): same list, same length,
+// another order. The bytes are kept by position, so they stay trusted and wrong until the roster is
+// told; ResidencesReordered is that call in the game.
+UNIT_TEST(town_roster_residences_reordered) {
+    Home open, full, shared;
+    open.families   = { 0 };
+    full.families   = { 3 };
+    shared.families = { 2, 0 };
+    ListOf<Home*> residences;
+    for (Home* h : { &full, &open, &shared, &full }) residences.Append(h);
+    HomeRoster roster;
+    CHECK(HomeScanAgrees(roster, residences, false));
+    CHECK(HomeScanAgrees(roster, residences, true));
+
+    std::swap(residences.items[0], residences.items[1]);   // the shuffle: open, full, shared, full
+    CHECK(roster.Trusted(residences));                      // nothing it tests has changed
+    CHECK(!HomeScanAgrees(roster, residences, false));      // and the bytes are the old order's
+    roster.Invalidate();
+    CHECK(HomeScanAgrees(roster, residences, false));
+    CHECK(HomeScanAgrees(roster, residences, true));
+}
+
 UNIT_TEST(town_roster_list_edges) {
     Citizen a{ 20.0f }, b{ 1.0f }, c{ 1.0f };
     ListOf<Citizen*> list;

@@ -126,6 +126,7 @@ void Shuffle896a0(CitizenBehavior* townMgr) {
             base[(int)j] = tmp;
         }
     }
+    TownRoster::ResidencesReordered();   // PERF (CACHE_CITIZENS): the residence flags are kept by list position
 }
 
 // ============================================================================
