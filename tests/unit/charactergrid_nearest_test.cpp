@@ -65,10 +65,8 @@ struct TGrid {
 struct TPolicy {
     using Char = TChar;
     static TChar* Get(const TSlot& s) { return s.character; }
-    static const Math::Vector3& Pos(TChar* c) { return c->pos; }
+    static const float* Pos(TChar* c, int) { return &c->pos.x; }
     static bool Keep(TChar* c, int typeId) { return c->type == typeId; }
-    static void Prefetch(TChar* c) { __builtin_prefetch(c); }
-    static void PrefetchPos(TChar* c) { __builtin_prefetch(&c->pos); }
 };
 
 // ---------------------------------------------------------------------------

@@ -65,8 +65,49 @@ inline float RadiusEps() { float f; const uint32_t b = kRdata_1401720b8; std::me
 
 } // namespace
 
-// [PREFETCHCOV] Place's rect memo, one entry per character index (CharacterGrid.h).
-std::vector<CharacterGrid::RectMemo> CharacterGrid::s_rectMemo;
+// [GRIDPOS] the placed positions, one entry per character index (CharacterGrid.h). Main thread
+// only, as Place and the queries are.
+std::vector<CharacterGrid::PlacedPos> CharacterGrid::s_placed;
+bool CharacterGrid::s_placedStale = false;
+
+namespace {
+
+inline bool SameBits(float a, float b) { return std::memcmp(&a, &b, sizeof a) == 0; }
+
+}  // namespace
+
+void CharacterGrid::NoteUnplaced(int index, float x, float y, float z) {
+    if (static_cast<size_t>(index) >= s_placed.size()) return;   // never placed, so not linked
+    PlacedPos& p = s_placed[static_cast<size_t>(index)];
+    p.x = x;
+    p.y = y;
+    p.z = z;
+    p.radius = kNoRadius;
+}
+
+void CharacterGrid::RefreshPositions() const {
+    if (!s_placedStale) return;
+    s_placedStale = false;
+    for (int i = 0; i < slots._size; ++i) {
+        const CharacterGridSlot& slot = slots._data[i];
+        if (slot.cell < 0) continue;
+        const Math::Vector3& pos = slot.character->modelComponent->transform.translation;
+        PlacedPos& p = s_placed[static_cast<size_t>(i)];
+        if (SameBits(p.x, pos.x) && SameBits(p.y, pos.y) && SameBits(p.z, pos.z)) continue;
+        NoteUnplaced(i, pos.x, pos.y, pos.z);
+    }
+}
+
+bool CharacterGrid::PositionsMatch() const {
+    for (int i = 0; i < slots._size; ++i) {
+        const CharacterGridSlot& slot = slots._data[i];
+        if (slot.cell < 0) continue;
+        const Math::Vector3& pos = slot.character->modelComponent->transform.translation;
+        const PlacedPos& p = s_placed[static_cast<size_t>(i)];
+        if (!SameBits(p.x, pos.x) || !SameBits(p.y, pos.y) || !SameBits(p.z, pos.z)) return false;
+    }
+    return true;
+}
 
 // [LEAFWALK -- faithful perf work, exact; Component/charactergrid_nearest.h QueryLeaves]
 // Per grid, the number of linked characters whose cell is not a leaf (depth levels - 1).
@@ -226,31 +267,34 @@ void CharacterGrid::Unlink(int idx) {
 void CharacterGrid::Place(int idx) {
     CharacterGridSlot* slot = &slots[idx];
 
-    float rect[4];
-    CharMgr_helper_28c0(&slot->character, rect);            // {min.xy, max.xy}
-
-    // PERF (2026-09-05): the cell is a pure function of (rect, manager constants). Every
-    // character re-derives it every tick, but an idle one's rect is bit-identical to the
+    // PERF (2026-09-05): the cell is a pure function of (x, y, radius, manager constants). Every
+    // character re-derives it every tick, but an idle one's position is bit-identical to the
     // last tick's, and the only effect of the body below is "move the slot to the cell it
-    // is already in". Remember the last rect per slot (keyed with the slot's character so
+    // is already in". Remember the last position per slot (keyed with the slot's character so
     // a reused index never matches; Release also resets the cell to -1 on free)
     // and return early while it is unchanged AND the slot is still registered (cell >= 0).
     // Identical registration, no divides/Morton/relink for a standing citizen.
-    // [PREFETCHCOV] the memo is CharacterGrid::s_rectMemo (file scope above, was a
-    // function-local static here).
+    // [GRIDPOS] the same entry is what the nearest-character query scores (CharacterGrid.h),
+    // so it is brought up to date on every call.
     {
-        std::vector<RectMemo>& s_memo = s_rectMemo;
-        if (static_cast<size_t>(idx) >= s_memo.size()) s_memo.resize(static_cast<size_t>(idx) + 256, RectMemo{nullptr, 0, 0, 0, 0});
-        RectMemo& m = s_memo[static_cast<size_t>(idx)];
-        uint32_t b0, b1, b2, b3;
-        std::memcpy(&b0, &rect[0], 4); std::memcpy(&b1, &rect[1], 4);
-        std::memcpy(&b2, &rect[2], 4); std::memcpy(&b3, &rect[3], 4);
+        if (static_cast<size_t>(idx) >= s_placed.size())
+            s_placed.resize(static_cast<size_t>(idx) + 256, PlacedPos{nullptr, 0.0f, 0.0f, 0.0f, kNoRadius});
+        PlacedPos& m = s_placed[static_cast<size_t>(idx)];
         const CharacterComponent* who = slot->character.Get();
-        if (m.who == who && m.b0 == b0 && m.b1 == b1 && m.b2 == b2 && m.b3 == b3 &&
-            slot->cell >= 0)
-            return;
-        m.who = who; m.b0 = b0; m.b1 = b1; m.b2 = b2; m.b3 = b3;
+        const Math::Vector3& pos = who->modelComponent->transform.translation;
+        const float r = who->characterDescription->_radius;
+        const bool same = m.who == who && SameBits(m.x, pos.x) && SameBits(m.y, pos.y) &&
+                          SameBits(m.radius, r) && slot->cell >= 0;
+        m.z = pos.z;
+        if (same) return;
+        m.who = who;
+        m.x = pos.x;
+        m.y = pos.y;
+        m.radius = r;
     }
+
+    float rect[4];
+    CharMgr_helper_28c0(&slot->character, rect);            // {min.xy, max.xy}
 
     // Rectangle::Center / Size (inlined) ; radius = max(half-extent.x, half-extent.y)
     float half = kRdata_140172114;

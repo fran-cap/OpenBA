@@ -17,21 +17,18 @@
 //    during a query (the query writes only *best and locals), so testing at push time
 //    keeps exactly the nodes retail processes, in the same LIFO order (4, 3, 2, 1 among
 //    the survivors).
-//  * The candidates of a cell are gathered (slot array only) in retail's order, a chunk
-//    at a time, and their CharacterComponent / ModelComponent lines are prefetched before
-//    the chunk is scored in that same order. The scoring is retail's: skip *exclude,
-//    the optional exact-type filter, dsq = Vector3::Dot(diff, diff), keep it on a strict
-//    `dsq < best` (the first of equal distances wins).
+//  * The candidates of a cell are scored from the slot array and the position the policy
+//    gives for a slot (GRIDPOS: the grid's own copy of the model translation, the same
+//    bits), so no candidate's character or model is read unless there is a type filter.
+//    The scoring is retail's, in retail's order: skip *exclude, the optional exact-type
+//    filter, dsq = Vector3::Dot(diff, diff), keep it on a strict `dsq < best` (the first
+//    of equal distances wins).
 //
 // The policy P supplies the character type and three reads:
 //   P::Char                                  the character type
 //   static Char* Get(const Slot&)            the slot's character
-//   static const Math::Vector3& Pos(Char*)   the character's model translation
+//   static const float* Pos(Char*, int slot) the x, y, z of the character's model translation
 //   static bool Keep(Char*, int typeId)      the type filter (typeId != 0 only)
-//   static void Prefetch(Char*)              a hint (no load that can fault)
-//   static void PrefetchPos(Char*)           may load Char's model pointer (typeId == 0,
-//                                            non-excluded candidates only: the reads retail
-//                                            itself makes)
 // Slot is any record with int32 `prev` (CharacterGridSlot; the unit test's own record).
 //
 // Returns false (and writes nothing) only when `levels` is deeper than the node stack can
@@ -56,7 +53,6 @@ struct Node {
 // 1 + 3 * (levels - 1) nodes.
 constexpr int kStack = 96;
 constexpr int kMaxLevels = (kStack - 1) / 3;   // 31
-constexpr int kChunk = 16;
 
 // 0x140092260's node box against the query box, every float operation as retail writes
 // it: ext = (2.0 * e0, 2.0 * e1, g_fUVScale * e2); min = padLo + (center - ext),
@@ -94,38 +90,26 @@ inline void MakeChildren(const Node& p, Node* out) {
     out[3] = Node{hx * one + p.cx, hy * one + p.cy, p.ez * one + p.cz, hx, hy, p.ez, p.cell * 4 + 4, d};
 }
 
-// One cell's list from `head` (>= 0), retail's order and scoring: the slots gathered through
-// `prev` a chunk at a time, prefetched, then scored in that order (skip *exclude, the type
-// filter, dsq = Dot(diff, diff), keep on a strict `dsq < *fr2`). Query and QueryLeaves both
-// score through this one body.
+// One cell's list from `head` (>= 0), retail's order and scoring: the slots walked through
+// `prev`, each scored in turn (skip *exclude, the type filter, dsq = Dot(diff, diff), keep on a
+// strict `dsq < *fr2`). Query and QueryLeaves both score through this one body.
 template <class P, class Slot>
 inline void ScoreCell(int head, const Slot* slots, const float* point, int typeId,
                       typename P::Char* const* exclude, typename P::Char** best, float* fr2) {
     using Char = typename P::Char;
     int ent = head;
     do {
-        Char* buf[kChunk];
-        int cnt = 0;
-        do {
-            buf[cnt++] = P::Get(slots[ent]);
-            ent = slots[ent].prev;
-        } while (ent != head && cnt < kChunk);
-        for (int k = 0; k < cnt; ++k) P::Prefetch(buf[k]);
-        if (typeId == 0) {
-            for (int k = 0; k < cnt; ++k)
-                if (buf[k] != *exclude) P::PrefetchPos(buf[k]);
-        }
-        for (int k = 0; k < cnt; ++k) {
-            Char* c = buf[k];
-            if (c == *exclude) continue;
-            if (typeId != 0 && !P::Keep(c, typeId)) continue;
-            const Math::Vector3& pos = P::Pos(c);
-            Math::Vector3 diff(pos.x - point[0], pos.y - point[1], pos.z - point[2]);
-            const float dsq = diff.Dot(diff).v;
-            if (dsq < *fr2) {
-                *best = c;
-                *fr2 = dsq;
-            }
+        const int slot = ent;
+        Char* c = P::Get(slots[slot]);
+        ent = slots[slot].prev;
+        if (c == *exclude) continue;
+        if (typeId != 0 && !P::Keep(c, typeId)) continue;
+        const float* pos = P::Pos(c, slot);
+        Math::Vector3 diff(pos[0] - point[0], pos[1] - point[1], pos[2] - point[2]);
+        const float dsq = diff.Dot(diff).v;
+        if (dsq < *fr2) {
+            *best = c;
+            *fr2 = dsq;
         }
     } while (ent != head);
 }

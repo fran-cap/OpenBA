@@ -17,7 +17,7 @@
 
 #include <cstdint>
 #include <cstddef>
-#include <vector>                     // [PREFETCHCOV] Place's rect memo (s_rectMemo)
+#include <vector>                     // [GRIDPOS] the placed positions (s_placed)
 #include "object/Internal.h"
 #include "collection/Collection.h"   // Collection::Array (the five arrays)
 
@@ -89,14 +89,34 @@ public:
     // port's (charmanager.cpp) only drops this grid's LEAFWALK tally entry.
     ~CharacterGrid();
 
-    // [PREFETCHCOV] Place's rect memo (PERF 2026-09-05, charmanager.cpp), one entry per
-    // character index. It was a function-local static in Place; PREFETCHCOV moved it here
-    // for a walk prefetch arm that measured neutral and was removed (CLEANUP); the memo
-    // stays here so Place compiles as it shipped.
-    struct RectMemo { const CharacterComponent* who; uint32_t b0, b1, b2, b3; };
+    // [GRIDPOS -- faithful perf work, exact] one entry per character index (port-side, no
+    // retail state; charmanager.cpp). Two uses:
+    //  * Place's memo (PERF 2026-09-05): the cell is a function of (x, y, radius), so a Place
+    //    with the same character and the same three values has nothing to move. A radius of
+    //    kNoRadius never matches: the next Place computes the cell.
+    //  * the position the nearest-character query scores: x / y / z are the bits of the
+    //    character's modelComponent->transform.translation, so the query does not follow
+    //    slot -> character -> model for each candidate.
+    // Every writer of a linked character's translation keeps it: the move ticks end with Place,
+    // ext.walk_batch_grid's (no Place) calls NoteUnplaced, and a write outside the tick (a spawn,
+    // a load) calls PositionsWritten, after which the next query reads all of them again.
+    // COMPPROF=4 checks every linked entry at each query (shadow GridPos).
+    struct PlacedPos {
+        const CharacterComponent* who;
+        float x, y, z;
+        float radius;
+    };
+    static constexpr float kNoRadius = -1.0f;
+
+    static const PlacedPos* Positions() { return s_placed.data(); }
+    static void PositionsWritten() { s_placedStale = true; }
+    static void NoteUnplaced(int index, float x, float y, float z);
+    void        RefreshPositions() const;                     // only when PositionsWritten was called
+    bool        PositionsMatch() const;                       // the GridPos shadow
 
 private:
-    static std::vector<RectMemo> s_rectMemo;   // charmanager.cpp; written by Place only
+    static std::vector<PlacedPos> s_placed;   // charmanager.cpp
+    static bool s_placedStale;
 };
 
 static_assert(sizeof(CharacterGrid) == 0x60, "CharacterGrid is MemAlloc(0x60, 8)");
