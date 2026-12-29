@@ -414,13 +414,41 @@ void VerifyNearest(const CharacterGrid* grid, CharacterComponent* fast, const fl
     StressHarness_Verify("GridPos", grid->PositionsMatch(), 0);   // every linked character's copy
 }
 
+#ifdef _DEBUG
+// NEARINDEX: the walk beside the index. It reads the model of every character it scores
+// (GridPolicy::Pos), so a write of a transform that did not tell the grid stops here.
+void CheckNear(const CharacterGrid* grid, const CharacterComponent* found, const float* point, float radius,
+               CharacterComponent* const* exclude) {
+    CharacterComponent* walked = nullptr;
+    if (!CharGridNearest::Query<GridPolicy>(&walked, point, radius, 0, exclude, grid->slots._data,
+                                            grid->cellHead._data, grid->cellOccupancy._data, grid->worldSize,
+                                            grid->levels) ||
+        walked == found)
+        return;
+    std::fprintf(stderr, "[CharacterGrid] FATAL: the nearest to (%f, %f, %f) is character %d by the index, %d by the walk\n",
+                 point[0], point[1], point[2], found ? found->characterIndex : -1, walked ? walked->characterIndex : -1);
+    std::fflush(stderr);
+    std::abort();
+}
+#endif
+
 } // namespace
 
 void CharacterGrid::QueryNearestCharacter(CharacterComponent** best, const float* point,
                            const Math::Scalar* radius, int typeId, CharacterComponent* const* exclude) const {
+    RefreshPositions();   // [GRIDPOS] two tests, except at the first query of a grid or after a load
+    // NEARINDEX: no type filter (MoveTo::Enter's probe) -- the characters near the point only
+    // (charactergrid_nearest.h QueryNear). It declines what it cannot prove, the ties above all.
+    if (typeId == 0 && CharGridNearest::QueryNear<GridPolicy>(best, point, radius->v, exclude, slots._data,
+                                                              Positions(), Near(), worldSize, levels)) {
+#ifdef _DEBUG
+        CheckNear(this, *best, point, radius->v, exclude);
+#endif
+        if (g_verifyOn) VerifyNearest(this, *best, point, radius, typeId, exclude);
+        return;
+    }
     // LEAFWALK: with every character in a leaf cell, the hit leaves are found directly and
     // scored in Query's order (charactergrid_nearest.h QueryLeaves); otherwise the walk.
-    RefreshPositions();   // [GRIDPOS] one test, except at the first query after a load
     if (AllLinkedAtLeaves() &&
         CharGridNearest::QueryLeaves<GridPolicy>(best, point, radius->v, typeId, exclude, slots._data,
                                                  cellHead._data, cellOccupancy._data, worldSize, levels)) {

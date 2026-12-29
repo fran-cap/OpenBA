@@ -39,6 +39,7 @@
 #include <cstdint>
 #include <cstring>
 #include "math/Math.h"   // Math::Vector3 / Scalar / Dot: the retail dsq expression
+#include "Component/charactergrid_near_index.h"   // NEARINDEX: PlacedEntry, NearIndex
 
 namespace CharGridNearest {
 
@@ -288,6 +289,95 @@ bool QueryLeaves(typename P::Char** best, const float* point, float radius, int 
     for (int k = 0; k < nc; ++k) {
         if (-1 < heads[k]) ScoreCell<P, Slot>(heads[k], slots, point, typeId, exclude, best, &fr2);
     }
+    return true;
+}
+
+// ----------------------------------------------------------------------------
+// NEARINDEX (perf, exact): Query's answer from the characters near the point, for a probe with
+// no type filter. `entries` / `index` hold every linked character, bucketed by the position the
+// query scores (charactergrid_near_index.h; kept by CharacterGrid, charmanager.cpp).
+//
+// Why it is the same answer:
+//  * No candidate is missed. Query keeps a character only if dsq < r * r (as floats). Rounding
+//    never reverses an order, so |x - px| >= r would give dsq >= r * r (the other two squares
+//    are not negative); hence px - r < x < px + r, and x, a float, is in [fl(px - r), fl(px + r)].
+//    NearIndex::Cell never decreases, so x's cell is between the cells of those two, and so for
+//    y. This holds for any registered cell, so a character the grid lags behind is found too.
+//  * The nearest of ALL linked characters, when only one is at that distance, is Query's answer
+//    if Query visits it: whatever else Query visits is farther. Query visits a leaf when its own
+//    loose box and the root's hit the query box (the LEAFWALK argument above), and that is
+//    tested here for the one character found.
+//  * With nobody within r there is nothing for Query to keep, whatever it visits.
+//  * Everything else declines: two characters at the nearest distance (the visit order decides),
+//    a character registered above the leaves or in a leaf Query does not visit, a world whose
+//    leaf boxes are not exact, a probe wider than two cells.
+// Returns false (and writes nothing) when it declines; the caller then runs the leaf walk.
+// ----------------------------------------------------------------------------
+
+// Whether Query visits leaf cell `cell` for the query box `q`.
+inline bool LeafVisited(const float* q, int32_t cell, float worldSize, int levels) {
+    if (!LeafWalkExact(worldSize, levels)) return false;
+    const int depth = levels - 1;
+    const int32_t morton = cell - static_cast<int32_t>(((int64_t{1} << (2 * depth)) - 1) / 3);
+    if (morton < 0) return false;   // above the leaves
+    const float half = worldSize * 0.5f;
+    if (!NodeHits(q, Node{0.0f, 0.0f, 0.0f, half, half, 0.0f, 0, 0})) return false;
+    int ix = 0;
+    int iy = 0;
+    float e = half;
+    for (int d = 0; d < depth; ++d) {
+        ix |= ((morton >> (2 * d)) & 1) << d;
+        iy |= ((morton >> (2 * d + 1)) & 1) << d;
+        e = e * 0.5f;
+    }
+    const int n = 1 << depth;
+    return AxisHits(q[0], q[3], static_cast<float>(2 * ix + 1 - n) * e, e) &&
+           AxisHits(q[1], q[4], static_cast<float>(2 * iy + 1 - n) * e, e);
+}
+
+template <class P, class Slot>
+bool QueryNear(typename P::Char** best, const float* point, float radius, typename P::Char* const* exclude,
+               const Slot* slots, const PlacedEntry<typename P::Char>* entries, const NearIndex& index,
+               float worldSize, int levels) {
+    using Entry = PlacedEntry<typename P::Char>;
+    if (!(radius >= 0.0f)) return false;
+    float q[6];
+    q[0] = point[0] - radius; q[1] = point[1] - radius; q[2] = point[2] - radius;
+    q[3] = radius + point[0]; q[4] = radius + point[1]; q[5] = radius + point[2];
+
+    const int32_t x0 = NearIndex::Cell(q[0]);
+    const int32_t x1 = NearIndex::Cell(q[3]);
+    const int32_t y0 = NearIndex::Cell(q[1]);
+    const int32_t y1 = NearIndex::Cell(q[4]);
+    if (x1 - x0 > 1 || y1 - y0 > 1) return false;
+
+    const typename P::Char* skip = *exclude;
+    float fr2 = radius * radius;
+    int32_t found = -1;
+    bool tie = false;
+    for (int32_t cy = y0; cy <= y1; ++cy) {
+        for (int32_t cx = x0; cx <= x1; ++cx) {
+            for (int32_t i = index.head[NearIndex::Bucket(cx, cy)]; i >= 0; i = entries[i].next) {
+                const Entry& e = entries[i];
+                if (e.who == skip) continue;
+                Math::Vector3 diff(e.x - point[0], e.y - point[1], e.z - point[2]);
+                const float dsq = diff.Dot(diff).v;
+                if (dsq < fr2) {
+                    found = i;
+                    fr2 = dsq;
+                    tie = false;
+                } else if (dsq == fr2 && found >= 0) {
+                    tie = true;
+                }
+            }
+        }
+    }
+    if (found < 0) {
+        *best = nullptr;
+        return true;
+    }
+    if (tie || !LeafVisited(q, slots[found].cell, worldSize, levels)) return false;
+    *best = P::Get(slots[found]);
     return true;
 }
 

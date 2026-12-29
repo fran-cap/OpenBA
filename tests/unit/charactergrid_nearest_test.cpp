@@ -309,7 +309,12 @@ struct Scenario {
     int types;         // 0 = no type field use
     bool badOccupancy; // perturb occupancy counts
     bool leafOnly = false;   // LEAFWALK: every character in a leaf cell (the game's grid)
+    float staleDist = 6.0f;  // how far a stale cell is from the position, per axis
 };
+
+// NEARINDEX: 1 = an unfiltered query goes to QueryNear first, as in the game; 2 = the same with
+// some positions moved without telling the index (a mutation: the comparison must see it).
+int g_nearMode = 0;
 
 // LEAFWALK: 1 = the fast side runs the production order (QueryLeaves when no character sits
 // above the leaves, as CharacterGrid::AllLinkedAtLeaves says; Query when it returns false).
@@ -318,6 +323,7 @@ int g_leafMode = 0;
 struct Totals {
     long long queries = 0, found = 0, mismatches = 0, ties = 0, candidates = 0, nodes = 0;
     long long leafHandled = 0;
+    long long nearHandled = 0, nearFound = 0, nearDeclined = 0;
 };
 
 void RunScenario(const Scenario& sc, uint64_t seed, int grids, int queriesPerGrid, Totals& t) {
@@ -363,8 +369,8 @@ void RunScenario(const Scenario& sc, uint64_t seed, int grids, int queriesPerGri
             if (!sc.leafOnly && r.Chance(15)) level = r.Below(sc.levels > 0 ? sc.levels : 1);   // a bigger character
             float px = c.pos.x, py = c.pos.y;
             if (r.Chance(sc.stalePct)) {   // listed where it was, not where it is
-                px += r.Uniform(-6.0f, 6.0f);
-                py += r.Uniform(-6.0f, 6.0f);
+                px += r.Uniform(-sc.staleDist, sc.staleDist);
+                py += r.Uniform(-sc.staleDist, sc.staleDist);
             }
             s.cell = CellOf(g, px, py, level);
             Link(g, idx);
@@ -381,6 +387,29 @@ void RunScenario(const Scenario& sc, uint64_t seed, int grids, int queriesPerGri
             if (s.cell < LevelBase(sc.levels > 0 ? sc.levels - 1 : 0)) ++nonLeaf;
         }
         if (sc.badOccupancy) nonLeaf = 1;   // QueryLeaves needs Link's counts: never offered these
+
+        // NEARINDEX: every character linked somewhere else first, then moved to where it is, and
+        // some taken out and put back: the index the game's Place / NoteUnplaced / Release make.
+        std::vector<CharGridNearest::PlacedEntry<TChar>> entries;
+        static CharGridNearest::NearIndex near;
+        if (g_nearMode != 0) {
+            Rng m(seed + static_cast<uint64_t>(gi));   // its own draws: the queries stay the same
+            near.Clear();
+            for (const TSlot& s : g.slots) {
+                entries.push_back({s.character, s.character->pos.x + m.Uniform(-9.0f, 9.0f),
+                                   s.character->pos.y + m.Uniform(-9.0f, 9.0f), s.character->pos.z, 0.0f, -1, -1});
+            }
+            for (int i = 0; i < sc.chars; ++i) near.Link(entries.data(), i);
+            for (int i = 0; i < sc.chars; ++i) {
+                CharGridNearest::PlacedEntry<TChar>& e = entries[static_cast<size_t>(i)];
+                e.x = e.who->pos.x;
+                e.y = e.who->pos.y;
+                if (g_nearMode == 2 && m.Chance(5)) continue;
+                if (e.bucket == CharGridNearest::NearIndex::BucketOf(e.x, e.y) && !m.Chance(20)) continue;
+                near.Unlink(entries.data(), i);
+                near.Link(entries.data(), i);
+            }
+        }
 
         for (int qi = 0; qi < queriesPerGrid; ++qi) {
             float point[3];
@@ -405,7 +434,18 @@ void RunScenario(const Scenario& sc, uint64_t seed, int grids, int queriesPerGri
             RefQuery(g, &ref, point, &radius, typeId, &exclude, st);
             TChar* fast = reinterpret_cast<TChar*>(uintptr_t{1});
             bool handled = false;
-            if (g_leafMode == 1 && nonLeaf == 0) {
+            if (g_nearMode != 0 && typeId == 0 && !sc.badOccupancy) {
+                handled = CharGridNearest::QueryNear<TPolicy>(&fast, point, radius.v, &exclude, g.slots.data(),
+                                                              entries.data(), near, g.worldSize, g.levels);
+                if (handled) {
+                    ++t.nearHandled;
+                    if (fast != nullptr) ++t.nearFound;
+                } else {
+                    ++t.nearDeclined;
+                    if (fast != reinterpret_cast<TChar*>(uintptr_t{1})) ++t.mismatches;   // false writes nothing
+                }
+            }
+            if (!handled && g_leafMode == 1 && nonLeaf == 0) {
                 handled = CharGridNearest::QueryLeaves<TPolicy>(&fast, point, radius.v, typeId, &exclude,
                                                                 g.slots.data(), g.cellHead.data(),
                                                                 g.cellOccupancy.data(), g.worldSize, g.levels);
@@ -433,8 +473,9 @@ void RunScenario(const Scenario& sc, uint64_t seed, int grids, int queriesPerGri
 
 void Report(const char* name, const Totals& t) {
     std::printf("  %s: %lld queries, %lld found, %lld mismatches, %lld ties, %lld candidates, %lld nodes, "
-                "%lld leaf-walked\n",
-                name, t.queries, t.found, t.mismatches, t.ties, t.candidates, t.nodes, t.leafHandled);
+                "%lld leaf-walked, %lld by the near index (%lld found, %lld declined)\n",
+                name, t.queries, t.found, t.mismatches, t.ties, t.candidates, t.nodes, t.leafHandled, t.nearHandled,
+                t.nearFound, t.nearDeclined);
 }
 
 const Scenario kTown   {2048.0f, 8, 600, 60.0f, 0.5f, 10, 0, false};   // the game's grid, a dense town
@@ -538,6 +579,93 @@ UNIT_TEST(charactergrid_nearest_leaf_walk_identical_to_retail) {
     CHECK(root.leafHandled * 10 > root.queries * 9);
     CHECK(town.found > 3000);
     CHECK(town.ties + dense.ties > 1000);
+}
+
+UNIT_TEST(charactergrid_nearest_near_index_identical_to_retail) {
+    // NEARINDEX: QueryNear, then the leaf walk, then Query, against retail's walker: ties, cells
+    // the character has left (kFar: so far that retail does not visit it), characters above the
+    // leaves, positions past the world's edges, and an index made by moves.
+    const Scenario kNearFar  {2048.0f, 8, 600, 40.0f, 0.0f, 60, 0, false, true, 40.0f};
+    const Scenario kNearFree {2048.0f, 8, 900, 50.0f, 0.0f, 10, 0, false, true};
+    g_mutation = 0;
+    g_leafMode = 1;
+    g_nearMode = 1;
+    Totals town, dense, typed, edge, small, root, odd, mixed, far, free;
+    RunScenario(kLeafTown, 121, 40, 400, town);
+    RunScenario(kLeafDense, 131, 20, 600, dense);
+    RunScenario(kLeafTyped, 141, 30, 300, typed);
+    RunScenario(kLeafEdge, 151, 30, 300, edge);
+    RunScenario(kLeafSmall, 161, 40, 300, small);
+    RunScenario(kLeafRoot, 171, 20, 200, root);
+    RunScenario(kLeafOdd, 181, 20, 300, odd);
+    RunScenario(kTown, 191, 40, 400, mixed);
+    RunScenario(kNearFar, 201, 40, 400, far);
+    RunScenario(kNearFree, 211, 40, 400, free);
+    g_leafMode = 0;
+    g_nearMode = 0;
+    Report("near town", town);
+    Report("near dense", dense);
+    Report("near typed", typed);
+    Report("near edge", edge);
+    Report("near small", small);
+    Report("near root", root);
+    Report("near odd", odd);
+    Report("near mixed levels", mixed);
+    Report("near far stale", far);
+    Report("near free", free);
+    CHECK_EQ(town.mismatches, 0LL);
+    CHECK_EQ(dense.mismatches, 0LL);
+    CHECK_EQ(typed.mismatches, 0LL);
+    CHECK_EQ(edge.mismatches, 0LL);
+    CHECK_EQ(small.mismatches, 0LL);
+    CHECK_EQ(root.mismatches, 0LL);
+    CHECK_EQ(odd.mismatches, 0LL);
+    CHECK_EQ(mixed.mismatches, 0LL);
+    CHECK_EQ(far.mismatches, 0LL);
+    CHECK_EQ(free.mismatches, 0LL);
+    CHECK_EQ(odd.nearFound, 0LL);   // inexact leaf boxes: a hit is left to the walk
+    CHECK(free.nearHandled * 10 > free.queries * 5);
+    CHECK(free.nearFound > 1000);
+    CHECK(far.nearDeclined > 100);
+}
+
+UNIT_TEST(charactergrid_nearest_near_index_mutations_are_caught) {
+    // A character that moved without telling the index is missed; ties are not the index's to break.
+    Totals stale, tie;
+    g_leafMode = 1;
+    g_nearMode = 2;
+    g_mutation = 0;
+    RunScenario(kLeafDense, 131, 20, 600, stale);
+    g_nearMode = 1;
+    g_mutation = 1;
+    RunScenario(kLeafTown, 121, 40, 400, tie);
+    g_mutation = 0;
+    g_nearMode = 0;
+    g_leafMode = 0;
+    Report("near mutation stale index", stale);
+    Report("near mutation ties-to-later", tie);
+    CHECK(stale.mismatches > 50);
+    CHECK(tie.mismatches > 500);
+}
+
+UNIT_TEST(charactergrid_nearest_near_cells_never_decrease) {
+    // What QueryNear's bound rests on, at the cell edges, across zero and past the clamped ends.
+    using CharGridNearest::NearIndex;
+    const float at[] = {-1e30f, -9000.0f, -8192.0f, -1024.0f, -2.0f, 0.0f, 2.0f, 1023.0f, 1024.0f, 8190.0f, 9000.0f, 1e30f};
+    int32_t last = 0;
+    for (float a : at) {
+        float v = a;
+        for (int i = 0; i < 40; ++i) v = std::nextafter(v, -INFINITY);
+        for (int i = 0; i < 80; ++i) {
+            const int32_t c = NearIndex::Cell(v);
+            CHECK(c >= last);
+            last = c;
+            v = std::nextafter(v, INFINITY);
+        }
+    }
+    CHECK_EQ(NearIndex::Cell(-1e30f), 0);
+    CHECK_EQ(NearIndex::Cell(1e30f), 8191);
+    CHECK_EQ(NearIndex::Cell(NAN), 0);
 }
 
 UNIT_TEST(charactergrid_nearest_leaf_walk_declines_inexact_worlds) {

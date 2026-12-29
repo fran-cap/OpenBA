@@ -20,6 +20,7 @@
 #include <vector>                     // [GRIDPOS] the placed positions (s_placed)
 #include "object/Internal.h"
 #include "collection/Collection.h"   // Collection::Array (the five arrays)
+#include "Component/charactergrid_near_index.h"   // [NEARINDEX] PlacedEntry, NearIndex
 
 class CharacterComponent;   // Component/CharacterComponent.h
 class ModelComponent;       // Component/ModelComponent.h
@@ -84,10 +85,12 @@ public:
     // two 0x5555-cell arrays (gameupdateloop_load.cpp).
     explicit CharacterGrid(float worldSize);
     // The port-only seed (charmanager_seed.cpp): every field zero, as its memset was.
-    CharacterGrid() : worldSize(0.0f), centerX(0.0f), centerY(0.0f), levels(0) {}
+    CharacterGrid() : worldSize(0.0f), centerX(0.0f), centerY(0.0f), levels(0) {
+        NearForget(this);   // [NEARINDEX] port-side
+    }
     // 0x140018220: the five ~Array, +0x50 down to +0x10 (reverse declaration order; trivial
     // elements: MemFree, data = 0, the size + capacity qword = 0). Retail has no body; the
-    // port's (charmanager.cpp) only drops this grid's LEAFWALK tally entry.
+    // port's (charmanager.cpp) only drops this grid's LEAFWALK tally entry and its NEARINDEX.
     ~CharacterGrid();
 
     // [GRIDPOS -- faithful perf work, exact] one entry per character index (port-side, no
@@ -110,16 +113,20 @@ public:
     // The other writers of a model's transform place natural resources, raw materials,
     // tombstones and buildings, none of which carries a CharacterComponent.
     // A debug build stops at a query that scores a position the model does not have
-    // (CheckPosition); COMPPROF=4 checks every linked entry at each query (shadow GridPos) and
+    // (CheckPosition, in the leaf walk it runs beside the index); COMPPROF=4 checks every linked entry at each query (shadow GridPos) and
     // the batched step's own note (shadow GridPosStep).
-    struct PlacedPos {
-        const CharacterComponent* who;
-        float x, y, z;
-        float radius;
-    };
+    //
+    // [NEARINDEX -- faithful perf work, exact] the same entries, in buckets by position
+    // (charactergrid_near_index.h), so the query reads the characters near its point only.
+    // The index is one grid's at a time (s_nearGrid): the first query of a grid builds it from
+    // the slots, and from then on every linked character is in it, in the bucket of the x / y
+    // its entry holds. Place, NoteUnplaced and Release keep that; a Place in another grid, the
+    // destructor and a constructor at the same address drop the index.
+    using PlacedPos = CharGridNearest::PlacedEntry<CharacterComponent>;
     static constexpr float kNoRadius = -1.0f;
 
     static const PlacedPos* Positions() { return s_placed.data(); }
+    static const CharGridNearest::NearIndex& Near() { return s_near; }
     // `index` is a registered character's: Register ran Place, so the entry exists.
     static void NoteUnplaced(int index, float x, float y, float z) {
         PlacedPos& p = s_placed[static_cast<size_t>(index)];
@@ -127,11 +134,12 @@ public:
         p.y = y;
         p.z = z;
         p.radius = kNoRadius;
+        if (p.bucket != CharGridNearest::NearIndex::BucketOf(x, y)) NearMoved(index);
     }
     static void PositionWritten(const ModelComponent* model);
     static void PositionsLoaded() { s_placedStale = true; }
     void        RefreshPositions() const {
-        if (s_placedStale) ReadPositions();
+        if (s_placedStale || s_nearGrid != this) ReadPositions();
     }
     bool        PositionsMatch() const;                       // the GridPos shadow: every linked entry
     static bool PositionMatches(int index, const Math::Vector3& pos);
@@ -141,8 +149,15 @@ public:
 
 private:
     void ReadPositions() const;
+    static void NearMoved(int index);                  // an indexed entry's x / y left its bucket
+    static void NearDrop();                            // no grid is indexed
+    static void NearForget(const CharacterGrid* grid) {
+        if (s_nearGrid == grid) NearDrop();
+    }
     static std::vector<PlacedPos> s_placed;   // charmanager.cpp
     static bool s_placedStale;
+    static CharGridNearest::NearIndex s_near;
+    static const CharacterGrid* s_nearGrid;   // the grid s_near holds, nullptr = none
 };
 
 static_assert(sizeof(CharacterGrid) == 0x60, "CharacterGrid is MemAlloc(0x60, 8)");
