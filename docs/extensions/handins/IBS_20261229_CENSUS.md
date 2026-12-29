@@ -59,7 +59,8 @@ Main thread, 7,123 sampled misses. **It is flat: no field is above 8.3%.**
 
 Render thread, 4,420 misses: `XformMemo` index 21.9%, animation / `_nodes` arrays 15.2% (12.8 is
 `ModelComponent.meshInstance._nodes._data -> *`), the driver 12.4%, terrain and decal spans copied by `FillRun` 9.6%, the
-rest below 7% each. Path worker threads: under 250 L1-missing samples each, too few to rank.
+rest below 7% each. The four path workers (`GridSearch::Searcher`): 18 to
+32 beyond-L2 misses each, 2% L1 miss or less: nothing to take. The two gather helpers: about 800 each, in the gather.
 
 The harness row is not a player's cost. `CropFieldForceStart_Tick` (`BANISHED_CROPFIELD_FORCE_START=2` is a stress default)
 walks all 27,000 entities every 120 frames, for the whole run.
