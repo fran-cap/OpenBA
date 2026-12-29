@@ -1,5 +1,7 @@
 # pmcan.py <rundir> <exe>: PMU samples (cycles, load-stall, retire-empty, macro-ops) per thread / site / function
+# PMU samples skid: a site's cycles compare between two exes only when its PMU ops and its IBS ops (sites.py) move alike.
 import numpy as np,glob,collections,sys,json,subprocess,re,os,pickle
+from frames import frame, matcher
 run,exe=sys.argv[1:3]; J=json.load(open(run+'/dense.json')); pid=J['pid']
 base=[m[0] for m in J['modules'] if m[1].lower().endswith('openba.exe')][0]; slide=base-0x140000000
 q=np.concatenate([np.fromfile(f,dtype=np.uint8) for f in glob.glob(run+'/pmc/cpu/*.prd')]); q=q[:len(q)//8*8].view(np.uint64)
@@ -14,7 +16,8 @@ code={};cur=None
 for l in txt:
     if re.match(r'0x[0-9a-f]{16}$',l.strip()): cur=int(l,16)+slide; code[cur]=[]
     elif cur is not None and l: code[cur].append(l)
-names=[[re.sub(r'\(.*','',x) for x in code.get(int(a),['[module]'])[::2]] for a in u]
+pairs=[code.get(int(a),['[module]','']) for a in u]
+names=[[frame(c[j],c[j+1]) for j in range(0,len(c)-1,2)] for c in pairs]
 pickle.dump((u,inv,tid,K,names),open(run+'/pmc.pkl','wb'))
 c=collections.Counter()
 for t in np.unique(tid): c[int(t)]=K['cyc'][tid==t].sum()
@@ -28,7 +31,7 @@ th={'main':pick('EntityList::'),'render':pick('ExtDrawItemList')}
 SITES=eval(re.search(r"SITES=(\[.*?\])\nfor",open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sites.py')).read(),re.S)[1])
 print('  %-52s %8s %6s %8s %6s %7s'%('site','Mcyc','cyc%','stallMc','stall%','Mops'))
 for t,n,r in SITES:
-    rr=re.compile(r); m=(np.array([any(rr.search(y) for y in x) for x in names])[inv] if r else np.ones(len(tid),bool))&(tid==th[t]); T=tid==th[t]
+    hit=matcher(r); m=np.array([hit(x) for x in names])[inv]&(tid==th[t]); T=tid==th[t]
     print('%-6s %-47s %8.1f %6.2f %8.1f %6.2f %7.1f'%(t,n,K['cyc'][m].sum()/1e6,100*K['cyc'][m].sum()/K['cyc'][T].sum(),K['ldstall'][m].sum()/1e6,100*K['ldstall'][m].sum()/K['ldstall'][T].sum(),K['ops'][m].sum()/1e6))
 if len(sys.argv)>3:
     for t in ('main','render'):

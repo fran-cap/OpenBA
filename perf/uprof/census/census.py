@@ -31,6 +31,7 @@ S = dict(tid=rec['tid'].astype(np.int64), rip=rec['rip'], lin=rec['lin'],
          ld=(d3 & 1) != 0, st=(d3 & 2) != 0, tlb1=(d3 & 4) != 0, tlb2=(d3 & 8) != 0, miss=(d3 & 0x80) != 0,
          linok=(d3 & (1 << 17)) != 0, l2miss=(d3 & (1 << 20)) != 0, swpf=(d3 & (1 << 21)) != 0,
          lat=((d3 >> np.uint64(32)) & np.uint64(0xFFFF)).astype(np.int64),
+         tlat=(d3 >> np.uint64(48)).astype(np.int64),   # L1 DTLB refill latency, cycles
          src=((rec['d2'] & 7) | (((rec['d2'] >> np.uint64(6)) & 3) << 3)).astype(np.int64))
 S['t2r'] = S['t2r'].astype(np.int64)
 print(f'{N} op samples of pid {pid}; loads {S["ld"].sum()} L1-miss loads {(S["ld"] & S["miss"]).sum()} swpf {S["swpf"].sum()}')
