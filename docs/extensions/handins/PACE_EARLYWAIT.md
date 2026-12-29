@@ -46,6 +46,42 @@ Frame rate at the limiter: 140.0 on both sides at 1x, 10x and 20x; 139.3-139.7 a
 Without a limiter (RTSS opted out) nothing changes: 10x 887.9 fps against 888.0 (four legs a side, the mean
 of the rows), 50x 704 against 710 (two legs a side; the base's own two are 704 and 715).
 
+### VSync on (Vulkan, FIFO, 144 Hz desktop display)
+
+RTX 5080, a5c339de3 / this, 60 s of PresentMon with display tracking per leg, no external limiter in the process.
+Normal new game, default rows, town view, legs A B B A at 1x and at 10x:
+
+| | base | this |
+|---|---|---|
+| fps, 1x and 10x | 144.00 | 144.00 |
+| present interval sd / max, ms | 0.05-0.06 / 7.2 | 0.05 / 7.3 |
+| time on screen sd / max, ms (refresh 6.94) | 0.01-0.02 / 7.2 | 0.01-0.02 / 7.2 |
+| dropped, or shown for more than 1.5 refreshes, of about 8625 | 0 | 0 |
+| GPUBusy median, ms, 1x / 10x | 1.60-1.62 / 1.71-1.72 | 1.61-1.62 / 1.71-1.72 |
+| DisplayLatency, ms | 20.55 or 27.48 | 20.55 or 27.48 |
+
+DisplayLatency is one of two values, a refresh apart, for a whole run. Both exes get either one, two runs of each kind a
+side: it is not this change. It starts at the previous present, so it does not see the early wait.
+
+The age (Frame start to Present done) comes from a local probe build that also lets the stress town pick FIFO, which a
+stress run otherwise never does: 1x 13.63-13.65 -> 13.12-13.13 ms, 10x 13.26-13.27 -> 12.74-12.78 ms, sd 0.39-0.42 -> 0.64-0.68
+and 0.85-0.87 -> 0.89-0.94. The gate is open on every frame after the first window. So the gain under VSync is 0.5 ms,
+not the period a limiter gives. On both sides the presents return to the render thread in pairs, about 1 and 13 ms
+apart, while the display shows them evenly; that this is what keeps the gain small is a reading, not a measurement.
+
+A limiter just under the refresh (RTSS at 140, VSync on; normal game at 1x only, one 60 s leg per column). With VSync on,
+`DISABLE_RTSS_LAYER=1` does not take RTSS out: its DLL stays loaded and the limit holds until RTSS is closed or its limit
+for the exe is 0.
+
+| | base | this |
+|---|---|---|
+| fps | 140.01 | 140.00 |
+| present interval sd / max, ms | 0.03 / 7.7 | 0.04 / 8.1 |
+| shown for two refreshes, of about 8390 | 240 | 239 |
+| dropped | 0 | 0 |
+| GPUBusy median, ms | 1.36 | 1.37 |
+| DisplayLatency, ms | 17.60 | 17.62 |
+
 ### The trade
 
 The base starts a Frame two periods before its present and so hides a step of up to about 13 ms. One period
@@ -59,4 +95,4 @@ It is behaviour of `ext.render_pipe`, not of the platform layer: it exists only 
 switch (class A, live) turns it off. It adds nothing to the sim, the save or the picture's content. Ruled: no row and no key
 of its own; the row's text says that the extra frame of latency is not there behind an fps limiter.
 
-Not measured: a phone, FIFO presents (a stress run on Vulkan never picks FIFO), a GPU-bound view.
+Not measured: a phone, a GPU-bound view.
