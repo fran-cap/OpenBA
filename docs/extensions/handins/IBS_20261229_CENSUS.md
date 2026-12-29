@@ -155,3 +155,52 @@ A phone core of the Cortex-A76 class has a 1,280-entry second level (5 MB on 4 K
 thread's sampled arena loads touched 7,076 pages at speed 50 and 4,978 at speed 10. The 1,280 busiest pages hold 83% and 78%
 of those loads, the 4,096 busiest 98% and 99%. So many loads that hit the second level here would walk there, and the
 ceiling is higher. The Galaxy S10 at hand cannot show it: its kernel is built without transparent huge pages.
+
+## 7. The same legs with 2 MB pages (`ext.large_pages`)
+
+This is the side section 6 could not measure. One exe (`ext/large-pages`, `05753463d`, perf flavour, stripped; md5 checked on
+every leg), row on against row off, so the code is identical. Every "on" leg printed `[LargePages] requested: active`.
+`--mode repeatable`, COMPPROF=0, RTSS up on both sides. `sim_hash` is equal in every row within each speed.
+
+**Timing, no profiler. All twelve legs CLEAN.** Speed 50 stops at frame 2,700, before the town collapses; speed 10 runs 6,000.
+
+| speed | update ms, off | update ms, on | change |
+|---|---|---|---|
+| 50 | 4.763, 4.715, 4.719, 4.752 | 4.650, 4.622, 4.637, 4.637 | -2.1% |
+| 10 | 1.330, 1.341 | 1.299, 1.296 | -2.8% |
+
+No "on" leg reaches an "off" leg. The -3.2% first quoted for speed 50 came out as -2.1% here.
+
+**Counters, two legs a side.** In each pair the leg with the memory snapshot is BUSY (the kit's own python), the other CLEAN.
+
+| thread, speed | L1 miss / L2 hit per 1,000 ops | walks per 1,000 ops | walks, share of cycles | cycles per op |
+|---|---|---|---|---|
+| main, 50 | 5.35, 5.29 -> 0.66, 0.66 | 0.262, 0.278 -> 0.037, 0.036 | 4.1, 4.3% -> 0.7, 0.6% | -2.1% |
+| main, 10 | 4.03, 4.12 -> 0.55, 0.56 | 0.543, 0.491 -> 0.084, 0.096 | 6.9, 6.4% -> 1.3, 1.5% | -3.1% |
+| render, 50 | 2.90, 3.00 -> 2.05, 2.09 | 0.240, 0.230 -> 0.100, 0.107 | 1.7, 1.6% -> 0.8, 1.0% | -0.3% |
+| render, 10 | 2.74, 2.69 -> 1.78, 1.83 | 0.255, 0.260 -> 0.110, 0.118 | 1.7, 1.8% -> 0.9, 0.9% | -0.3% |
+| all others, 50 | 0.96, 0.88 -> 0.17, 0.21 | 0.730, 0.724 -> 0.156, 0.166 | 7.9, 8.3% -> 1.5, 1.7% | -1.2% |
+| all others, 10 | 0.92, 0.94 -> 0.23, 0.15 | 0.806, 0.765 -> 0.174, 0.143 | 7.6, 7.5% -> 1.9, 1.5% | -2.9% |
+
+- **The main thread's walks fall by 86% at speed 50 and 83% at speed 10**; its L2 hits by 88% and 86%.
+- **The arena's walks are gone.** The committed arena is 127 MB, so all of it is inside the 192 MB. Sampled walks there, main
+  thread: 1,272 -> 3 at speed 50, 728 -> 5 at speed 10. What is left is the CRT heap (67% of the remaining refill latency at
+  speed 50), exe data (17%) and the kernel (13%). A larger budget would gain nothing in this town.
+
+**Does it account for the gain? Mostly at speed 50, partly at speed 10.**
+
+- Size: the main thread's cycles fall 2.3% and 3.7%. The walks' summed latency falls by 3.6 and 5.2 points of the thread, the
+  L2 hits' by about 10 and 7. These are sums of overlapping latencies, so they show the drop is large enough, not what it is worth.
+- Place: the functions holding a quarter of the main thread's cycles and 76% (82%) of its DTLB latency give 54% (50%) of
+  the cycles saved. The quarter with almost no DTLB latency falls 0.8% +-0.7 (1.7% +-1.0), which is not resolved.
+- Not the caches: sampled L1 misses at speed 50 are 38,674 -> 38,509, beyond-L2 misses 18,345 -> 18,561.
+- Not all of it at speed 10: 25% of the cycles saved are kernel and system DLL time (kernel share 4.0% -> 3.2%). Page faults
+  and commits that the boot-time commit avoids would fit; no fault was counted. At speed 50 that part is 1%.
+
+**Linux and phones (inference, not measured).** Linux on this CPU should gain about the same 2 to 4% of the main thread, if the
+kernel really backs the heap with huge pages. A phone core with a 1,280-entry second level (section 6) walks more on 4 KB pages and has
+smaller caches for the page tables, so the relative gain should be at least this large; no figure is claimed. It needs a kernel with
+transparent huge pages, which the Galaxy S10 lacks, and a 16 KB page kernel has part of the gain already.
+
+**Kit.** `census.py` stores the arena's bounds and `dtlb.py fields` splits the arena at 192 MB. An arena that grows past 192 MB with the
+row on is two memory regions, and `census.py` reads only the first: extend `rd` before using it on a larger town.

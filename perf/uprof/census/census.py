@@ -264,7 +264,7 @@ subprocess.run(['gdb', '-batch', '-x', W + '/ftypes.py', exe], env=env, capture_
 fld = {}
 for l in open(outp):
     t, o, p, s = l.rstrip('\n').split('\t'); fld[(t, int(o))] = (p, int(s))
-pickle.dump(dict(S=S, rows=rows, code=code, fld=fld, hist=hist, histb=histb, base=base,
+pickle.dump(dict(S=S, rows=rows, arena=arena, code=code, fld=fld, hist=hist, histb=histb, base=base,
                  modules=J['modules'], t0=json.load(open(f'{run}/{name}.t0.json')), t1=json.load(open(f'{run}/{name}.t1.json'))),
             open(f'{run}/{name}.samples.pkl', 'wb'))
 print('done')

@@ -15,6 +15,7 @@ from frames import frame, matcher
 EVENTS = {0x76: ('cyc', 250000), 0xc1: ('ops', 250000), 0x0f45: ('l2hit', 25000), 0xf045: ('walk', 25000),
           0x84: ('il2hit', 25000), 0x785: ('iwalk', 25000)}   # 25,000 is uProf's minimum for these
 IBS_INTERVAL = 50000
+LARGE = 192 << 20   # kLargeBudget, src/platform/win/allocator_win.cpp
 U64 = np.uint64
 
 
@@ -96,19 +97,22 @@ def legs(exe, runs):
                 100 * k['walk'] * mean[1] / k['cyc']))
 
 
-# Where an address lies, from the row kinds of census.py. Only the engine arena can move to 2 MB pages.
+# Where an address lies, from the row kinds of census.py. ext.large_pages gives the first 192 MB of the arena 2 MB pages.
 PLACE = {'V': 'CRT heap', 'H': 'CRT heap', 'X': 'exe data', 'K': 'kernel', 'O': 'driver / mapped'}
 
 
 def places(report, tid):
     """Refill latency of one thread's loads by TLB level, demand or software prefetch, and place."""
     s = report.S
-    place = np.array(['no address' if r is None else PLACE.get(r[0], 'arena') for r in report.rows])
+    base = report.P['arena'][0][0]
+    place = np.array(['no address' if r is None else PLACE.get(r[0], 'arena') for r in report.rows], dtype=object)
+    place[(place == 'arena') & (s['lin'] >= base + LARGE)] = 'arena, the rest'
+    place[place == 'arena'] = 'arena, 192 MB'
     mine = (s['tid'] == tid) & s['ld'] & s['tlb1']
     total = s['tlat'][mine & s['tlb2']].sum()
     print('\n== thread %d: refill latency as a share of the walks\' (%d)' % (tid, total))
     print('%-16s %18s %18s %18s %18s' % ('', 'walk, demand', 'walk, prefetch', 'L2 hit, demand', 'L2 hit, prefetch'))
-    for name in ('arena', 'CRT heap', 'exe data', 'kernel', 'driver / mapped', 'no address'):
+    for name in ('arena, 192 MB', 'arena, the rest', 'CRT heap', 'exe data', 'kernel', 'driver / mapped', 'no address'):
         cells = []
         for level in (s['tlb2'], ~s['tlb2']):
             for prefetch in (~s['swpf'], s['swpf']):
