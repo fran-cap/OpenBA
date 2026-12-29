@@ -1187,6 +1187,46 @@ UNIT_TEST(ext_render_pipe_step_snapshot_driver_claims_the_predicted_fences) {
     CHECK(sum.stepPredicted >= sum.stepHits);
 }
 
+UNIT_TEST(ext_render_pipe_step_snapshot_yields_to_the_early_wait) {
+    // Every Frame steps and every step is predicted. Unpaced, the packets take the copies; once a
+    // limiter opened the early wait's gate none does, and every Frame waits for its own emit.
+    FakeHost host;
+    Driver<FakeHost> driver;
+    Handoff handoff;
+    host.driver = &driver;
+    host.mainId = std::this_thread::get_id();
+    host.threaded = true;
+    host.honourSnapshot = true;
+    host.stepDueUs = 0;
+    driver.Attach(&handoff);
+    std::thread render([&] { driver.WorkerLoop(host); });
+    const auto frames = [&](int n) {
+        int idleEnds = 0;   // Frames that ended with nothing in flight
+        for (int i = 0; i < n; ++i) {
+            driver.BeforeSteps(host);
+            driver.Tail(host, Clear());
+            if (!driver.State().Pending()) ++idleEnds;
+        }
+        return idleEnds;
+    };
+    CHECK(frames(20) == 0);
+    CHECK(driver.TakeWindow().stepPredicted == 20);
+    host.presentUs = 4000;   // a limiter holds each Present for 4 ms
+    frames(200);
+    driver.TakeWindow();
+    CHECK(frames(20) == 20);
+    const Counters c = driver.TakeWindow();
+    CHECK(c.stepPredicted == 0);
+    CHECK(c.overlapped == 0);
+    CHECK(!c.stepOn);        // the joined waits count as the pace's: the rule is off by itself too
+    TailInputs off = Clear();
+    off.want = false;
+    CHECK(driver.Tail(host, off));
+    handoff.Stop();
+    render.join();
+    CHECK(host.errors.load() == 0);
+}
+
 UNIT_TEST(ext_render_pipe_step_snapshot_driver_counts_false_hits_and_misses) {
     // A host that always says "due" on Frames that never step wastes every copy; one that never
     // says it misses every fence. Neither changes what the fence guarantees.

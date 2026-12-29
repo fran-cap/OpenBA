@@ -63,7 +63,9 @@
 // that present is due (early_wait.h; Host::Rest), so the next Frame reads the clock and the input
 // when the wait is over and the picture does not age by it. An unpaced frame keeps the overlap: it
 // waits at THE HAND-OFF. A packet with copies is never waited for here: the steps are meant to run
-// beside it.
+// beside it. While the gate is open only the governor and the replayed frames ask for such copies:
+// STEP_SNAPSHOT does not, because a pace that holds each emit for milliseconds leaves its overlap
+// nothing to shorten, and its copies would skip this wait once a step.
 // ============================================================================
 #pragma once
 
@@ -522,9 +524,11 @@ private:
         next.frameIndex = inFlight ? _held.frameIndex + 1 : host.ContextFrameIndex();
         next.modelIndex = inFlight ? _held.modelIndex + 1 : host.ContextFrameIndex();
         // STEP_SNAPSHOT: with the governor's copies off, this packet alone takes them when the
-        // next Frame is predicted to step (its fence would wait for this emit).
+        // next Frame is predicted to step (its fence would wait for this emit). Not while the early
+        // wait's gate is open: that wait comes first (the banner).
         const bool others   = _governor.On() || _replaySnapshot;
-        const bool predicted = _handoff != nullptr && !others && _step.On() && _step.Predict(host.StepDueUs());
+        const bool predicted = _handoff != nullptr && !others && !_early.On() && _step.On() &&
+                               _step.Predict(host.StepDueUs());
         next.snapshot   = _handoff != nullptr && (others || predicted);
         next.replay     = _replay;
 
@@ -573,7 +577,9 @@ private:
         }
         const int64_t restUs = _beforeUs + _early.PeriodUs() - leadUs - _publishUs;
         if (restUs <= 0) return;
-        _idleUs += host.Rest(restUs);
+        const int64_t sleptUs = host.Rest(restUs);
+        _idleUs += sleptUs;
+        _step.Idle(sleptUs);   // STEP_SNAPSHOT: the pace's wait, as the hand-off's was
         if (!_handoff->Busy()) _early.Waited(NowUs() - _handoff->DoneUs());
     }
 
