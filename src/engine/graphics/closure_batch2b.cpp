@@ -89,11 +89,12 @@ void InnerArrayCopyCtor(void* dst, const void* src) {
 // the body then repeats before the deep assign, so the final bytes are retail's.
 //
 // B.4: on the named fields, in retail's store order; the same bytes are written
-// (+0x14 and +0xbc stay unwritten).
+// (+0xbc stays unwritten; +0x14 is ours, scene_dirty.h).
 namespace Graphics {
 Geometry::Geometry(const Geometry& src) {
     _attachParent = src._attachParent;             // +0x08 qword
     _attachNode   = src._attachNode;               // +0x10 dword
+    _extNodeHandle = 0;                            // NOT RETAIL: the copy is in no scene
 
     _attached._data     = nullptr;                 // +0x18 \ two zero qwords
     _attached._size     = 0;                       // +0x20 /

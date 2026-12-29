@@ -538,7 +538,7 @@ void ParticleInstance::SetParticle(Object::ExternalPtr<Particle> particle) {
     if (!allZero) {
         lb.min.x = 0.0f; lb.min.y = 0.0f; lb.min.z = 0.0f;
         lb.max.x = 0.0f; lb.max.y = 0.0f; lb.max.z = 0.0f;
-        _dirtyFlags |= RtGraphics::kDirtyBounds;
+        MarkDirty(RtGraphics::kDirtyBounds);
     }
 
     // EXT SEAM (NOT RETAIL): ext.create_on_demand's prefetch (ParticleInstance.h has the contract).

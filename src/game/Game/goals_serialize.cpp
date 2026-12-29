@@ -65,6 +65,7 @@
 #include "Action/exe_bodies.h"
 #include "Action/PathAvl.h"      // AvlRebalance (0x140013480)
 #include "Player/exe_bodies.h"   // Avl38Retrace (0x140014b40)
+#include "Component/work_buckets.h"   // NOT RETAIL, faithful perf (CACHE_SCHED.md)
 #include "Work/exe_bodies.h"     // WorkBST / WorkCellBST removes, WorkBase_TreeNodeFree
 
 
@@ -462,6 +463,7 @@ void WorkScheduler::Serialize(IO::Stream& stream) {
 
     bool loading = (static_cast<int>(stream.GetDirection()) == 0);   // IO::Stream::GetDirection, retail 0x180006200
     if (loading) {
+        WorkBuckets::DropAll();   // NOT RETAIL (CACHE_SCHED.md): the buckets were just rebuilt
         WorkSchedulerCountNode* workCountRoot = queueOrderTree.root;
         // FIX priority_after_load: decided once, above the walk.
         const bool rebuildFromSavedKeys =
@@ -600,6 +602,7 @@ void WorkScheduler::Serialize(IO::Stream& stream) {
                             EraseIdNode(&cNode->bucket.entries, subMatch);
                         }
                     }
+                    WorkBuckets::NoteStranded(professionBucketRoot, deadId);   // NOT RETAIL (CACHE_SCHED.md)
 
                     idTreeNode->work.DeletePtr();
                     EraseIdNode(&trees[0], idTreeNode);

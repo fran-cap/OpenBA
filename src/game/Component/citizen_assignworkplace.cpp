@@ -25,6 +25,7 @@
 #include <new>
 #include "math/Math.h"
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
+#include "Game/town_roster.h"   // PERF (CACHE_CITIZENS): the citizen and residence flags
 #include "platform_os.h"   // Platform::ExecutableImageBase (the [Unassign] line; Phase D.4 LINUX-1)
 #include <cstdio>
 #include <cstdint>
@@ -99,6 +100,7 @@ void CitizenComponent::SetHome(ComponentEntity* newHome, int32_t slotIndex) {
     // --- Store the new home + slot. ---
     *pWorkplace = newWp;
     *pSlot = slotIndex;
+    TownRoster::NoteCitizen(this);   // PERF (CACHE_CITIZENS)
 
     // --- Add to the new residence roster. ---
     if (pWorkplace->Get() != nullptr) {

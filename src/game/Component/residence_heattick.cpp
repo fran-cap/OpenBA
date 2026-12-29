@@ -62,6 +62,9 @@
 #include "Component/exe_bodies.h"
 #include "Action/exe_bodies.h"      // ResourceCategory (0x140088f90)
 #include "ext/map_overlays/map_overlays.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/MAPOVERLAYS.md): ext.map_overlays
+#include "ext/restricted_foods/restricted_foods.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/RESTRICTEDFOODS.md): GetFoodCount's test
+#include "Component/residence_stock.h"   // CACHE_COMPS: food and fuel in one walk
+#include "stress_harness.h"              // g_verifyOn, StressHarness_Verify (the COMPPROF=4 shadow)
 
 // ---- exe helpers, by retail address ----------------------------------------
 //   0x140006270 FindComponent<StorageComponent> (the REAL storage finder; NOT the
@@ -72,6 +75,28 @@
 //   0x14012ab00 Storage_GetResourceCount2    fuel count
 //   0x140002f90 FindComponent<StatusIconComponent>
 //   0x14012c3f0 StatusIconComponent::SetFlag  status-icon bit toggle
+
+// CACHE_COMPS, not retail: what GetFoodCount (0x14012a9d0) and GetFuelCount (0x14012ab00) return,
+// in one walk. The material scan is theirs: the first sub-description whose Type() is
+// RawMaterialDescription's, narrowed with IsDerivedFrom, read with no test.
+static ResidenceStock::Totals CountHomeStock(const StorageComponent* storage) {
+    const uint32_t tidMaterial = RawMaterialDescription::TypeId();   // cell 0x1401c7cb8
+    const bool restrictFoods = Ext::RestrictedFoods::g_on;           // ext.restricted_foods, as in GetFoodCount
+    const auto materialOf = [tidMaterial](const StorageComponent::Item& row) -> const RawMaterialDescription* {
+        const ComponentDescription* stack = row._resource;
+        const int count = stack->_subDescCount;
+        for (int j = 0; j < count; ++j) {
+            Description* sub = stack->_subDescs[j];
+            if (sub->Type() != tidMaterial) continue;   // slot 2
+            return sub->IsDerivedFrom(tidMaterial) ? static_cast<const RawMaterialDescription*>(sub) : nullptr;
+        }
+        return nullptr;
+    };
+    const auto foodBlocked = [restrictFoods](const RawMaterialDescription* material) {
+        return restrictFoods && Ext::RestrictedFoods::IsBlocked(material);
+    };
+    return ResidenceStock::Count(storage->storageSlots._data, storage->storageSlots._size, materialOf, foodBlocked);
+}
 
 // The state-2 per-frame handler (the table's thunk in residencecomponent.cpp passes
 // the Time* dt of the Trans38 dispatcher tail-call).
@@ -105,24 +130,28 @@ char ResidenceComponent::HeatTick(const System::Time* dt) {
     // 3. Status-icon upkeep: while the house HAS food, clear icon bit 6
     //    (no-food); while it HAS firewood, clear bit 7 (no-firewood / cold).
     //    Faithful to the decompile: FUN_14012c3f0(*finder2f90(owner), bit, 0).
+    //    CACHE_COMPS: both sums from one walk over the rows, the icon found once
+    //    (Component/residence_stock.h); SetFlag changes no row.
+    StorageComponent* storage = _entity->FindComponent<StorageComponent>();   // 0x140006270
     {
-        if (GetFoodCount() > 0) {
-            StatusIconComponent* icon = _entity->FindComponent<StatusIconComponent>();
-            if (icon) icon->SetFlag(6, 0);   // 0x14012c3f0
+        const ResidenceStock::Totals stock = CountHomeStock(storage);
+        if (g_verifyOn) {
+            StressHarness_Verify("ResidenceStock", stock.food == GetFoodCount() && stock.fuel == GetFuelCount(),
+                                 storage->storageSlots._size);
         }
-        if (GetFuelCount() > 0) {
+        if (stock.food > 0 || stock.fuel > 0) {
             StatusIconComponent* icon = _entity->FindComponent<StatusIconComponent>();
-            if (icon) icon->SetFlag(7, 0);   // 0x14012c3f0
+            if (icon && stock.food > 0) icon->SetFlag(6, 0);   // 0x14012c3f0
+            if (icon && stock.fuel > 0) icon->SetFlag(7, 0);   // 0x14012c3f0
         }
     }
 
     // 4. Abandon (0x140129b27-0x140129c28): an empty house that still holds goods
     //    posts one ClearStorage work so labourers carry them off; once the storage is
     //    empty the posted work is taken back. Retail finds the StorageComponent
-    //    (0x140006270) and the WorkComponent (0x140003050) first and reads both
-    //    unguarded.
+    //    (0x140006270; here the one of step 3) and the WorkComponent (0x140003050) first
+    //    and reads both unguarded.
     {
-        StorageComponent* storage = _entity->FindComponent<StorageComponent>();   // 0x140006270
         WorkComponent* work = _entity->FindComponent<WorkComponent>();            // 0x140003050
         if (CountResidents() == 0 && storage->QueryCount() != 0 && !work->IsWorkPosted()) {
             ClearStorage* clear = nullptr;

@@ -26,6 +26,7 @@ set(UNIT_TREE_SRCS
   ${CMAKE_SOURCE_DIR}/src/engine/collection/introsort.cpp
   ${CMAKE_SOURCE_DIR}/src/engine/object/type_reflection.cpp
   ${CMAKE_SOURCE_DIR}/src/engine/object/external_class.cpp
+  ${CMAKE_SOURCE_DIR}/src/engine/object/type_rows.cpp   # type_rows_test.cpp (CACHE_OBJECT)
   ${CMAKE_SOURCE_DIR}/src/engine/object/internal_class.cpp
   ${CMAKE_SOURCE_DIR}/src/engine/io/serializer_class.cpp
   ${CMAKE_SOURCE_DIR}/src/engine/io/serialize_family.cpp       # decode_exact_test.cpp (issue #13): the reader's array slots
@@ -136,6 +137,8 @@ set(UNIT_TREE_SRCS
   ${CMAKE_SOURCE_DIR}/src/ext/leaf_lod/leaf_lod_build.cpp                   # ext_leaf_lod_test.cpp (LEAF_LOD.md)
   ${CMAKE_SOURCE_DIR}/src/render/common/better_trees/blossom.cpp            # ext_natural_growth_test.cpp (BLOSSOM.md)
   ${CMAKE_SOURCE_DIR}/src/game/Action/grid_search.cpp
+  ${CMAKE_SOURCE_DIR}/src/game/Action/zone_fill.cpp
+  ${CMAKE_SOURCE_DIR}/src/game/Action/road_cells.cpp   # road_cells_test.cpp (CACHE_ROAD)
   ${CMAKE_SOURCE_DIR}/src/game/Action/action_pf_region_search.cpp
   ${CMAKE_SOURCE_DIR}/src/game/Action/region_pair_index.cpp   # region_pair_index_test.cpp (PATHBURST)
   ${CMAKE_SOURCE_DIR}/src/game/Game/worldgen_f390_erosion.cpp   # worldgen_erosion_test.cpp (block EROSION)
@@ -188,6 +191,7 @@ set(UNIT_TREE_SRCS
   ${CMAKE_SOURCE_DIR}/src/game/Component/statemachine_tick.cpp   # sm_memo_test.cpp: the real StateMachine::Tick
   ${CMAKE_SOURCE_DIR}/src/game/Game/mapquery.cpp                  # still_terrain_test.cpp: the real Map::GetTerrainPos
   ${CMAKE_SOURCE_DIR}/src/game/Game/worldgeometry_ray.cpp          # its height: the terrain ray cast (terrain_ray_test.cpp)
+  ${CMAKE_SOURCE_DIR}/src/game/Player/tool_base_path.cpp          # removal_field_test.cpp: the real CanRemoveField, Map::TestPlacement
   ${CMAKE_SOURCE_DIR}/src/game/Game/maparea.cpp                   # clear_area_road_test.cpp: Map::IsGroundClear / IsAreaEmpty
   ${CMAKE_SOURCE_DIR}/src/game/Game/serialize_struct60b.cpp       # geometry_batch_raw_byte_test.cpp: the GeometryBatch ctors (F-008)
   ${CMAKE_SOURCE_DIR}/src/engine/collection/set_core.cpp          # set_ported_test.cpp: the four ported AVL cores
@@ -216,6 +220,8 @@ set(UNIT_TREE_SRCS
   ${CMAKE_SOURCE_DIR}/src/game/Dialog/eventnotify_remove.cpp      # eventnotify_remove_test.cpp: the ribbon entry removal (0x140011670)
   ${CMAKE_SOURCE_DIR}/src/game/Dialog/statusbarui.cpp             # statusbar_icon_race_test.cpp (review S-006)
   ${CMAKE_SOURCE_DIR}/src/ext/calendar_names/calendar_names_ui.cpp   #   its month-name seam (ext.calendar_names)
+  ${CMAKE_SOURCE_DIR}/src/engine/graphics/xform_memo.cpp          # xform_memo_test.cpp: the real XformMemo::Transform
+  ${CMAKE_SOURCE_DIR}/src/game/Component/assign_candidates.cpp    # assign_candidates_test.cpp (CACHE_ASSIGN)
 )
 if(WIN32)
   # The Windows-only diagnostics a test reaches (src/diag/win is never built off Windows).

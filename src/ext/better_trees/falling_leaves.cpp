@@ -7,7 +7,9 @@
 // occupant is a deciduous tree when it carries a NaturalResourceComponent and a mesh whose materials
 // include a billboard canopy that is not the evergreen one (the canopies natural_growth.h rewrites). Every
 // tree species is the one description Template/NaturalResourceTree.rsc, so the answer is kept per mesh
-// (its first material instance). Each pass keeps the trees' positions and crown boxes, no pointers.
+// (its first material instance). Each pass keeps the trees' positions and crown boxes, no pointers. The
+// occupants themselves are kept per block of cells until the block is written (tree_blocks.h), so a pass
+// reads the entities' models and not the cell array.
 //
 // THE DRAW. One Graphics::Geometry in the scene's global list, drawn as the herbs are: the installed
 // Material/AlphaTest/AlphaTestMaterial.rsc with our leaf atlas in its "diffuse" slot, so the cards are lit
@@ -21,6 +23,7 @@
 
 #include "ext/better_trees/better_trees.h"
 #include "ext/better_trees/leaf_fall.h"
+#include "ext/better_trees/tree_blocks.h"
 #include "ext/resources/sheet_builder.h"
 
 #include "Component/ComponentDescription.h"
@@ -31,6 +34,8 @@
 #include "Game/GameUpdateLoop.h"
 #include "Game/Map.h"
 #include "Game/PlayerController.h"
+#include "Game/cell_stamp.h"   // CellStamp: the cells' write clock (ScanCells)
+#include "stress_harness.h"    // g_verifyOn / StressHarness_Verify (COMPPROF=4 FallingLeavesTrees)
 #include "graphics/Camera.h"
 #include "graphics/Material.h"
 #include "graphics/Scene.h"
@@ -143,6 +148,14 @@ void LeavesGeometry::Draw(Video::Context& context, const Graphics::Camera& /*cam
 }
 
 // ---- the module's state (main thread) --------------------------------------------------------------
+// A cell's occupant that may be a tree. Both objects live as long as the cell names the entity: the write
+// that takes it off the cell moves the block's clock before the next scan.
+struct TreeCell {
+    int cell = 0;
+    ComponentEntity* entity = nullptr;
+    ModelComponent* model = nullptr;
+};
+
 struct State {
     Graphics::Scene* scene = nullptr;
     LeavesGeometry* geometry = nullptr;
@@ -151,8 +164,9 @@ struct State {
     bool atlasFailed = false;
     const void* map = nullptr;
     int slice = 0;
-    std::vector<LeafFall::Tree> scanning;   // the pass in progress
-    std::vector<LeafFall::Tree> trees;      // the last complete pass
+    CellBlocks<TreeCell> occupants;   // the map's resource entities with a model, by blocks of cells
+    TreeList scanning;                // the pass in progress
+    TreeList trees;                   // the last complete pass
     std::unordered_map<const void*, bool> deciduous;   // per mesh (its first material instance)
     LeafFall::Field field;
     std::vector<LeafFall::Tree> near;
@@ -200,12 +214,73 @@ bool IsDeciduous(ComponentEntity* entity, ModelComponent* model) {
     return yes;
 }
 
+// What an occupied cell leads to: fixed while the cell is not written (tree_blocks.h).
+TreeCell OccupantOf(ComponentEntity* e) {
+    TreeCell cell;
+    if (e == nullptr || e->FindComponent<NaturalResourceComponent>() == nullptr) return cell;
+    cell.entity = e;
+    cell.model = e->FindComponent<ModelComponent>();
+    return cell;
+}
+
+// The occupant into `out` when it is a deciduous tree now: its model decides, read anew by every pass.
+void AddTree(const TreeCell& cell, TreeList& out) {
+    const ModelComponent* model = cell.model;
+    if (model == nullptr || model->modelId < 0 || model->meshIndex < 0) return;
+    if (!IsDeciduous(cell.entity, cell.model)) return;
+    const Math::Vector3& t = model->transform.translation;
+    const ::Box& b = model->meshInstance._worldBounds;
+    if (b.max.z <= b.min.z) return;   // not cleaned yet
+    LeafFall::Tree tree;
+    tree.x = t.x;
+    tree.y = t.y;
+    tree.baseZ = t.z;
+    tree.crown[0] = b.min.x;
+    tree.crown[1] = b.min.y;
+    tree.crown[2] = b.min.z;
+    tree.crown[3] = b.max.x;
+    tree.crown[4] = b.max.y;
+    tree.crown[5] = b.max.z;
+    out.Add(tree);
+}
+
+struct OccupantCells {
+    const MapCell* cells;
+    int size;
+
+    uint64_t Stamp(int x, int y, int w, int h) const {
+        return CellStamp::RectStamp(cells, size, x, y, w, h);
+    }
+    uint64_t Now() const {
+        return CellStamp::Now();
+    }
+    bool Make(int cell, TreeCell& out) const {
+        out = OccupantOf(cells[cell].occupant.Get());
+        return out.model != nullptr;
+    }
+};
+
+// The trees of the cells [from, to) into `out`, from the kept blocks (tree_blocks.h); COMPPROF=4 walks the
+// cells too and compares. Detail = the trees that walk found.
+void ScanCells(const Map& map, int from, int to, TreeList& out) {
+    TreeList plain;
+    if (g_verifyOn) plain = out;
+    const MapCell* const cells = map.cells.GetData();
+    g.occupants.ForEach(cells, map.size, from, to, OccupantCells{cells, map.size},
+                        [&out](const TreeCell& cell) { AddTree(cell, out); });
+    if (g_verifyOn) {
+        for (int i = from; i < to; ++i) AddTree(OccupantOf(cells[i].occupant.Get()), plain);
+        StressHarness_Verify("FallingLeavesTrees", plain == out, static_cast<long long>(plain.Size()));
+    }
+}
+
 void ScanSlice(Map* map) {
     if (map != g.map) {
         g.map = map;
         g.slice = 0;
-        g.scanning.clear();
-        g.trees.clear();
+        g.occupants.Clear();
+        g.scanning.Clear();
+        g.trees.Clear();
         g.deciduous.clear();
         g.field.Clear();
     }
@@ -213,36 +288,11 @@ void ScanSlice(Map* map) {
     const int per = (cells + kScanSlices - 1) / kScanSlices;
     const int from = g.slice * per;
     const int to = from + per < cells ? from + per : cells;
-    for (int i = from; i < to; ++i) {
-        ComponentEntity* e = map->cells.GetData()[i].occupant.Get();
-        if (e == nullptr || e->FindComponent<NaturalResourceComponent>() == nullptr) continue;
-        ModelComponent* model = e->FindComponent<ModelComponent>();
-        if (model == nullptr || model->modelId < 0 || model->meshIndex < 0) continue;
-        if (!IsDeciduous(e, model)) continue;
-        const Math::Vector3& t = model->transform.translation;
-        const ::Box& b = model->meshInstance._worldBounds;
-        if (b.max.z <= b.min.z) continue;   // not cleaned yet
-        LeafFall::Tree tree;
-        tree.x = t.x;
-        tree.y = t.y;
-        tree.baseZ = t.z;
-        tree.crown[0] = b.min.x;
-        tree.crown[1] = b.min.y;
-        tree.crown[2] = b.min.z;
-        tree.crown[3] = b.max.x;
-        tree.crown[4] = b.max.y;
-        tree.crown[5] = b.max.z;
-        // one tree per entity (a footprint may cover several neighbouring cells)
-        bool dup = false;
-        for (size_t k = g.scanning.size() > 8 ? g.scanning.size() - 8 : 0; k < g.scanning.size(); ++k) {
-            if (g.scanning[k].x == tree.x && g.scanning[k].y == tree.y) dup = true;
-        }
-        if (!dup) g.scanning.push_back(tree);
-    }
+    ScanCells(*map, from, to, g.scanning);
     if (++g.slice >= kScanSlices) {
         g.slice = 0;
-        g.trees.swap(g.scanning);
-        g.scanning.clear();
+        g.trees.Swap(g.scanning);
+        g.scanning.Clear();
     }
 }
 
@@ -366,13 +416,15 @@ void LeavesFrame(GameUpdateLoop& game) {
     const float centre[2] = {cam[0] + forward[0] * ahead, cam[1] + forward[1] * ahead};
     g.near.clear();
     float ground = 0.0f;
-    for (const LeafFall::Tree& t : g.trees) {
+    const std::vector<TreeList::Spot>& spots = g.trees.Spots();
+    for (size_t i = 0; i < spots.size(); ++i) {
+        const TreeList::Spot& t = spots[i];
         const float dx = t.x - centre[0];
         const float dy = t.y - centre[1];
         if (dx * dx + dy * dy > kRadius * kRadius || cam[2] - t.baseZ > kMaxHeight) continue;
         const float loss = LeafFall::AutumnLoss(t.x, t.y, months);
         if (loss <= 0.0f || loss >= 1.0f) continue;
-        g.near.push_back(t);
+        g.near.push_back(g.trees.At(i));
         ground += t.baseZ;
     }
     g.field.Step(dt, months, g.near);
@@ -401,8 +453,9 @@ void LeavesShutdown(Graphics::Scene* scene) {
     Ext::Resources::DestroySheetObjects(g.atlas);
     g.atlasFailed = false;
     g.map = nullptr;
-    g.trees.clear();
-    g.scanning.clear();
+    g.occupants.Clear();
+    g.trees.Clear();
+    g.scanning.Clear();
     g.deciduous.clear();
     g.field.Clear();
     g.clockSet = false;

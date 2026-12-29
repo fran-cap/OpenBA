@@ -13,6 +13,7 @@ int            g_mirrorCount = 0;
 namespace {
 uint8_t* s_buf    = nullptr;   // owned allocation, reused across rebuilds
 int      s_bufCap = 0;
+uint32_t s_generation = 0;     // Invalidate() calls
 int32_t  s_rebuilds = 0, s_writes = 0, s_verified = 0, s_mismatch = 0;
 
 void Rebuild(const MapCell* cells, int count) {
@@ -57,7 +58,16 @@ void NoteWrite(const MapCell* cellPtr) {
     ++s_writes;
 }
 
+const uint8_t* Types(const MapCell* cells, int count) {
+    if (!cells || count <= 0) return nullptr;
+    if (cells != g_mirrorBase || count != g_mirrorCount) Rebuild(cells, count);
+    return g_mirror;
+}
+
+uint32_t Generation() { return s_generation; }
+
 void Invalidate() {
+    ++s_generation;
     g_mirror = nullptr; g_mirrorBase = nullptr; g_mirrorCount = 0;
 }
 

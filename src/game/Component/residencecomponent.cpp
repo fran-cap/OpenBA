@@ -33,6 +33,7 @@
 #include "Component/firecomponent_funcs.h"
 #include "object/TypeInfo.h"
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
+#include "Game/town_roster.h"   // PERF (CACHE_CITIZENS): the citizen and residence flags
 #include "Game/exe_constants.h"
 #include "system/MemoryAllocator.h"
 #include "io/Serializer.h"   // ENDGAME B.3.4 caller batch A
@@ -78,6 +79,7 @@ void ResidenceComponent::EvictAndUnregister() {
     CitizenBehavior* worldMgr = GameUpdateLoop::_singleton->m_citizenList;
 
     // Unregister the entity from the town's residence entity list (+0x20)
+    TownRoster::ResidenceLeaving(entityPtr);   // PERF (CACHE_CITIZENS)
     worldMgr->residences.Remove(entityPtr);   // 0x140002cc0
 }
 
@@ -129,6 +131,7 @@ void ResidenceComponent::SetFamilyCount(int newCount) {
 
     Family* oldBuf = residentSlots._data;
     residentSlots._size = newCount;
+    TownRoster::Invalidate();   // PERF (CACHE_CITIZENS): the slot count is part of its residents' flags
     if (residentSlots._capacity < newCount) {
         residentSlots._capacity = newCount;
         if (newCount == oldCount + 1 && oldCount != 0) {
@@ -346,6 +349,7 @@ void ResidenceComponent::RemoveResident(int family, Object::InternalPtr<CitizenC
         }
     }
     rec->_size = cnt - 1;   // DEC dword[rec+8] — unconditional, as in the original.
+    TownRoster::NoteResidence(_entity.Get());   // PERF (CACHE_CITIZENS)
 
     // --- House became empty -> clear status icon + tear down audio emitter. ---
     if (CountResidents() == 0) {
@@ -451,6 +455,7 @@ void ResidenceComponent::AddResident(int family, Object::InternalPtr<CitizenComp
     }
     // Grow the family array to count+1 and append the citizen pointer (*citizenIBP).
     rec->SetSize(rec->_size + 1, *citizenIBP);   // 0x140003110
+    TownRoster::NoteResidence(_entity.Get());    // PERF (CACHE_CITIZENS)
     // Re-read count (3110 updated it) and sort the family when it holds >1 member.
     int newCount = rec->_size;
     if (newCount > 1)
@@ -502,6 +507,7 @@ char ResidenceComponent::EnterBuilt() {
     CitizenIbpList<ComponentEntity>& residences =
         GameUpdateLoop::_singleton->m_citizenList->residences;
     residences.SetSizeFill(residences._size + 1, &entity);
+    TownRoster::ResidenceAdded(entity);   // PERF (CACHE_CITIZENS)
     return 0;
 }
 

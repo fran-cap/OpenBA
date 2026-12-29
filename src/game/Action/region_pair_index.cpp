@@ -18,10 +18,11 @@ constexpr uint32_t kCap  = 1u << kBits;
 constexpr uint32_t kMask = kCap - 1;
 
 struct Cell {
-    uint64_t key;    // (uint32 hi << 32) | uint32 lo
-    int32_t  slot;   // ring slot; -1 = empty
-    int32_t  pad;
+    uint64_t key;       // (uint32 hi << 32) | uint32 lo
+    int32_t  slot;      // ring slot; -1 = empty
+    int32_t  distance;  // ring.data[slot].distance
 };
+static_assert(sizeof(Cell) == 16, "four cells per cache line");
 
 std::vector<Cell>      g_cells;
 const RegionPairCache* g_owner = nullptr;
@@ -33,6 +34,21 @@ inline uint64_t Key(int hi, int lo) {
 
 inline uint32_t Home(uint64_t key) {
     return static_cast<uint32_t>((key * 0x9E3779B97F4A7C15ull) >> (64 - kBits));
+}
+
+// The cell that holds `key`, or null when it is not indexed.
+inline Cell* Lookup(uint64_t key) {
+    uint32_t i = Home(key);
+    while (true) {
+        Cell& c = g_cells[i];
+        if (c.slot < 0) {
+            return nullptr;
+        }
+        if (c.key == key) {
+            return &c;
+        }
+        i = (i + 1) & kMask;
+    }
 }
 
 }  // namespace
@@ -53,21 +69,25 @@ bool Owns(const RegionPairCache* cache) {
 }
 
 int Find(int hi, int lo) {
-    const uint64_t key = Key(hi, lo);
-    uint32_t i = Home(key);
-    while (true) {
-        const Cell& c = g_cells[i];
-        if (c.slot < 0) {
-            return -1;
-        }
-        if (c.key == key) {
-            return c.slot;
-        }
-        i = (i + 1) & kMask;
-    }
+    const Cell* const c = Lookup(Key(hi, lo));
+    return c == nullptr ? -1 : c->slot;
 }
 
-void Insert(int hi, int lo, int slot) {
+int32_t Distance(int hi, int lo) {
+    const Cell* const c = Lookup(Key(hi, lo));
+    return c == nullptr ? -1 : c->distance;
+}
+
+int SetDistance(int hi, int lo, int32_t distance) {
+    Cell* const c = Lookup(Key(hi, lo));
+    if (c == nullptr) {
+        return -1;
+    }
+    c->distance = distance;
+    return c->slot;
+}
+
+void Insert(int hi, int lo, int slot, int32_t distance) {
     const uint64_t key = Key(hi, lo);
     uint32_t i = Home(key);
     while (true) {
@@ -75,11 +95,13 @@ void Insert(int hi, int lo, int slot) {
         if (c.slot < 0) {
             c.key  = key;
             c.slot = slot;
+            c.distance = distance;
             ++g_count;
             return;
         }
         if (c.key == key) {   // never happens: Store inserts only absent keys
             c.slot = slot;
+            c.distance = distance;
             return;
         }
         i = (i + 1) & kMask;

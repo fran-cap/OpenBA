@@ -85,6 +85,7 @@
 #include "draw_batch/instance_bank.h"    // issue #253: the backend's instance cap (src/render/common)
 #include "graphics/xform_memo.h"   // XFORMMEMO: the instance-transform memo counters (/xform row) and its shadow hook
 #include "Object/type_cache.h"     // TYPECACHE: the Type() cache's COMPPROF=4 shadow hook
+#include "Component/citizen_walk.h"   // CACHE_DIALOGS: the status icon handle's COMPPROF=4 shadow hook
 #include "ext/draw_gather/draw_gather.h"   // DRAWGATHER: the [Stress::gather] counters
 #include "ext/render_pipe/render_pipe.h"   // RENDERPIPE: the [Stress::pipe] counters
 #include "graphics/stagger_hold.h"         // ext.staggered_passes: the [Stress::stagger] counters
@@ -128,7 +129,7 @@ int g_verifyOn = 0;   // ELPROF verification shadows (COMPPROF level 4)
 // (DrawItemSort in pass 1, RenderPipeIdem, ...): the table is under a lock.
 namespace {
 struct VerifySlot { const char* what; long long checks, mismatches; };
-constexpr int kVerifySlots = 32;   // 18 names after UNSTAMP; a full table drops new names silently
+constexpr int kVerifySlots = 64;   // 39 names in the tree; a full table drops new names silently
 VerifySlot s_verify[kVerifySlots];
 int s_verifyN = 0;
 std::mutex s_verifyLock;
@@ -153,6 +154,7 @@ int g_pfProfOn = 0;   // PFBENCH: 1 while the harness runs (Resolve); the pathfi
 // entitylist.cpp — EntityList_Update sub-phase accumulators (QPC ticks / counts).
 extern long long g_elProfDrainTicks, g_elProfPreTicks, g_elProfTreeTicks, g_elProfBucketTicks;
 extern long long g_elProfTreeNodes, g_elProfBucketVisits, g_elProfBucketTicked;
+extern long long g_elProfPostStageTicks, g_elProfPostWalkTicks, g_elProfPostStaged, g_elProfPostNodes;
 
 namespace {
 
@@ -218,6 +220,11 @@ void Resolve() {
             // DRAWSORT: the draw-item sort's shadow (retail's sort on a copy, whole arrays compared)
             DrawSort::g_report = [](bool ok, long long detail) { StressHarness_Verify("DrawItemSort", ok, detail); };
             DrawSort::g_verify = 1;
+            // CACHE_DIALOGS: the town status window's icon handle against FindComponent (only while it is open)
+            CitizenWalk::g_report = [](bool ok, long long detail) {
+                StressHarness_Verify("CitizenStatusIcon", ok, detail);
+            };
+            CitizenWalk::g_verify = 1;
         }
         SkinMemo::g_prof = cp >= 1 ? 1 : 0;   // SKINMEMO: the /skin row's RDTSC split and the still census
         Ext::DrawBatch::SetCounting(cp >= 2);   // issue #253: the per-shader instancing rows
@@ -1299,6 +1306,11 @@ void CompProfReport(int frame) {
                      QpcMs(g_elProfTreeTicks) / s_interval, (double)g_elProfTreeNodes / s_interval,
                      QpcMs(g_elProfBucketTicks) / s_interval, (double)g_elProfBucketVisits / s_interval,
                      (double)g_elProfBucketTicked / s_interval);
+        // CACHE_SCHED: EntityList::PostUpdate, once per frame, in no phase column of its own
+        std::fprintf(o, "[COMPPROF]   EntityList_PostUpdate ms/frame: staging %.3f (%.0f staged/frame)  "
+                        "treeWalk %.3f (%.0f nodes/frame)\n",
+                     QpcMs(g_elProfPostStageTicks) / s_interval, (double)g_elProfPostStaged / s_interval,
+                     QpcMs(g_elProfPostWalkTicks) / s_interval, (double)g_elProfPostNodes / s_interval);
         // FRUSTUMCULL: the scene cull's box tests (AddCulledDrawItems adds its count once
         // per call, so the counter costs nothing per box).
         std::fprintf(o, "[COMPPROF]   frustum cull: boxes tested/frame=%.0f  cull passes/frame=%.2f  (%.0f boxes/pass)\n",
@@ -1355,6 +1367,7 @@ void CompProfReport(int frame) {
     for (int i = 0; i < kCompSlots; ++i) { s_comp[i].ticks = 0; s_comp[i].calls = 0; }
     g_elProfDrainTicks = g_elProfPreTicks = g_elProfTreeTicks = g_elProfBucketTicks = 0;
     g_elProfTreeNodes = g_elProfBucketVisits = g_elProfBucketTicked = 0;
+    g_elProfPostStageTicks = g_elProfPostWalkTicks = g_elProfPostStaged = g_elProfPostNodes = 0;
     g_frustumCullBoxes = g_frustumCullPasses = 0;
     for (int s = 0; s < kFrustumCullSiteCount; ++s) g_frustumCullSiteBoxes[s] = g_frustumCullSiteCalls[s] = 0;   // CULLROUTE
     for (int s = 0; s < kGatherShaderSlots; ++s)   // GATHERPF (split by shader, issue #253)
@@ -2030,13 +2043,13 @@ void EmitRow(GameUpdateLoop* gul, int frame) {
             const double df = s_drawN > 0 ? static_cast<double>(s_drawN) : 1.0;
             std::fprintf(stderr, "[Stress::gather] draw_gather=%d per frame: gathers=%.1f nodes=%.0f visible=%.0f "
                                  "(main/shadow/refl/other %.0f/%.0f/%.0f/%.0f) "
-                                 "geoTouched=%.0f (%.1f%% of nodes) refreshes=%.1f cleans=%.1f "
+                                 "geoTouched=%.0f (%.1f%% of nodes) refreshes=%.1f cleans=%.1f cleanVisits=%.0f "
                                  "fused walks/served/unused %.2f/%.2f/%.2f | window: logged=%llu rebuilds=%llu\n",
                          Ext::DrawGather::Installed() ? 1 : 0, g.gathers / df, g.nodesTested / df, g.visible / df,
                          g.visibleByShader[0] / df, g.visibleByShader[1] / df, g.visibleByShader[2] / df,
                          g.visibleByShader[3] / df,
                          g.geoTouched / df, g.nodesTested ? 100.0 * g.geoTouched / g.nodesTested : 0.0,
-                         g.refreshes / df, g.cleans / df,
+                         g.refreshes / df, g.cleans / df, g.cleanVisits / df,
                          g.fusedWalks / df, g.fusedServed / df, g.fusedUnused / df,   // issue #253 (FUSED)
                          static_cast<unsigned long long>(g.logged), static_cast<unsigned long long>(g.rebuilds));
         }

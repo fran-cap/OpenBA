@@ -83,6 +83,10 @@ public:
     void Clear();                  // every record invalid, memory released
     int32_t Size() const { return static_cast<int32_t>(_owner.size()); }
 
+    // DIRTYSET: this scene's dirty table (graphics/scene_dirty.h) is complete, so Clean may
+    // visit the marked nodes only. False until a Clean has walked every node of the scene.
+    bool tracked = false;
+
 private:
     std::vector<SideRecord>  _rec;
     std::vector<const void*> _owner;
@@ -117,6 +121,7 @@ public:
     SideArray& Acquire(const void* scene);       // finds or makes (evicting LRU)
     SideArray* Find(const void* scene);          // null when not held
     void ForgetAll();                            // every record of every scene dropped
+    int  IndexOf(const SideArray& side) const;   // DIRTYSET: the scene's row in the dirty table
     int  Count() const { return _n; }
 
 private:
@@ -136,6 +141,7 @@ struct Counters {
     uint64_t geoTouched   = 0;   // nodes whose Geometry the walk had to read (live flags / refresh)
     uint64_t refreshes    = 0;   // per-node full record refreshes (gather or Clean)
     uint64_t cleans       = 0;   // replaced Scene::Clean calls
+    uint64_t cleanVisits  = 0;   // DIRTYSET: nodes whose Geometry those calls read
     uint64_t rebuilds     = 0;   // whole-table forgets (toggle on, log overflow)
     uint64_t logged       = 0;   // AddObject ids drained from the log
     // CULLPAR (ext.gather_threads): summed once per parallel pass, never per object.

@@ -440,7 +440,7 @@ void Graphics::SunLight::InitFields() {
     if (!same) {
         b.min.x = kBoundsMin; b.min.y = kBoundsMin; b.min.z = kBoundsMin;
         b.max.x = kBoundsMax; b.max.y = kBoundsMax; b.max.z = kBoundsMax;
-        _dirtyFlags |= RtGraphics::kDirtyBounds;
+        MarkDirty(RtGraphics::kDirtyBounds);
     }
 
 }

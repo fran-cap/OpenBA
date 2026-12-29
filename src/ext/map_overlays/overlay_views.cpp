@@ -32,6 +32,7 @@
 //   Land      one LandClass per tile, by the placement tool's own cell test (land_class.h).
 // ============================================================================
 #include "ext/map_overlays/map_overlays.h"
+#include "ext/map_overlays/component_kinds.h"
 #include "ext/map_overlays/land_class.h"
 #include "ext/map_overlays/overlay_views_internal.h"
 
@@ -64,6 +65,8 @@
 #include "Entity/EntityList.h"
 #include "Game/GameUpdateLoop.h"
 #include "Game/Map.h"
+#include "Object/type_cache.h"
+#include "stress_harness.h"   // g_verifyOn / StressHarness_Verify (COMPPROF=4 OverlayKinds)
 #include "object/External.h"
 #include "object/TypeInfo.h"
 #include "system/Filename.h"
@@ -292,6 +295,63 @@ struct TypeIds {
     uint32_t immigration = ImmigrationComponent::TypeId();
 };
 
+// The parts as a mask: a view names the ones it reads.
+enum PartBit : uint32_t {
+    kStorage = 1u << 0,
+    kPile = 1u << 1,
+    kNatural = 1u << 2,
+    kAnimal = 1u << 3,
+    kMarket = 1u << 4,
+    kWell = 1u << 5,
+    kHealer = 1u << 6,
+    kAttendance = 1u << 7,
+    kHappiness = 1u << 8,
+    kImmigration = 1u << 9,
+};
+
+// What each template's entities carry (component_kinds.h), worked out once per template and walk.
+class TemplateMemo {
+public:
+    explicit TemplateMemo(const TypeIds& ids)
+        : _wanted{ids.storage, ids.pile,   ids.natural,    ids.animal,    ids.market,
+                  ids.well,    ids.healer, ids.attendance, ids.happiness, ids.immigration} {}
+
+    // The parts of `wanted` this entity may carry.
+    uint32_t Possible(const ComponentEntity* e, uint32_t wanted) {
+        const ComponentDescription* d = e->_description;
+        if (d == nullptr) {
+            return wanted;
+        }
+        if (d != _last) {   // the trees stand together in the list and share one template
+            _last = d;
+            const auto it = _known.find(d);
+            _lastKinds = it != _known.end() ? it->second : _known.emplace(d, KindsOf(d)).first->second;
+        }
+        return PossibleKinds(_lastKinds, e->_components._size, wanted);
+    }
+
+    uint32_t BitsOf(uint32_t type) const {
+        return KindBits(type, _wanted);
+    }
+
+private:
+    TemplateKinds KindsOf(const ComponentDescription* d) const {
+        return KindsOfTemplate(
+            d->_subDescCount,
+            [d](int32_t i) -> uint32_t {
+                ::Object::Type type(0);
+                d->_subDescs[i]->GetComponentType(&type);
+                return type;
+            },
+            _wanted);
+    }
+
+    const uint32_t _wanted[10];   // in PartBit's order
+    std::unordered_map<const ComponentDescription*, TemplateKinds> _known;
+    const ComponentDescription* _last = nullptr;
+    TemplateKinds _lastKinds;
+};
+
 template <class T>
 void Take(Component* c, uint32_t id, uint32_t want, T*& slot) {
     if (id == want && slot == nullptr && c->IsDerivedFrom(want)) {
@@ -299,13 +359,36 @@ void Take(Component* c, uint32_t id, uint32_t want, T*& slot) {
     }
 }
 
-void ReadParts(const ComponentEntity* e, const TypeIds& ids, Parts& p) {
-    for (int32_t i = 0; i < e->_components._size; ++i) {
+// The entity's parts of `wanted` (the others stay null), false when it can carry none: its components are
+// then not read.
+bool ReadParts(const ComponentEntity* e, const TypeIds& ids, TemplateMemo& memo, uint32_t wanted, Parts& p) {
+    uint32_t left = memo.Possible(e, wanted);
+    if (g_verifyOn) {
+        // COMPPROF=4: the components themselves. Detail = the parts the template did not name.
+        uint32_t carried = 0;
+        for (int32_t i = 0; i < e->_components._size; ++i) {
+            const Component* c = e->_components[i].Get();
+            if (c != nullptr) {
+                carried |= memo.BitsOf(c->Type()) & wanted;
+            }
+        }
+        StressHarness_Verify("OverlayKinds", (carried & ~left) == 0, carried & ~left);
+        left |= carried;
+    }
+    if (left == 0) {
+        return false;
+    }
+    for (int32_t i = 0; i < e->_components._size && left != 0; ++i) {
         Component* c = e->_components[i].Get();
         if (c == nullptr) {
             continue;
         }
-        const uint32_t id = c->Type();
+        const uint32_t id = TypeCache::TypeOf(c);
+        const uint32_t part = memo.BitsOf(id) & left;
+        if (part == 0) {
+            continue;
+        }
+        left &= ~part;   // the first of a type is the one
         Take(c, id, ids.storage, p.storage);
         Take(c, id, ids.pile, p.pile);
         Take(c, id, ids.natural, p.natural);
@@ -317,6 +400,7 @@ void ReadParts(const ComponentEntity* e, const TypeIds& ids, Parts& p) {
         Take(c, id, ids.happiness, p.happiness);
         Take(c, id, ids.immigration, p.immigration);
     }
+    return true;
 }
 
 template <class Fn>
@@ -339,9 +423,12 @@ void ForEachEntity(Fn fn) {
 void BuildStock(const Selection& s, int size, std::vector<float>& out) {
     const ResourceFilter filter(s);
     const TypeIds ids;
+    TemplateMemo memo(ids);
     ForEachEntity([&](ComponentEntity* e) {
         Parts p;
-        ReadParts(e, ids, p);
+        if (!ReadParts(e, ids, memo, kStorage | kPile, p)) {
+            return;
+        }
         if (p.storage == nullptr && p.pile == nullptr) {
             return;
         }
@@ -400,10 +487,12 @@ void BuildServices(const Selection& s, int size, std::vector<float>& out) {
     }
     const ServiceKind kind = static_cast<ServiceKind>(s.kind);
     const TypeIds ids;
+    TemplateMemo memo(ids);
+    constexpr uint32_t kServiceParts = kMarket | kWell | kHealer | kAttendance | kHappiness | kImmigration;
     ForEachEntity([&](ComponentEntity* e) {
         Parts p;
-        ReadParts(e, ids, p);
-        if (!IsServiceKind(p, kind)) {
+        // An entity with none of the parts is no service of any kind (IsServiceKind).
+        if (!ReadParts(e, ids, memo, kServiceParts, p) || !IsServiceKind(p, kind)) {
             return;
         }
         Footprint f;
@@ -544,9 +633,13 @@ void BuildNatural(const Selection& s, int size, std::vector<float>& out) {
         wantFlags = RawMaterialFlags::Iron;
     }
     const TypeIds ids;
+    TemplateMemo memo(ids);
+    const uint32_t wanted = kind == NaturalKind::Wildlife ? kAnimal : kNatural;
     ForEachEntity([&](ComponentEntity* e) {
         Parts p;
-        ReadParts(e, ids, p);
+        if (!ReadParts(e, ids, memo, wanted, p)) {
+            return;
+        }
         if (kind == NaturalKind::Wildlife) {
             if (p.animal == nullptr) {
                 return;

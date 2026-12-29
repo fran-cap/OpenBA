@@ -33,6 +33,7 @@
 #include "Game/WorldGeometryElements.h"   // GeometryBatchVertex, GeometryBatch
 #include "graphics/Material.h"            // Graphics::MaterialInstance (an Object::External)
 #include "Action/PathAvl.h"           // AvlInsert28 (0x14001a4f0), AvlTreeHead, AvlNode28
+#include "Action/road_sidecar.h"      // the dense roadType mirror (NOT RETAIL, same reads)
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
 #include "Work/exe_bodies.h"
 #include "Component/exe_bodies.h"
@@ -636,11 +637,23 @@ void WorldGeometry::RebuildRoadMesh(Map* map) {
     // local_c8 corner-offset table (16 shorts), used by the per-vertex push.
     static const short kCornerOff[16] = {0,0,0,0,1,0,1,0, 0,0,1,0,1,0,0,0};
 
+    // NOT RETAIL, the same mesh (docs/extensions/handins/CACHE_ROAD.md): roadType is read from the
+    // dense mirror. Null: this map has none, and the scan below is retail's over the cells.
+    const RoadCells::Index* const roads = RoadSidecar::Get(*map, _chunkSize);
+    const uint8_t* const roadTypes = roads != nullptr ? roads->type.data() : nullptr;
+
     int local_f8 = 0;
     if (0 < gridDim) {
         do {                                   // outer block row (local_f8)
             int local_f4 = 0;
             do {                               // outer block col (local_f4)
+                // NOT RETAIL: a block without a road appends no batch and counts nothing, and what the
+                // header loop below writes is written again for the next block. Its SetSize(0) keeps
+                // the buffers, so no MemAlloc / MemFree is skipped either.
+                if (roads != nullptr && roads->BlockEmpty(local_f4, local_f8)) {
+                    local_f4 += _chunkSize;
+                    continue;
+                }
                 // ---- seed each batch header for this block ----
                 if (0 < batchCount) {
                     int seedColMin = local_f4 + vtxOff;   // iVar26 (R15D = local_f4+vtxOff)
@@ -678,10 +691,11 @@ void WorldGeometry::RebuildRoadMesh(Map* map) {
                             do {               // fine col within block (local_e0)
                                 int fineCol = local_e0 + local_f4; // iVar20 (local_cc)
                                 uint64_t cellIdx = static_cast<uint64_t>(rowBase + fineCol);
-                                uint8_t batchId = map->cells.GetData()[cellIdx].roadType;
-                                uint8_t blendId = map->cells.GetData()[cellIdx].roadAlpha;
+                                uint8_t batchId = roadTypes != nullptr ? roadTypes[cellIdx]
+                                                                       : map->cells.GetData()[cellIdx].roadType;
 
                                 if (batchId != 0xff) {
+                                    uint8_t blendId = map->cells.GetData()[cellIdx].roadAlpha;
                                     if (blendId == 0xff) {
                                         counters->_data[batchId] += 1;
                                     }
@@ -702,7 +716,10 @@ void WorldGeometry::RebuildRoadMesh(Map* map) {
                                                     if (iVar1 < 0 || iVar1 >= gridDim || row < 0 || row >= gridDim) {
                                                         local_f0[slot] = 0;
                                                     } else {
-                                                        local_f0[slot] = (map->cells.GetData()[static_cast<int64_t>(iVar1) + rowOff].roadType != MapCell::kNoRoadBatch) ? 1 : 0;
+                                                        const int64_t nextIdx = static_cast<int64_t>(iVar1) + rowOff;
+                                                        const uint8_t nextType = roadTypes != nullptr ? roadTypes[nextIdx]
+                                                                                                      : map->cells.GetData()[nextIdx].roadType;
+                                                        local_f0[slot] = (nextType != MapCell::kNoRoadBatch) ? 1 : 0;
                                                     }
                                                 }
                                                 slot++;

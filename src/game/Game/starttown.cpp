@@ -43,6 +43,7 @@
 #include "collection/Collection.h"
 #include "options.h"
 #include "clamped_atoi.h"     // review F-087: atoi on BANISHED_* text
+#include "Game/town_roster.h"   // PERF (CACHE_CITIZENS): the citizen and residence flags
 #include "Game/terrain_sidecar.h"
 #include "object/External.h"   // ENDGAME B.3.3 step 6A
 #include "Component/pickingcomponent_funcs.h"   // PickingComponent::RefreshMesh (mesh-precise picking)
@@ -4528,6 +4529,8 @@ static int StartTown_SpawnCitizens(MapGenerator* startConfig, EntityList* entity
         if (adultA && adultB) {
             adultA->spouse = adultB;
             adultB->spouse = adultA;
+            TownRoster::NoteCitizen(adultA);   // PERF (CACHE_CITIZENS)
+            TownRoster::NoteCitizen(adultB);
         }
 
         // Children: Rand(0.._maxChildCount) — alternating gender, child scale (0.66).

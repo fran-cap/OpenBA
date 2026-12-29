@@ -8,11 +8,12 @@
 // Graphics::Scene (src/engine/graphics/scene_ext.h):
 //
 //   Clean        retail's Scene::Clean (scene.cpp, 0x1801023f0) line for line --
-//                the same geometry cleans, the same GridReindex calls, the same
-//                re-read of the node count -- plus, per live node, the side
-//                record's upkeep (full refresh when Clean reported a change or
-//                the record is not this geometry's; the two hints otherwise) and
-//                a prefetch of the geometry kCleanAhead nodes on.
+//                the same geometry cleans and the same GridReindex calls in the
+//                same order -- plus, per visited node, the side record's upkeep
+//                (full refresh when Clean reported a change or the record is not
+//                this geometry's; the two hints otherwise) and a prefetch of the
+//                geometry kCleanAhead nodes on. The first Clean of a scene visits
+//                every live node, later ones the dirty ones (DIRTYSET, scene_dirty.h).
 //   Gather       retail's AddCulledDrawItems (cull.cpp, 0x1801017a0): the same
 //                quadtree walk (the CullStack below is a copy of cull.cpp's,
 //                record for record), the same frusta, the same per-cell masks;
@@ -52,6 +53,7 @@
 #include "graphics/Mesh.h"       // P13: MeshInstance::_materials (kDispatchMaterials)
 #include "graphics/Scene.h"
 #include "graphics/gather_prefetch.h"   // DISPATCHPAR: g_gatherSlots (the verify puts them back)
+#include "graphics/scene_dirty.h"   // DIRTYSET: which nodes Clean visits
 #include "graphics/scene_ext.h"
 #include "graphics/scene_grid.h"   // rtgfxgrid::GridReindex, Clean's re-index
 #include "ext/registry.h"
@@ -74,6 +76,7 @@ using Graphics::Scene;
 using Graphics::SceneNode;
 
 static_assert(sizeof(::Box) == sizeof(float) * 6, "a side record's box is a ::Box's bits");
+static_assert(SceneSides::kMaxScenes <= Graphics::SceneDirtyTable::kScenes, "a dirty-table row per held scene");
 
 // Prefetch distances (nodes / geometries ahead). Exact: a prefetch changes no value.
 constexpr int32_t kCleanAhead    = 8;
@@ -122,7 +125,15 @@ void DrainLog() {
         [](const Graphics::SceneAddLog::Entry& e) {
             ++g_counters.logged;
             ++g_logGen;
-            if (SideArray* s = g_sides.Find(e.scene)) s->Invalidate(static_cast<int32_t>(e.id));
+            SideArray* s = g_sides.Find(e.scene);
+            if (s == nullptr) return;   // not held: its next Clean walks every node
+            s->Invalidate(static_cast<int32_t>(e.id));
+            // DIRTYSET: the node's geometry has no handle for it yet, so Clean must visit it.
+            const int table = g_sides.IndexOf(*s);
+            if (Graphics::SceneDirtyTable::Reserve(table, e.id))
+                Graphics::SceneDirtyTable::Mark(Graphics::SceneDirtyTable::Handle(table, e.id));
+            else
+                s->tracked = false;
         },
         [&overflow](bool o) { overflow = o; });
     if (overflow) {
@@ -140,50 +151,104 @@ void StoreFull(SideArray& side, int32_t id, const Geometry* geo) {
 }
 
 // ===========================================================================
-// Clean -- retail's Scene::Clean (scene.cpp) plus the side upkeep.
+// Clean -- retail's Scene::Clean (scene.cpp) plus the side upkeep. DIRTYSET: after one
+// full walk it visits only the nodes whose geometry is dirty (graphics/scene_dirty.h).
 // ===========================================================================
+// One live node: retail's `dirty && Clean()` and re-index, then the side upkeep. DIRTYSET: it
+// also gives the geometry its handle and settles the node's mark (graphics/scene_dirty.h).
+// False when the node is past the dirty table.
+bool CleanNode(Scene& scene, SideArray& side, int table, int32_t i) {
+    using Graphics::SceneDirtyTable;
+    Geometry* geo = scene._grid._nodes[i]._object;
+    bool changed = false;
+    if (geo->_dirtyFlags != 0 && geo->Clean()) {        // VIRTUAL, slot 8 (retail's test)
+        rtgfxgrid::GridReindex(&scene, i);              // = RtSceneGridReindex
+        changed = true;
+    }
+    // Side upkeep. A box recompute always reports a change, so an unchanged
+    // node's box is the one the record holds when the record is valid.
+    if (UpkeepAfterClean(side, i, geo, changed,
+                         [geo](float* b) { std::memcpy(b, &geo->_worldBounds, sizeof(float) * 6); },
+                         geo->_materialTypeFlags, geo->_detailId))
+        ++g_counters.refreshes;
+    ++g_counters.cleanVisits;
+
+    const uint32_t id = static_cast<uint32_t>(i);
+    if (!SceneDirtyTable::Reserve(table, id)) return false;
+    const uint32_t handle = SceneDirtyTable::Handle(table, id);
+    geo->_extNodeHandle = handle;
+    // Clean leaves the "rolled" bits for the next call: the node stays marked until then.
+    if (geo->_dirtyFlags != 0) SceneDirtyTable::Mark(handle);
+    else                       SceneDirtyTable::Unmark(table, id);
+    return true;
+}
+
+// Every live node, in retail's order. Makes the scene's dirty table complete.
+void CleanAllNodes(Scene& scene, SideArray& side, int table) {
+    bool tracked = true;
+    for (int32_t i = 0; i < scene._grid._nodes.GetSize(); ++i) {
+        // The node array is dense; the Geometry it names is the miss.
+        if (i + kCleanAhead < scene._grid._nodes.GetSize()) {
+            const Geometry* ahead = scene._grid._nodes[i + kCleanAhead]._object;
+            if (ahead != nullptr) {
+                __builtin_prefetch(ahead);                  // vptr, _detailId, _dirtyFlags
+                __builtin_prefetch(&ahead->_worldBounds);   // a box refresh, and the next line
+            }
+        }
+        if (scene._grid._nodes[i]._cell < 0) continue;
+        if (!CleanNode(scene, side, table, i)) tracked = false;
+    }
+    side.tracked = tracked;
+}
+
+// The marked nodes only, in the same ascending order. A node that is not marked has
+// `_dirtyFlags == 0`, so retail's walk would have read it and done nothing.
+void CleanMarkedNodes(Scene& scene, SideArray& side, int table) {
+    static std::vector<int32_t> ids;   // main thread only; kept for its memory
+    ids.clear();
+    Graphics::SceneDirtyTable::Collect(table, scene._grid._nodes.GetSize(), ids);
+    const size_t n = ids.size();
+    for (size_t k = 0; k < n; ++k) {
+        if (k + 2 * kCleanAhead < n) __builtin_prefetch(&scene._grid._nodes[ids[k + 2 * kCleanAhead]]);
+        if (k + kCleanAhead < n) {
+            const Geometry* ahead = scene._grid._nodes[ids[k + kCleanAhead]]._object;
+            if (ahead != nullptr) {
+                __builtin_prefetch(ahead);
+                __builtin_prefetch(&ahead->_worldBounds);
+            }
+        }
+        const int32_t i = ids[k];
+        if (scene._grid._nodes[i]._cell < 0) Graphics::SceneDirtyTable::Unmark(table, static_cast<uint32_t>(i));
+        else                                 CleanNode(scene, side, table, i);
+    }
+}
+
+// COMPPROF=4: no live node outside the marked set needs a Clean. Detail = the first that does.
+void VerifyDirtySet(const Scene& scene, int table) {
+    int32_t missed = -1;
+    for (int32_t i = 0; i < scene._grid._nodes.GetSize() && missed < 0; ++i) {
+        const SceneNode& node = scene._grid._nodes[i];
+        if (node._cell >= 0 && node._object->_dirtyFlags != 0 &&
+            !Graphics::SceneDirtyTable::Marked(table, static_cast<uint32_t>(i)))
+            missed = i;
+    }
+    StressHarness_Verify("DrawGatherDirty", missed < 0, missed < 0 ? 0 : missed);
+}
+
 void ExtClean(Scene& scene) {
     using List = Collection::LinkedList<Geometry*>;
 
     DrainLog();
-    SideArray& side = g_sides.Acquire(&scene);
+    SideArray& side  = g_sides.Acquire(&scene);
+    const int  table = g_sides.IndexOf(side);
     ++g_counters.cleans;
     ++g_cleanGen;   // FUSED: no list walked before this Clean is served after it
 
-    int32_t count = scene._grid._nodes.GetSize();
-    int32_t i = 0;
-    if (count > 0) {
-        while (i < count && scene._grid._nodes[i]._cell < 0) ++i;
-    }
-    if (i < count) {
-        do {
-            // The node array is dense; the Geometry it names is the miss.
-            if (i + kCleanAhead < count) {
-                const Geometry* ahead = scene._grid._nodes[i + kCleanAhead]._object;
-                if (ahead != nullptr) {
-                    __builtin_prefetch(ahead);                  // vptr, _detailId, _dirtyFlags
-                    __builtin_prefetch(&ahead->_worldBounds);   // a box refresh, and the next line
-                }
-            }
-
-            Geometry* geo = scene._grid._nodes[i]._object;
-            bool changed = false;
-            if (geo->_dirtyFlags != 0 && geo->Clean()) {        // VIRTUAL, slot 8 (retail's test)
-                rtgfxgrid::GridReindex(&scene, i);              // = RtSceneGridReindex
-                changed = true;
-            }
-            // Side upkeep. A box recompute always reports a change, so an unchanged
-            // node's box is the one the record holds when the record is valid.
-            if (UpkeepAfterClean(side, i, geo, changed,
-                                 [geo](float* b) { std::memcpy(b, &geo->_worldBounds, sizeof(float) * 6); },
-                                 geo->_materialTypeFlags, geo->_detailId))
-                ++g_counters.refreshes;
-
-            count = scene._grid._nodes.GetSize();
-            ++i;
-            if (count <= i) break;
-            while (i < count && scene._grid._nodes[i]._cell < 0) ++i;
-        } while (i < count);
+    if (side.tracked) {
+        if (g_verifyOn != 0) VerifyDirtySet(scene, table);
+        CleanMarkedNodes(scene, side, table);
+    } else {
+        CleanAllNodes(scene, side, table);
     }
 
     for (List::Iterator it = scene._globals.GetFirst(); it != scene._globals.GetEnd(); ++it) {

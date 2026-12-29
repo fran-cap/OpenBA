@@ -54,6 +54,7 @@
 #include "Component/StorageComponent.h"
 #include "Entity/ComponentEntity.h"
 #include "Game/WorkScheduler.h"
+#include "Component/work_buckets.h"   // NOT RETAIL, faithful perf (CACHE_SCHED.md)
 #include "Game/WorkSchedulerNodes.h"   // WorkSchedulerIdNode / CountNode / BucketNode
 
 // ============================================================
@@ -227,9 +228,13 @@ void WorkScheduler::TaskCleanup(int taskIdx) {
                 } else if (k < taskIdx) {
                     e = e->right;
                 } else {
+                    WorkBuckets::NoteRemove(&node->bucket.entries, e->work.Get());   // NOT RETAIL (CACHE_SCHED.md)
                     WorkCellBST_Remove_ca60(&node->bucket.entries, e);   // 0x14001ca60
                     break;
                 }
+            }
+            if (e == nullptr) {
+                WorkBuckets::NoteStranded(professionBucketRoot, taskIdx);   // NOT RETAIL (CACHE_SCHED.md)
             }
         }
     }

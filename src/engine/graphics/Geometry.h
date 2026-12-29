@@ -47,6 +47,7 @@
 #include "../volume/Volume.h"               // Box
 #include "../collection/Collection.h"       // Collection::Array
 #include "InterpolatedState.h"              // Graphics::InterpolatedState<Math::Transform>
+#include "scene_dirty.h"                    // NOT RETAIL: Graphics::SceneDirtyTable (MarkDirty)
 
 namespace RtGraphics {
 
@@ -91,6 +92,7 @@ static_assert(offsetof(ExternalPtr, p) == 0x0, "ExternalPtr::p");
 //   +0x10  _attachNode     Attach writes the node index there; Detach and
 //                          ~Geometry write -1. Ctor writes -1.
 //   +0x14  NOT PINNED, NOT INITIALISED. No decompiled body reads or writes it.
+//          Ours: `_extNodeHandle`, the node MarkDirty marks (scene_dirty.h).
 //   +0x18  _attached       Array<Geometry*>: Attach grows it through
 //                          FUN_18001f990 (the stride-8 Array<T>::SetSize),
 //                          ~Geometry frees it through FUN_18001bf50
@@ -423,12 +425,18 @@ protected:
     Geometry();
 
 public:
+    // NOT RETAIL (scene_dirty.h): every `_dirtyFlags |=` outside Clean goes through here, so
+    // ext.draw_gather's Clean finds this geometry's node without reading every other one.
+    void MarkDirty(uint32_t bits) {
+        _dirtyFlags |= bits;
+        if (_extNodeHandle != 0) SceneDirtyTable::Mark(_extNodeHandle);
+    }
 
 public:
     // ---- the 0xB8 bytes after the vptr ------------------------------------
     Geometry*                    _attachParent;      // +0x08
     int32_t                      _attachNode;        // +0x10
-    int32_t                      _pad14;             // +0x14  uninitialised, unused
+    uint32_t                     _extNodeHandle;     // +0x14  NOT RETAIL (a hole there): scene_dirty.h, 0 = none
     Collection::Array<Geometry*> _attached;          // +0x18
     int32_t                      _detailId;          // +0x28
     uint32_t                     _dirtyFlags;        // +0x2c
@@ -452,7 +460,7 @@ public:
 static_assert(sizeof(Geometry) == 0xC0,
               "Graphics::Geometry is 0xC0 bytes (MOV EDX,0xc0 in its own slot-0 "
               "vector deleting destructor, 0x180015e90)");
-static_assert(offsetof(Geometry, _pad14) == 0x14, "Geometry::_pad14");
+static_assert(offsetof(Geometry, _extNodeHandle) == 0x14, "Geometry::_extNodeHandle @ +0x14, retail's unused hole");
 static_assert(alignof(Geometry) == 8, "Graphics::Geometry is qword aligned (the vptr)");
 
 // Every field against its retail offset directly.

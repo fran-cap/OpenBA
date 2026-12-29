@@ -101,6 +101,7 @@
 #include "Component/ModelComponent.h"
 #include "Entity/CitizenBehavior.h"    // ProfessionResourceEntry
 #include "Component/WorkCandidateList.h"   // NOT RETAIL, faithful perf (WORKCAND.md): the sorted flat candidate list
+#include "Component/work_buckets.h"     // NOT RETAIL, faithful perf (CACHE_SCHED.md): each bucket's jobs in walk order
 #include "stress_harness.h"            // g_verifyOn / StressHarness_Verify (WORKCAND's COMPPROF=4 shadow)
 #include <memory>
 #include <vector>
@@ -746,6 +747,140 @@ uint64_t Helper_sub_79b0_Flat(WorkScheduler* param_1, CitizenComponent* const* p
 }
 
 // ============================================================
+// NOT RETAIL: faithful perf work (docs/extensions/handins/CACHE_SCHED.md section 1).
+//   Helper_sub_79b0 for a profession bucket at its plain cost (param_5 == 0, param_6 == 0), over the list
+//   WorkBuckets keeps for that bucket (Component/WorkBucketIndex.h) instead of one built for this search. The
+//   gate test, the two passes, the visit, the stamp and the return are 79b0's: the workplace's pass walks the
+//   bucket's list and takes that entity's jobs, which is the order 8000 gives the filtered build. The second
+//   pass walks retail's union of the two builds; that is the bucket's list itself unless a visit of the first
+//   pass changed a bucket. Then the union is built as Helper_sub_79b0_Flat builds it: the first pass's jobs at
+//   the costs it read, merged with the live tree from the node retail starts at.
+//   COMPPROF=4: retail's tree is built beside it as in Helper_sub_79b0_Flat ("WorkCandidates"), and
+//   "WorkBucketStamp" checks that no entry claims a rejection its job does not carry.
+// ============================================================
+WorkSchedulerIdNode* LeftmostJob(const WorkSchedulerTree& bucket) {
+    WorkSchedulerIdNode* node = bucket.root;
+    while (node != nullptr && node->left != nullptr) {
+        node = node->left;
+    }
+    return node;
+}
+
+// The next job of a bucket's id tree in order (parent +0x10, left +0x18, right +0x20); null at the end.
+WorkSchedulerIdNode* NextJob(WorkSchedulerIdNode* cur) {
+    WorkSchedulerIdNode* rc = cur->right;
+    if (rc != nullptr) {
+        while (rc->left != nullptr) {
+            rc = rc->left;
+        }
+        return rc;
+    }
+    WorkSchedulerIdNode* up = cur->parent;
+    while (up != nullptr && up->right == cur) {
+        cur = up;
+        up = up->parent;
+    }
+    return up;
+}
+
+// The jobs of the kept list that a pass visits, as one build into a candidate list.
+void StageKept(WorkCandidateList& out, const WorkBuckets::Index::List& kept, const ComponentEntity* owner) {
+    for (const WorkBuckets::Index::Entry& e : kept) {
+        if (e.item != nullptr && (owner == nullptr || e.owner == owner)) {
+            out.Stage(e.item, WorkBuckets::Index::CostOf(e));
+        }
+    }
+    out.Commit();
+}
+
+// The shadow of one pass: retail's build (0x1400f8000) into `shadow` against the same pass over the kept list.
+void VerifyKept(WorkCandidateList& list, const WorkBuckets::Index::List& kept, CitizenComponent* citizen,
+                ComponentEntity* owner, WorkSchedulerIdNode* first, WorkCandidateTree* shadow, int32_t step) {
+    StageKept(list, kept, owner);
+    Helper_sub_8000(citizen, &owner, &first, shadow);
+    VerifyCandidates(list, *shadow);
+    for (const WorkBuckets::Index::Entry& e : kept) {
+        if (e.item != nullptr) {
+            StressHarness_Verify("WorkBucketStamp", e.rejectedStep != step || e.item->_lastRejectStep == step,
+                                 e.item->_workId);
+        }
+    }
+}
+
+uint64_t Helper_sub_79b0_Kept(WorkScheduler* param_1, CitizenComponent* const* param_2,
+                              const WorkSchedulerTree& bucket, Profession* param_4) {
+    WorkBuckets::Index& index = WorkBuckets::Get();
+    CitizenComponent* citizen0 = *param_2;
+    ComponentEntity* gate = citizen0->workplace.Get();   // *(citizen+0x248)
+    const bool gatePass = gate != nullptr && param_4 == citizen0->profession;
+    if (!gatePass && !param_4->transient) {
+        return 0;
+    }
+    const bool verify = g_verifyOn != 0;
+    WorkCandidateLease lease;               // the union, and the shadow's list
+    WorkCandidateTree shadow = {};          // retail's tree: built under the shadow only
+    WorkSchedulerIdNode* first = nullptr;   // the node 79b0 is handed: found before the first pass, as retail
+    if (verify || (gatePass && param_4->transient)) {
+        first = LeftmostJob(bucket);
+    }
+
+    auto step = [param_1] { return static_cast<int32_t>(param_1->stepCount); };
+    auto visit = [param_1, param_2](Work* work) {
+        work->Validate();   // slot 9
+        CitizenComponent* citizen = *param_2;
+        return static_cast<int>(work->Execute(&citizen, &param_1->time));   // slot 4
+    };
+
+    // Held for the whole search: a visit that changes the bucket changes a copy.
+    const WorkBuckets::Index::ListRef kept = index.Acquire(&bucket, bucket.count, [&bucket](auto push) {
+        for (WorkSchedulerIdNode* node = LeftmostJob(bucket); node != nullptr; node = NextJob(node)) {
+            push(node->work.Get());
+        }
+    });
+    const uint64_t version = index.Version();
+
+    bool hit = false;
+    if (gatePass) {
+        // the key matches: the workplace's jobs only
+        if (verify) {
+            VerifyKept(*lease.list, *kept, citizen0, gate, first, &shadow, step());
+        }
+        hit = index.Walk(*kept, gate, step, visit);
+    }
+    if (!hit && param_4->transient) {
+        // LAB_1400f7a89: the whole bucket
+        if (index.Version() == version) {
+            if (verify) {
+                VerifyKept(*lease.list, *kept, citizen0, nullptr, first, &shadow, step());
+            }
+            hit = index.Walk(*kept, nullptr, step, visit);
+        } else {
+            WorkCandidateList& list = *lease.list;
+            if (!verify) {
+                StageKept(list, *kept, gate);   // under the shadow the first pass left them there
+            }
+            BuildFlat(list, nullptr, first);
+            if (verify) {
+                ComponentEntity* noSkip = nullptr;
+                Helper_sub_8000(citizen0, &noSkip, &first, &shadow);
+                VerifyCandidates(list, shadow);
+            }
+            CitizenComponent* citHolder = *param_2;
+            hit = WalkFlat(param_1, &citHolder, list) != 0;
+        }
+    }
+
+    // the shadow's tree is freed as 79b0 frees its own
+    WorkCandidateNode* r = shadow.root;
+    if (r != nullptr) {
+        WorkBase_TreeNodeFree(&shadow.root, r->left);
+        WorkBase_TreeNodeFree(&shadow.root, r->right);
+        System::MemoryAllocator::MemFree(r);
+    }
+    return hit ? 1 : 0;
+}
+
+// ============================================================
 // 0x1400f7550 — roll a randomised list of candidate states, then for each (until success) walk
 //   the corresponding remembered-target subtree via 79b0.
 //   param_1 = the work scheduler (GameUpdateLoop +0x118)
@@ -848,15 +983,11 @@ void Helper_7830(WorkScheduler* param_1, CitizenComponent* const* param_2) {
             if (ownerKey < node->bucket.key) {
                 node = node->left;          // +0x20 left
             } else if (ownerKey <= node->bucket.key) {
-                // equal: the bucket's id tree (+0x08), descend +0x18 to leftmost
-                WorkSchedulerIdNode* v = node->bucket.entries.root;
-                WorkSchedulerIdNode* walked = v;
-                while (v != nullptr) { walked = v; v = v->left; }
+                // equal: the bucket's id tree (+0x08). Retail descends +0x18 to its leftmost node and calls
+                // 79b0(param_1, &citizen, &leftmost, ownerKey, 0, 0)
                 CitizenComponent* citizen = *param_2;
                 CitizenComponent* citHolder = citizen;
-                WorkSchedulerIdNode* walkedHolder = walked;
-                uint64_t hit = Helper_sub_79b0(param_1, &citHolder, &walkedHolder,
-                                               ownerKey, '\0', '\0');
+                uint64_t hit = Helper_sub_79b0_Kept(param_1, &citHolder, node->bucket.entries, ownerKey);
                 if (ownerKey == homeRoot->builderProfession) {
                     ++g_idleBuilderBucketHit;
                     if (static_cast<char>(hit) != '\0') ++g_idleBuilderTookWork;
@@ -880,13 +1011,10 @@ void Helper_7830(WorkScheduler* param_1, CitizenComponent* const* param_2) {
         if (homeKey < node->bucket.key) {
             node = node->left;
         } else if (homeKey <= node->bucket.key) {
-            WorkSchedulerIdNode* v = node->bucket.entries.root;
-            WorkSchedulerIdNode* walked = v;
-            while (v != nullptr) { walked = v; v = v->left; }
+            // retail: 79b0(param_1, &citizen, &leftmost, homeKey, 0, 0)
             CitizenComponent* citizen = *param_2;
             CitizenComponent* citHolder = citizen;
-            WorkSchedulerIdNode* walkedHolder = walked;
-            Helper_sub_79b0(param_1, &citHolder, &walkedHolder, homeKey, '\0', '\0');
+            Helper_sub_79b0_Kept(param_1, &citHolder, node->bucket.entries, homeKey);
             return;
         } else {
             node = node->right;

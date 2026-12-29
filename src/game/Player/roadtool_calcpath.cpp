@@ -54,6 +54,7 @@
 #include "Game/PlayerToolManager.h"
 #include "Game/WorkScheduler.h"   // WorkScheduler::Insert (0x1400f88a0)
 #include "Action/PathAvl.h"
+#include "Action/road_sidecar.h"   // RoadSidecar::NoteWrite after a roadType store
 #include "cell_trace.h"   // red square: BANISHED_CELL_TRACE (src/diag/cell_trace.h)
 
 namespace {
@@ -203,6 +204,7 @@ void Map::PlaceRoadCell(uint32_t cellIdx,
     }
 
     cell->roadType = roadType;
+    RoadSidecar::NoteWrite(cell);   // [road sidecar] mirror
     cell->roadAlpha = 0x80;   // queued-for-construction marker
 }
 

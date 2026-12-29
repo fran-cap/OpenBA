@@ -719,7 +719,7 @@ void ParticleSystemInstance::Update(const System::Time& timeRef) {
                           lb.max.y == box.max.y && lb.max.z == box.max.z;
         if (!same) {
             _localBounds = box;                                    // six dwords
-            _dirtyFlags |= RtGraphics::kDirtyBounds;               // Geometry::_dirtyFlags |= 2
+            MarkDirty(RtGraphics::kDirtyBounds);                   // Geometry::_dirtyFlags |= 2
         }
     }
 

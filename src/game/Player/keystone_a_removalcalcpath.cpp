@@ -34,6 +34,7 @@
 #include <new>
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
 #include "Game/terrain_sidecar.h"
+#include "Component/work_buckets.h"   // NOT RETAIL, faithful perf (CACHE_SCHED.md)
 #include <cstdint>
 #include "Component/CreateDragDescription.h"
 #include "Component/MapComponent.h"
@@ -62,6 +63,7 @@
 #include "Game/PathfinderThread.h"   // PathfinderThread::SetCellTerrain (0x1400a6fe0)
 #include "Game/PlayerToolManager.h"
 #include "Action/PathAvl.h"
+#include "Action/road_sidecar.h"   // RoadSidecar::NoteWrite after a roadType store
 #include "Work/Work.h"
 #include "Game/WorkScheduler.h"
 #include "Game/WorkSchedulerNodes.h"
@@ -435,6 +437,7 @@ uint64_t Map::RemovePendingRoad(int param_2) {
             CellTrace::NoteCount(this, cell, cell->footprintCount, -r13, "RemovePendingRoad");
             cell->footprintCount = static_cast<uint8_t>(cell->footprintCount - r13);
             cell->roadType = static_cast<uint8_t>(removeKind);
+            RoadSidecar::NoteWrite(cell);   // [road sidecar] mirror
             cell->roadAlpha = r7;
             SetTerrainType(param_2, retLow);   // 0x14009f2f0
             if (removeKind == 0xff) {
@@ -499,6 +502,7 @@ void WorkScheduler::PrioritizeWork(int workId) {
                 }
             }
             self->_queueOrder = iVar6;
+            WorkBuckets::InvalidateAll();   // NOT RETAIL (CACHE_SCHED.md): a filed job's key moved
             uint32_t uVar1 = static_cast<uint32_t>(self->_workId);
 
             WorkSchedulerCountNode* cur = queueOrderTree.root;

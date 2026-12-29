@@ -102,6 +102,7 @@ using CropFieldDispatch = ::ControllerLive::Dispatcher<CropFieldCtrlTag>;
 #include "Game/Map.h"
 #include "Game/Calendar.h"
 #include "Game/WeatherSimulation.h"
+#include "stress_harness.h"   // g_verifyOn, StressHarness_Verify (the COMPPROF=4 shadow)
 
 namespace {
 
@@ -268,27 +269,33 @@ int CountSlots(CropFieldComponent* comp, CropSlotState state) {
     return n;
 }
 
-}  // namespace
-
-// retail 0x14011b410 — mean crop maturity: average of min(growth, 1.0) over slots in
-// state Growing, divided by the TOTAL slot count (not by the number of growing slots, so a
-// half-planted field can never read ripe).
-float CropFieldComponent::Maturity() {
-    const int total = slots._size;
-    if (total == 0) return 0.0f;
-    ValidateEntityRefs();
+// Maturity (0x14011b410) from after its ValidateEntityRefs call: the sum in slot order.
+float MeanMaturity(const CropFieldComponent* comp) {
+    const int total = comp->slots._size;
+    const CropSlot* slots = comp->slots._data;
     const float cap = kRdata_14017214c;
     float sum = 0.0f;
     for (int i = 0; i < total; ++i) {
-        CropSlot* s = slots._data ? &slots._data[i] : nullptr;
+        const CropSlot* s = slots ? &slots[i] : nullptr;
         if (!s || static_cast<CropSlotState>(s->state) != CropSlotState::Growing) continue;
-        NaturalResourceComponent* nr = s->resource.Get();
+        const NaturalResourceComponent* nr = s->resource.Get();
         if (!nr) continue;
         float g = nr->resourceScale;
         if (g > cap) g = cap;
         sum += g;
     }
     return sum / (float)total;
+}
+
+}  // namespace
+
+// retail 0x14011b410 — mean crop maturity: average of min(growth, 1.0) over slots in
+// state Growing, divided by the TOTAL slot count (not by the number of growing slots, so a
+// half-planted field can never read ripe).
+float CropFieldComponent::Maturity() {
+    if (slots._size == 0) return 0.0f;
+    ValidateEntityRefs();
+    return MeanMaturity(this);
 }
 
 // ── state 2 enter — 0x14011a920 ───────────────────────────────────────────────────
@@ -483,7 +490,8 @@ char CropFieldComponent::State10PerFrame(StateMachine* sm) {
     ValidateEntityRefs();
 
     const int total = slots._size;
-    if (CountSlots(this, CropSlotState::Done) == total)
+    const bool allDone = CountSlots(this, CropSlotState::Done) == total;
+    if (allDone)
         ::ControllerLive::RequestStateTransition(sm, BuildingState::Reclear);
 
     if (!workEnabled) return 1;
@@ -503,7 +511,13 @@ char CropFieldComponent::State10PerFrame(StateMachine* sm) {
         monthDbg = static_cast<int>((secs / kYearSeconds) * kYearMonths);
         if (static_cast<uint32_t>(monthDbg - 6) <= 5u) { harvestNow = true; }
     }
-    const float maturity = Maturity();
+    // CACHE_COMPS: Maturity validates every slot against the map again. The slots were validated at
+    // the top and only reads followed, so the mean alone is the same number. After the transition
+    // request above (it can tick the state machine) retail's call stays; it also covers no slots.
+    const float maturity = allDone ? Maturity() : MeanMaturity(this);
+    if (g_verifyOn && !allDone) {
+        StressHarness_Verify("CropMaturity", maturity == Maturity(), total);   // retail's call beside it
+    }
     if (!harvestNow && maturity > kRdata_140172144) harvestNow = true;
 
     if (harvestNow) CropField_Event4Harvest(this, sm);

@@ -35,7 +35,50 @@
 #include "Action/exe_bodies.h"
 #include "Action/PathAvl.h"   // AvlRebalance (0x140013480)
 #include "Work/exe_bodies.h"
+#include "Component/work_buckets.h"   // NOT RETAIL, faithful perf (CACHE_SCHED.md): the buckets' kept lists
 #include "Player/exe_bodies.h"
+
+// NOT RETAIL: faithful perf work (docs/extensions/handins/CACHE_SCHED.md section 1) -- the profession buckets'
+// jobs in the idle search's walk order (Component/work_buckets.h says who must call what).
+namespace WorkBuckets {
+
+Index& Get() {
+    static Index index;
+    return index;
+}
+
+void NoteInsert(const WorkSchedulerTree* bucket, Work* work) {
+    Get().NoteInsert(bucket, work);
+}
+
+void NoteRemove(const WorkSchedulerTree* bucket, Work* work) {
+    Get().NoteRemove(bucket, work);
+}
+
+void InvalidateAll() {
+    Get().InvalidateAll();
+}
+
+void DropAll() {
+    Get().DropAll();
+}
+
+void NoteStranded(const WorkSchedulerBucketNode* root, int32_t workId) {
+    if (root == nullptr) {
+        return;
+    }
+    const WorkSchedulerIdNode* node = root->bucket.entries.root;
+    while (node != nullptr && node->key != workId) {
+        node = workId < node->key ? node->left : node->right;
+    }
+    if (node != nullptr) {
+        Get().NoteStranded(&root->bucket.entries);
+    }
+    NoteStranded(root->left, workId);
+    NoteStranded(root->right, workId);
+}
+
+}  // namespace WorkBuckets
 
 // ==================================================================================
 // FUN_14002cfb0 — recursive deep-copy of a 0x30-node subtree. ctx = the tree header
@@ -225,6 +268,13 @@ int WorkScheduler::Insert(Object::InternalPtr<Work>* workRef, uint32_t code,
 
     // --- stamp the work IBP: +0x20 = id, +0x24 = prio ---
     Work* work = workRef->Get();
+    if (work->_workId != -1) {
+        // NOT RETAIL (CACHE_SCHED.md): a job already filed gets a new key. Its old node stays in its
+        // bucket under the old id, and TaskCleanup will find only the new one: the old bucket is read
+        // from the tree at every search from here on, as one holding a freed job's node is.
+        WorkBuckets::NoteStranded(professionBucketRoot, work->_workId);
+        WorkBuckets::InvalidateAll();
+    }
     work->_workId = id;
     work = workRef->Get();
     work->_queueOrder = prio;
@@ -471,6 +521,7 @@ int WorkScheduler::Insert(Object::InternalPtr<Work>* workRef, uint32_t code,
             }
         }
         found->bucket.entries.count += 1;   // profession bucket count++
+        WorkBuckets::NoteInsert(&found->bucket.entries, workRef->Get());   // NOT RETAIL (CACHE_SCHED.md)
     }
 
     // The flat id-map at sched+0x30 is filed here (the 9a40 call above) and is the thing
@@ -594,6 +645,7 @@ void WorkScheduler::Rekey(uint32_t workId,
     }
 
     // 4. Unfile it (ca60 frees the node and decrements bucket+0x10).
+    WorkBuckets::NoteRemove(&oldBucket->bucket.entries, item->work.Get());   // NOT RETAIL (CACHE_SCHED.md)
     WorkCellBST_Remove_ca60(&oldBucket->bucket.entries, item);   // 0x14001ca60
 
     // 5. The NEW profession's bucket, created if this is its first item.
@@ -622,4 +674,5 @@ void WorkScheduler::Rekey(uint32_t workId,
     pair.payload = idNode->work;
     void* outSlot = nullptr;
     WorkCellBST_Insert_9a40(&newBucket->bucket.entries, &outSlot, &pair);
+    WorkBuckets::NoteInsert(&newBucket->bucket.entries, pair.payload.Get());   // NOT RETAIL (CACHE_SCHED.md)
 }

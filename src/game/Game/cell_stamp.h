@@ -8,7 +8,11 @@
 // computed from a rectangle of cells records Now() after its scan; the rectangle is
 // unchanged since then iff RectStamp(rect) <= that value.
 //
-// The reader is AmbientEnvironmentComponent::Update's biome scan (the memo there). The
+// The readers are AmbientEnvironmentComponent::Update's biome scan (the memo there),
+// PopulationComponent::Update's habitat scans (Component/habitat_memo.h) and two extension
+// scans that keep entity and component POINTERS per block, so a missed NoteWrite there is a
+// stale pointer, not a stale count: ext.winter_ice's building scan (ext/winter_ice/winter_ice.cpp)
+// and ext.better_trees' leaf scan (ext/better_trees/falling_leaves.cpp). The
 // writers, each a single-cell store (the same list the terrain sidecar keeps, plus the
 // blocker / occupant stores):
 //   terrain +0x29  Map::SetTerrainType (action_pf_roots_road.cpp; dc20, dee0, the start
@@ -16,7 +20,7 @@
 //                  cemeterycomponent.cpp, citizen_lifeevent_handler.cpp,
 //                  pasturecomponent.cpp, pasturecomponent_states.cpp,
 //                  quarrycomponent_deform.cpp, keystone_a_removalcalcpath.cpp,
-//                  resourceproducecomponent_states.cpp
+//                  resourceproducecomponent_states.cpp, terraformcomponent.cpp
 //   blocker +0x00  Map::StampFootprint (keystone_a_zone.cpp, 0x14009d360)
 //   occupant +0x08 MapComponent_overlay_dc20 / CreateNaturalResource_impl_dee0
 //                  (keystone_a_map.cpp), StartTown_UnmarkResourceCellGrid (starttown.cpp),

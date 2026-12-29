@@ -54,6 +54,7 @@
 #include "Component/AnimalComponent.h"
 #include <cstdint>
 #include "Component/AnimalDescription.h"      // ENDGAME B.3.9 C1: 0x1401c6fd0 cell class
+#include "Component/breed_scan.h"             // CACHE_COMPS: BreedScan::Note where bit 21 is set
 #include "Action/MoveTo.h"   // 0x1400c9170, by name
 #include "Component/CharacterDescription.h"   // ENDGAME B.3.9 C1: 0x1401c70b0 cell class
 #include "Component/CharacterComponent.h"
@@ -495,6 +496,7 @@ void AnimalComponent::Update(const System::Time* time) {
                     rearm = false;
                 } else {
                     ModifyFlags(0x200000, 0);   // 0x140118950
+                    BreedScan::Note();   // [CACHE_COMPS] its pasture's next Reproduce must look
                     seconds = 0.0f;
                 }
             }

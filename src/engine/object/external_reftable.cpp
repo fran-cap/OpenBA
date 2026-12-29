@@ -85,6 +85,8 @@
 #include "io/Serializer.h"
 #include "io/Stream.h"       // IO::Stream: _encoding / _direction, the Serializer ctor
 #include "object/External.h"
+#include "object/key_order_cursor.h"      // NOT RETAIL: the read arm's search (CACHE_OBJECT.md)
+#include "object/reference_slots.h"       // NOT RETAIL: `_references` by id (CACHE_OBJECT.md)
 #include "system/string_internal.h"
 #include "rt_libm.h"      // B3R: rtcrt::StrICmp (0x18007eefc)
 
@@ -152,6 +154,12 @@ void RtObjectExternalRefTableSummary();
 
 namespace RtObject {
 
+// NOT RETAIL (reference_slots.h). Never destroyed, as the tree's other indexes (external_set.cpp).
+ReferenceSlots& ExternalReferenceSlots() {
+    static ReferenceSlots* const slots = new ReferenceSlots();
+    return *slots;
+}
+
 void RtObject_ExternalFactory_SerializeReferenceTable(ExternalFactory* self,
                                                       ::IO::Stream* stream) {
     ++g_c.calls;
@@ -165,6 +173,7 @@ void RtObject_ExternalFactory_SerializeReferenceTable(ExternalFactory* self,
     // that passed the factory would be relying on that.
     RtObject::ReferenceSet& refs = self->_references;   // this + 0x20
     if (refs._root) ++g_c.teardownNonEmpty;
+    ExternalReferenceSlots().Clear();   // NOT RETAIL (docs/extensions/handins/CACHE_OBJECT.md)
     RtObjFactoryDtor::ReferenceSubtreeFree(&refs, refs._root);
     refs._root  = nullptr;                       // 1800bcb90, qword
     refs._count = 0;                             // 1800bcb94, DWORD
@@ -201,6 +210,8 @@ void RtObject_ExternalFactory_SerializeReferenceTable(ExternalFactory* self,
         // Its 1800bcdc8 release is the destructor at the end of this block.
         System::Filename scratch;                // [RBP-0x40], and RBX caches it
                                                  // 1800bcbe8
+        // NOT RETAIL (docs/extensions/handins/CACHE_OBJECT.md): this loop inserts no resource.
+        KeyOrderCursor cursor(self->_resources._root);
 
         for (int32_t i = 0; i < count; ++i) {    // 1800bcbef JLE / 1800bcdbf JL
             uint32_t id = 0;                     // [RBP+0x48]
@@ -225,6 +236,9 @@ void RtObject_ExternalFactory_SerializeReferenceTable(ExternalFactory* self,
                 rtrefset::Node* outSlot = nullptr;   // [RBP-0x20]
                 rtrefset::Insert(reinterpret_cast<rtrefset::Set*>(&refs), &outSlot, &key,  // CAST-OK: elem_stride
                                  &keyPath);
+                // NOT RETAIL (docs/extensions/handins/CACHE_OBJECT.md).
+                ExternalReferenceSlots().Insert(
+                    id, reinterpret_cast<const RtObject::ReferenceSet::Node*>(outSlot));   // CAST-OK: elem_stride
             }                                    // 1800bcc6b — keyPath's release
 
             // Temporary B: a SECOND AddRef'd alias, normalised again, then
@@ -256,8 +270,23 @@ void RtObject_ExternalFactory_SerializeReferenceTable(ExternalFactory* self,
             //   node key null  -> fall through to the second test, then RIGHT
             //   search key null with a non-null node key -> LEFT
             //   both null      -> FOUND
-            found = self->_resources._root;      // this + 0x10
-            while (found) {
+            //
+            // NOT RETAIL (docs/extensions/handins/CACHE_OBJECT.md): the row after the last
+            // one found, then the tree's hash index (block PATHINDEX). The descent runs when
+            // neither can answer, and behind every answer in the debug exe.
+            RtObject::ResourceSet::Node* quick = cursor.Try(lookup._data);
+            bool answered = quick != nullptr;
+            if (!answered) {
+                rtresset::Node* indexed = nullptr;
+                answered = rtresset::IndexedFind(&self->_resources, self->_resources._count, lookup._data, &indexed);
+                quick = reinterpret_cast<RtObject::ResourceSet::Node*>(indexed);   // CAST-OK: elem_stride
+                if (quick != nullptr)
+                    cursor.LandedOn(quick);
+            }
+            const bool descend = !answered || OPENBA_PATHINDEX_CHECK;
+
+            found = descend ? self->_resources._root : quick;   // this + 0x10
+            while (descend && found) {
                 char* searchKey = lookup._data;
                 char* nodeKey   = found->element.path._data;
                 if (nodeKey) {
@@ -281,6 +310,7 @@ void RtObject_ExternalFactory_SerializeReferenceTable(ExternalFactory* self,
                 if (nodeKey && rtcrt::StrICmp(nodeKey, searchKey) >= 0) break;  // FOUND
                 found = found->right;            // 1800bcd54, +0x28
             }
+            Collection::FoldIndex::Check("resources/RefTable", lookup._data, answered, quick, found);
 
             }   // 1800bcd60 lookup's release, then 1800bcd89 tmpB's — reverse
                 // declaration order is retail's order

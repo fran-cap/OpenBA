@@ -27,6 +27,7 @@
 #include "object/Internal.h"   // ENDGAME B.3.4 caller batch G
 #include "system/Value.h"   // ENDGAME B.3.4b System caller batch
 #include "Component/AnimalComponent.h"
+#include "Component/breed_scan.h"   // CACHE_COMPS: BreedScan::Note on a load
 #include "Component/HerdComponent.h"
 #include "Component/LivestockComponent.h"
 #include "Component/WildAnimalComponent.h"     // ENDGAME B.3.9 C1: 0x1401c8000 cell class
@@ -133,6 +134,7 @@ void AnimalComponent::Persist(IO::Stream& stream) {
     Component::Persist(stream);   // retail's direct CALL 0x1401189b0
 
     IO::Serializer ser(stream, 1);
+    if (Loading(ser)) BreedScan::Note();   // [CACHE_COMPS] the loaded flags may hold the breed bit
 
     moveTimer.Serialize(ser);
     ser.Serialize(habitatCell, nullptr);

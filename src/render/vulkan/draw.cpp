@@ -15,6 +15,7 @@
 #include "present.h"
 #include "pipelines.h"
 #include "resources.h"
+#include "set_table.h"
 #include "shader_rewrites.h"   // issue #253: Rewrites::DrawBloom (natural growth's copy without the blossom)
 #if BANISHED_TWEAK_OVERLAY
 #include "tweak_overlay_vulkan.h"   // the debug tweak overlay's renderer (debug flavour only)
@@ -31,7 +32,6 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -135,10 +135,11 @@ struct SlotResources {
     VkDeviceSize offset = 0;
     std::vector<VkDescriptorPool> pools;
     size_t pool = 0;
-    std::unordered_map<uint64_t, std::vector<std::pair<SetKey, VkDescriptorSet>>> sets;
-    std::vector<std::pair<VertexSetKey, VkDescriptorSet>> vertexSets;   // P7: the pair-layout path
-    // P13: the pooled pixel sets, by the hash of their key.
-    std::unordered_map<uint64_t, std::vector<std::pair<PixelSetKey, VkDescriptorSet>>> pixelSets;
+    // The slot's sets by their contents (set_table.h). DrawBeginFrame clears them with the pools; what
+    // g_frame remembers of them (lastSet, vertex, pixel) is reset there too.
+    SetTable<SetKey, VkDescriptorSet> sets;
+    SetTable<VertexSetKey, VkDescriptorSet> vertexSets;   // P7: the pair-layout path
+    SetTable<PixelSetKey, VkDescriptorSet> pixelSets;     // P13: the pooled pixel sets
 };
 SlotResources g_slots[kFramesInFlight];
 
@@ -228,6 +229,7 @@ struct Frame {
     VkDescriptorSet sets[2] = {};
     uint32_t dynOffsets[2][kCbSlots] = {};
     bool setsBound = false;
+    int32_t lastSet[2] = { -1, -1 };   // StageSet: each stage's last entry in the slot's `sets`
     // The last resolved pipeline key (most draws repeat it), and its layout.
     PipelineKey lastKey{};
     VkPipeline lastPipeline = VK_NULL_HANDLE;
@@ -320,15 +322,39 @@ VkCommandPool g_readPool = VK_NULL_HANDLE;
 std::unordered_set<const void*> g_loggedTargets;
 uint32_t g_logOnce = 0;
 
+// The hashes of the set tables' keys (set_table.h): the words that tell sets apart. The lookups compare
+// whole keys, so what is left out (an unused binding's zeros) can only cost a compare.
 uint64_t HashKey(const SetKey& k) {
-    uint64_t h = 1469598103934665603ull;
-    const auto* p = reinterpret_cast<const uint8_t*>(&k);   // CAST-OK: hashing a POD's bytes
-    for (size_t i = 0; i < sizeof(SetKey); ++i) {
-        h ^= p[i];
-        h *= 1099511628211ull;
+    WordHash h;
+    h.Add(static_cast<uint64_t>(k.stage) << 32 | k.cbMask);
+    h.Add(k.imageMask);
+    h.AddWords(k.cb, sizeof(k.cb));
+    h.AddWords(k.cbOffset, sizeof(k.cbOffset));
+    for (uint32_t i = 0; i < kImageBindings; ++i) {
+        if (!((k.imageMask >> i) & 1)) continue;
+        h.AddWords(&k.view[i], sizeof(k.view[i]));
+        h.AddWords(&k.sampler[i], sizeof(k.sampler[i]));
     }
-    return h;
+    return h.value;
 }
+
+// The vertex stage's images are placeholders of the pair's types, so the pair and the buffers tell.
+uint64_t HashKey(const VertexSetKey& k) {
+    WordHash h;
+    h.AddWords(&k.pair, sizeof(k.pair));
+    h.AddWords(k.cb, sizeof(k.cb));
+    return h.value;
+}
+
+uint64_t HashKey(const PixelSetKey& k) {
+    WordHash h;
+    h.AddWords(&k.layout, sizeof(k.layout));
+    h.AddWords(k.values, k.count * sizeof(PushedValue));
+    return h.value;
+}
+static_assert(sizeof(VkBuffer) == 8 && sizeof(VkImageView) == 8 && sizeof(VkSampler) == 8 &&
+                  sizeof(VkPipelineLayout) == 8 && sizeof(PushedValue) % 8 == 0,
+              "WordHash reads whole 8-byte words");
 
 void LogOnce(uint32_t bit, const char* message) {
     if (g_logOnce & bit) return;
@@ -930,10 +956,14 @@ VkDescriptorSet StageSet(Shaders::Stage stage, const Shaders::ShaderReflection* 
     key.imageMask = StageImages(refl, stage == Shaders::Stage::Pixel, key.view, key.sampler);
 
     SlotResources& slot = g_slots[g_frame.target.slot];
+    const auto same = [&key](const SetKey& k) { return std::memcmp(&k, &key, sizeof(SetKey)) == 0; };
+    int32_t& last = g_frame.lastSet[s];   // most draws repeat the stage's set
+    if (last >= 0 && same(slot.sets.KeyAt(last))) return slot.sets.SetAt(last);
     const uint64_t hash = HashKey(key);
-    auto& bucket = slot.sets[hash];
-    for (const auto& entry : bucket) {
-        if (std::memcmp(&entry.first, &key, sizeof(SetKey)) == 0) return entry.second;
+    const int32_t found = slot.sets.Find(hash, same);
+    if (found >= 0) {
+        last = found;
+        return slot.sets.SetAt(found);
     }
     VkDescriptorSet set = AllocateSet(StageSetLayout(stage));
     if (!set) return VK_NULL_HANDLE;
@@ -964,7 +994,7 @@ VkDescriptorSet StageSet(Shaders::Stage stage, const Shaders::ShaderReflection* 
         ++n;
     }
     vkUpdateDescriptorSets(LiveDevice(), n, writes, 0, nullptr);
-    bucket.emplace_back(key, set);
+    last = slot.sets.Add(hash, key, set);
     return set;
 }
 
@@ -982,22 +1012,13 @@ bool BindPixelSet(VkCommandBuffer cb, const PairLayout& pair, const PushedValue*
         p.key.layout = pair.layout;
         p.key.count = n;
         std::memcpy(p.key.values, values, n * sizeof(PushedValue));
-        uint64_t hash = 1469598103934665603ull ^ reinterpret_cast<uint64_t>(pair.layout);   // CAST-OK: a handle
-        const auto* bytes = reinterpret_cast<const uint8_t*>(values);   // CAST-OK: hashing a POD's bytes
-        for (size_t i = 0; i < n * sizeof(PushedValue); ++i) {
-            hash ^= bytes[i];
-            hash *= 1099511628211ull;
-        }
+        const uint64_t hash = HashKey(p.key);
         SlotResources& slot = g_slots[g_frame.target.slot];
-        auto& bucket = slot.pixelSets[hash];
-        VkDescriptorSet set = VK_NULL_HANDLE;
-        for (const auto& entry : bucket) {
-            if (entry.first.layout == pair.layout && entry.first.count == n &&
-                std::memcmp(entry.first.values, values, n * sizeof(PushedValue)) == 0) {
-                set = entry.second;
-                break;
-            }
-        }
+        const int32_t found = slot.pixelSets.Find(hash, [&](const PixelSetKey& k) {
+            return k.layout == pair.layout && k.count == n &&
+                   std::memcmp(k.values, values, n * sizeof(PushedValue)) == 0;
+        });
+        VkDescriptorSet set = found >= 0 ? slot.pixelSets.SetAt(found) : VK_NULL_HANDLE;
         if (!set) {
             set = AllocateSet(pair.pixelSet);
             if (!set) {
@@ -1027,7 +1048,7 @@ bool BindPixelSet(VkCommandBuffer cb, const PairLayout& pair, const PushedValue*
                 }
             }
             vkUpdateDescriptorSets(LiveDevice(), n, writes, 0, nullptr);
-            bucket.emplace_back(p.key, set);
+            slot.pixelSets.Add(hash, p.key, set);
         }
         p.found = true;
         p.set = set;
@@ -1143,13 +1164,11 @@ bool BindVertexSet(VkCommandBuffer cb, const PairLayout& pair, const Shaders::Sh
     VertexSetState& v = g_frame.vertex;
     if (!v.found || std::memcmp(&v.key, &key, sizeof(VertexSetKey)) != 0) {
         SlotResources& slot = g_slots[g_frame.target.slot];
-        VkDescriptorSet set = VK_NULL_HANDLE;
-        for (const auto& entry : slot.vertexSets) {
-            if (std::memcmp(&entry.first, &key, sizeof(VertexSetKey)) == 0) {
-                set = entry.second;
-                break;
-            }
-        }
+        const uint64_t hash = HashKey(key);
+        const int32_t found = slot.vertexSets.Find(hash, [&key](const VertexSetKey& k) {
+            return std::memcmp(&k, &key, sizeof(VertexSetKey)) == 0;
+        });
+        VkDescriptorSet set = found >= 0 ? slot.vertexSets.SetAt(found) : VK_NULL_HANDLE;
         if (!set) {
             set = AllocateSet(pair.vertexSet);
             if (!set) return false;
@@ -1184,7 +1203,7 @@ bool BindVertexSet(VkCommandBuffer cb, const PairLayout& pair, const Shaders::Sh
                 ++w;
             }
             if (w != 0) vkUpdateDescriptorSets(LiveDevice(), w, writes, 0, nullptr);
-            slot.vertexSets.emplace_back(key, set);
+            slot.vertexSets.Add(hash, key, set);
         }
         v.found = true;
         v.key = key;
@@ -1529,9 +1548,9 @@ void DrawShutdown() {
         for (VkDescriptorPool p : s.pools)
             vkDestroyDescriptorPool(LiveDevice(), p, nullptr);
         s.pools.clear();
-        s.sets.clear();
-        s.vertexSets.clear();
-        s.pixelSets.clear();
+        s.sets.Free();
+        s.vertexSets.Free();
+        s.pixelSets.Free();
         s.chunk = 0;
         s.offset = 0;
         s.pool = 0;
@@ -1560,9 +1579,9 @@ void DrawBeginFrame(const FrameTarget& target) {
     for (VkDescriptorPool p : s.pools)
         vkResetDescriptorPool(LiveDevice(), p, 0);
     s.pool = 0;
-    s.sets.clear();
-    s.vertexSets.clear();
-    s.pixelSets.clear();
+    s.sets.Clear();
+    s.vertexSets.Clear();
+    s.pixelSets.Clear();
     const PipelineKey lastKey = g_frame.lastKey;
     const VkPipeline lastPipeline = g_frame.lastPipeline;
     const PairLayout* const lastPair = g_frame.lastPair;

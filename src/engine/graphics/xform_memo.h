@@ -20,7 +20,7 @@
 // matches.
 //
 // The memo: a slot table (home slot plus a short linear probe) keyed on (Geometry*, packed, t bits),
-// each slot holding the 64-byte matrix the call returned. It shares SkinMemo's
+// each key naming the 64-byte matrix the call returned. It shares SkinMemo's
 // scope and epoch (`SkinMemo::Scope` around `Renderer::Draw`, or around pass 2
 // under ext.render_pipe), so no entry outlives the draw it was computed in.
 // Only an exact `MeshInstance` is memoised: EdgeMeshInstance, particles and
@@ -51,82 +51,142 @@ inline uint32_t Bits(float f) {
     return u;
 }
 
-inline uint64_t HashKey(const void* geometry, int32_t packed, uint32_t t) {
+// `t` is not hashed: it is one value for a whole Renderer::Draw, so it would add no spread and only
+// move every key to another slot each frame. The table still tells two t apart (Table::Open).
+inline uint64_t HashKey(const void* geometry, int32_t packed) {
     const std::hash<const void*> ph;   // the pointer's value, with no cast
     uint64_t h = uint64_t{ ph(geometry) } * 0x9E3779B97F4A7C15ull;
     h ^= uint64_t{ static_cast<uint32_t>(packed) } * 0xBF58476D1CE4E5B9ull;
-    h ^= uint64_t{ t } * 0x94D049BB133111EBull;
     h ^= h >> 31;
     return h * 0x9E3779B97F4A7C15ull;
 }
 
-// A fixed slot table with a short linear probe: a key's HOME slot is the
-// hash's top kSlotBits bits and it lives in one of the kProbe slots from there
-// (wrapping), each slot one key, its epoch and its matrix. A slot is live only
-// when its epoch is the current one, so a scope change empties the table with
-// no clear. Nothing is removed inside an epoch, so a live key always sits ahead
-// of the first non-live slot of its window and a lookup stops there. A miss
-// fills that first non-live slot; only when all kProbe are live does it
-// EVICT the home slot's key (the next request for the evicted key recomputes;
-// counted). kSlots x 88 bytes, allocated on first use.
+// Two arrays (docs/extensions/handins/CACHE_MEMO.md):
+//   * the INDEX, a fixed slot table with a short linear probe: 16 bytes per
+//     slot, the key and the stamp of its matrix. A key's HOME slot is the
+//     hash's top kSlotBits bits and it lives in one of the kProbe slots from
+//     there (wrapping);
+//   * the POOL, the 64-byte matrices, one cache line each, appended in the
+//     order they are first asked for. Each generation refills it from the
+//     front, so it is written, and by a later pass mostly read, forwards.
+//
+// A GENERATION is one (scope epoch, t). `_base` is the stamp of its first
+// matrix and a slot is live only when its stamp is one of the `_used` handed out
+// since, so opening a generation empties the table with no clear. Nothing is
+// removed inside a generation, so a live key always sits ahead of the first
+// non-live slot of its window and a lookup stops there. A miss fills that first
+// non-live slot; only when all kProbe are live does it EVICT the home slot's
+// key and take over its matrix (the next request for the evicted key
+// recomputes; counted), so the pool never holds more than kSlots matrices.
 //
 // Sized to hold a far-zoom forest's distinct keys per Renderer::Draw with few
 // evictions (the measurements: docs/android/I253_RENDER.md).
 inline constexpr int32_t kSlotBits = 15;
 inline constexpr int32_t kSlots    = 1 << kSlotBits;
 inline constexpr int32_t kProbe    = 8;
+inline constexpr size_t  kPoolStart = 4096;   // matrices; doubles when a generation needs more
 
 class Table {
 public:
     struct Slot {
-        Math::Matrix m;
-        const void*  geometry;
-        int32_t      packed;
-        uint32_t     t;
-        uint64_t     epoch;   // 0 = never filled
+        const void* geometry;
+        int32_t     packed;
+        uint32_t    stamp;   // 0 = never filled
     };
+    static_assert(sizeof(void*) != 8 || sizeof(Slot) == 16, "four slots to a cache line");
+    struct alignas(64) PoolEntry {
+        Math::Matrix m;
+    };
+
+    Table() = default;
+    // The unit test starts just below the stamps' wrap.
+    explicit Table(uint32_t firstStamp) : _base(firstStamp) {}
 
     int32_t SlotOf(uint64_t h) const { return static_cast<int32_t>(h >> (64 - kSlotBits)); }
 
-    // The stored matrix when the key is live in `epoch` in the probe window of
-    // `home`, else nullptr with `*place` = the slot a miss claims (the window's
-    // first slot not live in `epoch`, or `home` when all kProbe are live) and
-    // `*evicts` = whether claiming it drops another live key.
-    const Math::Matrix* Find(int32_t home, const void* geometry, int32_t packed, uint32_t t,
-                             uint64_t epoch, int32_t* place, bool* evicts) const {
+    // Before Find / Claim: the scope and t they answer for. Any change of either empties the table.
+    void Open(uint64_t epoch, uint32_t t) {
+        if (epoch == _epoch && t == _t) return;
+        NewGeneration(epoch, t);
+    }
+
+    // The stored matrix when the key is live in the open generation in the probe
+    // window of `home`, else nullptr with `*place` = the slot a miss claims (the
+    // window's first slot that is not live, or `home` when all kProbe are live)
+    // and `*evicts` = whether claiming it drops another live key.
+    const Math::Matrix* Find(int32_t home, const void* geometry, int32_t packed,
+                             int32_t* place, bool* evicts) const {
         *place = home;
         *evicts = false;
         if (_slots.empty()) return nullptr;
         for (int32_t k = 0; k < kProbe; ++k) {
             const int32_t s = (home + k) & (kSlots - 1);
             const Slot& slot = _slots[static_cast<size_t>(s)];
-            if (slot.epoch != epoch) {
+            const uint32_t at = slot.stamp - _base;
+            if (at >= _used) {
                 *place = s;
                 return nullptr;
             }
-            if (slot.geometry == geometry && slot.packed == packed && slot.t == t) return &slot.m;
+            if (slot.geometry == geometry && slot.packed == packed) return &_pool[at].m;
         }
         *evicts = true;
         return nullptr;
     }
-    // Claim slot `s` for the key; returns its matrix for the producer to fill.
-    Math::Matrix* Claim(int32_t s, const void* geometry, int32_t packed, uint32_t t, uint64_t epoch) {
+    // Claim slot `s` for the key; returns its matrix for the producer to fill
+    // (valid until the next Claim, which may grow the pool).
+    Math::Matrix* Claim(int32_t s, const void* geometry, int32_t packed) {
         if (_slots.empty()) {
             _slots.assign(static_cast<size_t>(kSlots), Slot{});
+            _pool.resize(kPoolStart);
         }
         Slot& slot = _slots[static_cast<size_t>(s)];
+        uint32_t at = slot.stamp - _base;
+        if (at >= _used) {   // not live: the next matrix of the pool
+            at = _used++;
+            if (at >= _pool.size()) _pool.resize(_pool.size() * 2);
+        }
         slot.geometry = geometry;
         slot.packed = packed;
-        slot.t = t;
-        slot.epoch = epoch;
-        return &slot.m;
+        slot.stamp = _base + at;
+        return &_pool[at].m;
     }
 
 private:
-    std::vector<Slot> _slots;
+    void NewGeneration(uint64_t epoch, uint32_t t) {
+        _epoch = epoch;
+        _t = t;
+        _base += _used;
+        _used = 0;
+        // The stamps are 32 bits: before one could pass the end, forget them all and start again.
+        if (_base > UINT32_MAX - static_cast<uint32_t>(kSlots)) {
+            for (Slot& slot : _slots) slot.stamp = 0;
+            _base = 1;
+        }
+    }
+
+    std::vector<Slot>      _slots;
+    std::vector<PoolEntry> _pool;
+    uint64_t _epoch = 0;   // SkinMemo's epochs start at 1
+    uint32_t _t = 0;
+    uint32_t _base = 1;
+    uint32_t _used = 0;
 };
 
 inline Table g_table;
+
+// The instancing loops' hint, for the item kInputAhead places on (it never faults and changes
+// nothing): the lines of a MeshInstance a miss reads (0x120 bytes, Mesh.h), that is the vptr, the
+// transform pair, _mesh / _animation / _nodes and _color. Asking the memo first whether they will be
+// needed measured slower than fetching them (docs/extensions/handins/CACHE_MEMO.md).
+inline constexpr int64_t kInputAhead = 4;
+
+inline void PrefetchInputs(const void* geometry) {
+    const char* const ahead = static_cast<const char*>(geometry);
+    __builtin_prefetch(ahead);
+    __builtin_prefetch(ahead + 0x80);
+    __builtin_prefetch(ahead + 0xc0);
+    __builtin_prefetch(ahead + 0x100);
+}
 
 // ---- counters (the drawing thread; always counted, cheap) -------------------
 inline uint64_t g_calls = 0;       // MeshInstance transform requests inside a scope
