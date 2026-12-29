@@ -426,6 +426,7 @@ void SetIteration(int index, int count) {
 // the planes and keeps the verdict in the slot. It does not go through s_visTbl: the slot
 // is already the frame's cache, and a probe there costs a miss on a small L2.
 // COMPPROF=4: CachedVisible is asked on every call too and must agree (`kind` names the caller).
+// No frustum held: the only caller, ParticleCullSkip, has returned by then (CachedVisible answered true).
 static bool SlotVisible(SideTable::Slot* slot, const float* p, float m, int kind) {
     const bool v = SideTable::Side<BatchHash>::Visible(slot, p, s_frameSerial,
                                                       [p, m] { return PlanesVisible(p, m); });
