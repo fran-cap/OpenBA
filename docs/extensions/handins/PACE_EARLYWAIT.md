@@ -167,5 +167,11 @@ a5c339de3 / this:
 
 The same heavy view without a limiter: 425 -> 463 fps, presents over 1 ms late 600 -> 19-151 of about 4600 a row.
 
-Not measured: FIFO on a lit desktop display (a stress run on Vulkan never picks FIFO, and the display was asleep; a
-normal game with VSync on ran 95 s without a fault), a desktop GPU slow enough to hold each emit for 2 ms.
+VSync on (FIFO, 144 Hz desktop display, the method and the base of "VSync on" above): the same as the limiter part alone.
+Normal game at 1x and 10x, two legs each: 144.00 fps, present interval sd 0.05 ms, nothing dropped or shown for more than
+1.5 refreshes, GPUBusy 1.60-1.62 / 1.71 ms, DisplayLatency 20.55 or 27.49 ms. Age in the probe build: 1x 13.63-13.65 ->
+13.12-13.13 ms, 10x 13.26-13.27 -> 12.75-12.78 ms, the gate open on every frame after the first window.
+With RTSS at 140 under VSync (1x, two legs): 140.01 fps, interval sd 0.04-0.05 ms, 239 pictures shown for two refreshes, none
+dropped, DisplayLatency 17.61-17.65 ms, as the base in the table above.
+
+Not measured: a desktop GPU slow enough to hold each emit for 2 ms.
