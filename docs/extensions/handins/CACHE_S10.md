@@ -24,9 +24,15 @@ measurement on a Galaxy S10 (Snapdragon 855; the main and render threads on Cort
 | PostSim ms | 1.08, 1.14 | 0.33, 0.33 |
 | GPU ms | 11.26, 11.24 | 11.41, 11.30 |
 
-About +12% fps, -11.8% update ms. `draw ms` includes hand-off waits; the main half of the draw did not
-change (2.27-2.30 ms). With the shipped rows (no stable order, worker paths) there is one leg a side,
-both under the profiler: 69.0 -> 70.6 fps, update 10.18 -> 9.68 ms. Those two legs are different towns.
+About +12% fps, -11.8% update ms **in the repeatable town**, which is not what ships: it adds
+`fix.stable_order` and searches paths on the main thread. `draw ms` includes hand-off waits; the main half
+of the draw did not change (2.27-2.30 ms).
+
+What the shipped rows gain is not established. There is one leg a side, both under the profiler and in
+different towns: 69.0 -> 70.6 fps (+2.3%), update 10.18 -> 9.68 ms (-4.9%).
+
+The absolute figures hold for that session only. The same apk of the change ran the same repeatable town at
+85-88 fps in later sessions on the same phone; the cause was not found. Compare legs of one A B B A only.
 
 By part, from cycle samples (one profiled leg a side, millions of cycles a drawn frame):
 
@@ -57,8 +63,19 @@ it is) and measured:
 last row's prototype figure is the callers' and the plane test's growth. `memcpy` grew by 0.17 on the main
 thread and `ExtDrawItemList` by 0.15 on the render thread, so the net is smaller than the rows' sum.)
 
-Frame rate: 76.2, 76.8, 76.0, 76.9 fps without and 77.9, 77.5 with the prototype (frame 13.08 -> 12.86 ms
-in the mean), about +1.6%. Only the four together were timed, never one alone. The cycles saved mostly became waiting for the other thread or the GPU.
+Frame rate: **no gain is proven.** 76.2, 76.8, 76.0, 76.9 fps without and 77.9, 77.5 with the prototype
+(+1.6% between the means), from legs that were not one interleaved A B B A, against a spread of 1.2% between
+legs of one apk. Only the four together were timed, never one alone. The cycles saved mostly became waiting
+for the other thread or the GPU.
+
+At far zoom the render thread is not the limit either, so the first two rows can return no frame time there.
+Measured on a5c339de3 at speed 1, no cap, one leg a row (cycles from a profiled leg):
+
+| View | fps | frame ms | GPU ms | GPU busy at 585 MHz | `Find` + `WriteParticles`, Mcycles a frame |
+|---|---|---|---|---|---|
+| `town,130` | 88.8 | 11.25 | 11.08 | 96-99% | not profiled |
+| `town,200` | 50.3 | 19.92 | 19.90 | 97-99% | 2.88 + 1.53 of the render thread's 14.2 |
+| `town,130`, render scale 25, `VideoShadowScalar=3` | 104.3 | 9.58 | 9.44 | 93-98% | 1.45 + 1.11 of 9.4 |
 
 A third prototype leg ran at 80.6 fps, but `ext.render_pipe`'s overlap governor had switched its
 snapshots off for most of it. It is not a prototype result. One leg of the unpatched change with the
@@ -76,7 +93,6 @@ governor forced off gave 76.8 fps, level with the governor on, and a p95 frame o
   prototype; whether it predates a5c339de3 was not checked, and the cause was not looked for.
 - `RenderPipeSnapshotLean` did not run: no snapshot is taken in a COMPPROF=4 run on this phone. The
   snapshot prototype adds prefetch hints only.
-- Desktop, prototype against a5c339de3, repeatable mode, A B B A, machine load CLEAN, `sim_hash` equal:
-  update 5.49, 5.50 -> 5.48, 5.50 ms, draw 6.17, 6.18 -> 6.18, 6.19 ms, emit 7.03, 7.02 -> 7.02, 7.01 ms.
-  The frame rate sat at the frame limiter's 139 fps on both sides and shows nothing. The index prefetch
-  is not compiled there.
+- **Desktop: not measured.** An earlier version of this file gave desktop figures for the prototype. They are
+  void: `stress_run.sh --no-build` does not deploy, and all four legs ran one leftover exe (md5 `a83370ea`,
+  neither the base's `dac2ea36` nor the prototype's `15d8999b`).
