@@ -198,6 +198,8 @@ struct ReplayHost {
     bool sawSnapshot = false;
     bool sawReplay   = false;
     int32_t ContextFrameIndex() { return 0; }
+    // STEP_SNAPSHOT: never due, so the copies seen here are the replay rule's alone.
+    int64_t StepDueUs() { return 1000000000; }
     void MainHalf(Ext::RenderPipe::Packet& next, const Ext::RenderPipe::TailPlan&) {
         sawSnapshot = next.snapshot;
         sawReplay   = next.replay;

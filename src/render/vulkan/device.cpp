@@ -1582,27 +1582,40 @@ bool ContextData::BeginCommands() NO_THREAD_SAFETY_ANALYSIS {
         }
     }
 
+    // Everything a step may write is read by here (EXT SEAM, NOT RETAIL, Device.h _extBeginWaits: the
+    // steps may run beside the waits below). The frame counts as open first, so THE MOBILE LIFECYCLE's
+    // teardown, run by a step's event pump, waits for the acquire too.
+    const int32_t frameWidth = dev->backBufferWidth;
+    const int32_t frameHeight = dev->backBufferHeight;
+    FrameOpened();
+    if (::Video::Device::_extBeginWaits != nullptr) ::Video::Device::_extBeginWaits();
+
     Frame& f = frames[frameSlot];
     NoteResult(vkWaitForFences(device, 1, &f.done, VK_TRUE, UINT64_MAX), "vkWaitForFences");
-    if (lost.load()) return BeginLostFrame(dev, ctx);
+    if (lost.load()) {
+        FrameClosed();
+        return BeginLostFrame(dev, ctx);
+    }
     VkResult r = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, f.imageAvailable, VK_NULL_HANDLE,
                                        &imageIndex);
     if (r == VK_ERROR_DEVICE_LOST) {
         NoteResult(r, "vkAcquireNextImageKHR");
+        FrameClosed();
         return BeginLostFrame(dev, ctx);
     }
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_ERROR_SURFACE_LOST_KHR) {
         swapchainDirty = true;
+        FrameClosed();
         return false;
     }
     if (r == VK_SUBOPTIMAL_KHR) {
         swapchainDirty = true;   // present this frame, rebuild before the next
     } else if (r != VK_SUCCESS) {
         std::fprintf(stderr, "[Vulkan] vkAcquireNextImageKHR: %s\n", ResultName(r));
+        FrameClosed();
         return false;
     }
     imageAcquired = true;
-    FrameOpened();
     vkResetFences(device, 1, &f.done);
     vkResetCommandPool(device, f.pool, 0);
     f.commands = f.first;
@@ -1644,8 +1657,8 @@ bool ContextData::BeginCommands() NO_THREAD_SAFETY_ANALYSIS {
     Video::Viewport vp{};
     vp.x = 0;
     vp.y = 0;
-    vp.width = dev->backBufferWidth;
-    vp.height = dev->backBufferHeight;
+    vp.width = frameWidth;
+    vp.height = frameHeight;
     ctx->SetViewport(vp);
     return true;
 }

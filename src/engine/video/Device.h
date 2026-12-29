@@ -567,6 +567,13 @@ public:
     // without a render thread: Lock() is retail's alone.
     static std::atomic<int32_t>* _extLockWaiters;
 
+    // EXT SEAM (NOT RETAIL, src/ext/render_pipe/handoff.h NoteBeginWaits): a backend's BeginCommands
+    // calls this once it has read all the device state a step may write (settingsChanged, the
+    // back-buffer size, the window) and done its rebuilds, just before it waits for the GPU or the
+    // display: the main thread's steps may run from there on. A backend that never calls it keeps
+    // them waiting until BeginCommands returned. Null by default and without a render thread.
+    static void (*_extBeginWaits)();
+
     // ========================================================================
     // Data — retail layout, unchanged from Wave 6 lane B.
     // ========================================================================

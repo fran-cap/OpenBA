@@ -91,6 +91,8 @@ struct Counters {
     uint64_t tlStepsUs      = 0;   // the steps: THE FENCE's end to the tail
     uint64_t tlFenceUs      = 0;   // THE FENCE's wait (the emit up to its release)
     uint64_t tlFenceBeginUs = 0;   //   of which the emit had not passed BeginCommands (the GPU's / display's pace)
+    uint64_t tlClaimUs      = 0;   // claimed steps: the claim's wait before them
+    uint64_t tlGateUs       = 0;   //   and the wait for the release after them (the fence, moved)
     uint64_t tlHalfStepUs   = 0;   // the main half on step / plain Frames
     uint64_t tlHalfPlainUs  = 0;
     uint64_t tlHandoffUs    = 0;   // THE HAND-OFF's wait for the render thread
@@ -106,6 +108,18 @@ struct Counters {
     uint64_t tlIdleUs       = 0;   //   Done -> the next job
     uint64_t tlGpuUs        = 0;   // the GPU's frame time (timestamps) read once per emit
     uint64_t tlGpuN         = 0;
+    // STEP_SNAPSHOT (step_snapshot.h; render thread only): the copies for the packet before a step
+    uint64_t stepPredicted  = 0;   // packets that took the copies for a predicted step
+    uint64_t stepHits       = 0;   //   whose next Frame stepped with the copies in place (fence claimed)
+    uint64_t stepRefused    = 0;   //   whose next Frame stepped but the snapshot had refused them
+    uint64_t stepWasted     = 0;   //   whose next Frame did not step (a false hit)
+    uint64_t stepMisses     = 0;   // fences held by a packet without copies (not predicted)
+    uint64_t stepSwitches   = 0;   // the rule switched on / off
+    bool     stepOn         = false;   // the rule at the window's end, and its smoothed measures (us)
+    int64_t  stepSpanUs     = 0;   //   the tail's span the prediction uses
+    int64_t  stepGainUs     = 0;   //   what the steps and the emit run (or could run) side by side
+    int64_t  stepCostUs     = 0;   //   the copies' time per step that no hand-off wait absorbed
+    int64_t  stepIdleUs     = 0;   //   the waits the cap, the display or a limiter set, per step
 };
 
 // True while the packet runs on the render thread (installed, >= 3 physical cores).
