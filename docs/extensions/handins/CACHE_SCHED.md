@@ -137,5 +137,9 @@ count. If the staging pass is the larger part, the next step is the tree itself,
 - Shadows: `BANISHED_STRESS_COMPPROF=4 tools/build.sh stress`; `WorkCandidates`, `WorkBucketStamp`, `CountResources` and
   `PostUpdateList` must show checks above 0 and 0 mismatches. Use the priority tool, load a save and return to the menu
   once with the shadow on: those are the paths that drop the lists.
+- Shadow run (stress town, 6,000 frames, faithful and the default rows): `WorkCandidates` 26,816 checks,
+  `WorkBucketStamp` 798,542, `CountResources` 60,000, `PostUpdateList` 5,915, 0 mismatches each. The priority tool,
+  a load and a return to the menu were not part of that run. The game's `WorkBuckets::NoteStranded` (the search
+  over every bucket) and its call sites have no unit test: the unit test calls the index's own `NoteStranded`.
 - The gate, the resave check, then an interleaved A/B on a machine with 8 to 32 MB of L3.
 - Each candidate is its own commit (section 3 has a follow-up for its hash) and can be dropped alone.

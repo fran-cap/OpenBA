@@ -3,6 +3,8 @@
 #include "Component/assign_candidates.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 
 namespace AssignCandidates {
 
@@ -45,6 +47,13 @@ void Table::ReadBest(size_t need) {
 
 void Table::Build(const int32_t* costs, int32_t rowCount, int32_t needCount,
                   const int32_t* rowOfRank, int32_t idleCount) {
+#ifdef _DEBUG
+    // Needs with no row to seat them from: ReadBest would read an empty heap (see Advance).
+    if (needCount > 0 && rowCount <= 0) {
+        std::fprintf(stderr, "[AssignCandidates] Build: %d needs and no row\n", needCount);
+        std::abort();
+    }
+#endif
     _rowCount = rowCount;
     _firstIdle = 0;
     _idle.assign(static_cast<size_t>(idleCount), 1);
@@ -111,6 +120,15 @@ void Table::Advance(size_t need) {
         }
         SiftDown(heap, size, 0);
     }
+#ifdef _DEBUG
+    // A need with seats left and no idle citizen: AssignCitizens' counts say it cannot happen. The
+    // std::set this replaces read past its end there (retail reads null+0x10); ReadBest below would
+    // hand back the citizen just removed instead, and a broken count would pass unseen.
+    if (size == 0) {
+        std::fprintf(stderr, "[AssignCandidates] Advance: need %zu has no idle citizen left\n", need);
+        std::abort();
+    }
+#endif
     ReadBest(need);
 }
 

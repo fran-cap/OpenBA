@@ -88,7 +88,9 @@ random state and checks the choice and the state left behind (`ReassignNearest`,
 - `tests/unit/relocation_scan_test.cpp`: the choice, the draws, the walk tests and the distance queries equal a
   transcription of retail's loop on 20,000 random towns.
 - The tests cover the pure parts. `FillCostRow`, `CollectWorkers` and `ResidenceCell` read live entities and are
-  checked only by the two COMPPROF=4 shadows, which have not been run.
+  checked only by the two COMPPROF=4 shadows (`home_rows_test.cpp` has its own copy of `CostRowSource`). Shadow run
+  (stress town, 6,000 frames, faithful): `AssignCostRow` 1,387 checks, `pathgraph_assign_seq` 3, `ReassignNearest`
+  762, 0 mismatches each.
 
 ## Measured under Cachegrind, on a model
 

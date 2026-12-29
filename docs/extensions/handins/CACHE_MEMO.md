@@ -78,7 +78,9 @@ No state is mirrored, so there is no writer to hook. The rules are the memos' ow
   `MeshInstance` and a derived class at the same key.
 - `tests/unit/skin_memo_test.cpp`: slots and scopes, a full window with the spill, regions over several chunks, and
   360,000 requests compared bit for bit, and the scope-number wrap (after 4 billion scopes).
-- Not run: the COMPPROF=4 shadows `XformMemo` and `SkinBones`, which recompute every hit in the game. Expected 0.
+- The COMPPROF=4 shadows `XformMemo` and `SkinBones` recompute every hit in the game. Shadow run (stress town,
+  6,000 frames, faithful): `XformMemo` 156,751,085 checks, `SkinBones` 4,298,171, 0 mismatches each. They are the
+  check of `skin_memo.cpp` itself: `skin_memo_test.cpp` drives the real `Table` with a copy of `SkinMemo::Bones`.
 
 ## Measured, on models only
 

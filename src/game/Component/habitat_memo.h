@@ -50,8 +50,9 @@ struct Entry {
 class Table {
 public:
     // The entries for `key`, all "never scanned" when the key is not the last one used.
-    // A town has one population (the deer); a second one with other numbers would only
-    // take turns here and rescan as retail does.
+    // A town has one population (the deer). A second one with other numbers (a mod's) would
+    // take turns here: every Update after the other's clears the whole table and then rescans as
+    // retail does, so that town pays the clear on top of retail's scans. Same results.
     Entry* Use(const Key& key) {
         if (!(key == _key) || _entries.size() != static_cast<size_t>(key.habitatCells)) {
             _key = key;

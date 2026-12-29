@@ -8,8 +8,11 @@
 // computed from a rectangle of cells records Now() after its scan; the rectangle is
 // unchanged since then iff RectStamp(rect) <= that value.
 //
-// The readers are AmbientEnvironmentComponent::Update's biome scan (the memo there) and
-// PopulationComponent::Update's habitat scans (Component/habitat_memo.h). The
+// The readers are AmbientEnvironmentComponent::Update's biome scan (the memo there),
+// PopulationComponent::Update's habitat scans (Component/habitat_memo.h) and two extension
+// scans that keep entity and component POINTERS per block, so a missed NoteWrite there is a
+// stale pointer, not a stale count: ext.winter_ice's building scan (ext/winter_ice/winter_ice.cpp)
+// and ext.better_trees' leaf scan (ext/better_trees/falling_leaves.cpp). The
 // writers, each a single-cell store (the same list the terrain sidecar keeps, plus the
 // blocker / occupant stores):
 //   terrain +0x29  Map::SetTerrainType (action_pf_roots_road.cpp; dc20, dee0, the start

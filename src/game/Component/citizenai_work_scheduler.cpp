@@ -269,7 +269,11 @@ int WorkScheduler::Insert(Object::InternalPtr<Work>* workRef, uint32_t code,
     // --- stamp the work IBP: +0x20 = id, +0x24 = prio ---
     Work* work = workRef->Get();
     if (work->_workId != -1) {
-        WorkBuckets::InvalidateAll();   // NOT RETAIL (CACHE_SCHED.md): a job already filed gets a new key
+        // NOT RETAIL (CACHE_SCHED.md): a job already filed gets a new key. Its old node stays in its
+        // bucket under the old id, and TaskCleanup will find only the new one: the old bucket is read
+        // from the tree at every search from here on, as one holding a freed job's node is.
+        WorkBuckets::NoteStranded(professionBucketRoot, work->_workId);
+        WorkBuckets::InvalidateAll();
     }
     work->_workId = id;
     work = workRef->Get();
