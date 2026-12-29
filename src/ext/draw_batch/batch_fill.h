@@ -136,8 +136,8 @@ int32_t WriteParticles(const Record* records, int32_t count, float alpha, float 
     const float one      = FloatBits(kParticleOneBits);
     const float oneMinus = one - alpha;
     const float degToRad = FloatBits(kParticleDegToRadBits);
-    // `vb` and `ib` are mapped buffers, write-combined on a phone: the particles are built in a block on
-    // the stack and copied out front to back, so the stores reach the mapping in address order.
+    // `vb` and `ib` are mapped buffers, and an Adreno 640's mapping behaves as uncached (whatever its
+    // memory type says): the particles are built in a block on the stack and copied out front to back.
     constexpr int32_t kBlock = 8;
     alignas(64) uint8_t blockVb[kBlock * 4 * sizeof(ParticleVertex)];
     uint16_t blockIb[kBlock * 6];
