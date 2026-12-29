@@ -27,8 +27,10 @@
 
 #include <windows.h>
 #include <cstdint>
+#include <cstring>
 
 #include "system/MemoryAllocator.h"
+#include "platform_large_pages.h"   // Platform::LargePages (ext.large_pages)
 #include "platform_sync.h"      // Platform::MutexInit: the +0x640 lock
 
 using rt::system::MemoryAllocator;
@@ -63,7 +65,139 @@ const RtSysMemPlatform kWin32 = {
     &LockInit, &Platform::MutexLock, &Platform::MutexUnlock, &Platform::MutexDestroy
 };
 
+// ---- ext.large_pages (NOT RETAIL, platform_large_pages.h) ---------------------------------------
+// A second seam table, installed by Platform::LargePages::Request alone; without it kWin32 above is
+// the table and nothing below runs. The first kLargeBudget bytes of the first range sit on 2 MB pages
+// when the account holds SeLockMemoryPrivilege; the rest of the range stays on 4 KB pages, reserved
+// and committed as above. Large pages are committed whole at the reserve and cannot be decommitted, so
+// LargeCommit has nothing to do there and LargeDecommit zeroes the span, which is what the caller reads
+// after a decommit and a recommit. No block, tag or relative address changes.
+constexpr uint64_t kLargeBudget = 192ull << 20;
+
+using LargeState = Platform::LargePages::State;
+
+uint8_t*   g_largeBase = nullptr;             // the large part; null while there is none
+LargeState g_largeRefusal = LargeState::Off;  // why there is none
+
+// VirtualAlloc2 (Windows 10 1803) is resolved at run time: older systems start without it.
+using VirtualAlloc2Fn = PVOID(WINAPI*)(HANDLE, PVOID, SIZE_T, ULONG, ULONG, MEM_EXTENDED_PARAMETER*, ULONG);
+
+VirtualAlloc2Fn FindVirtualAlloc2() {
+    const HMODULE kernel = GetModuleHandleW(L"kernelbase.dll");
+    if (kernel == nullptr) return nullptr;
+    return reinterpret_cast<VirtualAlloc2Fn>(
+        reinterpret_cast<void*>(GetProcAddress(kernel, "VirtualAlloc2")));
+}
+
+// Switch on (or off again) a right the account already holds. False when it does not hold it: nothing
+// here grants a right or asks for elevation.
+bool SetLockMemoryPrivilege(bool enable) {
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) return false;
+    TOKEN_PRIVILEGES tp = {};
+    tp.PrivilegeCount = 1;
+    tp.Privileges[0].Attributes = enable ? SE_PRIVILEGE_ENABLED : 0;
+    // AdjustTokenPrivileges succeeds with ERROR_NOT_ALL_ASSIGNED when the account lacks the right.
+    const bool ok = LookupPrivilegeValueW(nullptr, L"SeLockMemoryPrivilege", &tp.Privileges[0].Luid) &&
+                    AdjustTokenPrivileges(token, FALSE, &tp, 0, nullptr, nullptr) &&
+                    GetLastError() == ERROR_SUCCESS;
+    CloseHandle(token);
+    return ok;
+}
+
+// One placeholder over the whole range, split at the budget: the head becomes committed 2 MB pages,
+// the tail an ordinary reservation. Null, with nothing left reserved, when any step is refused.
+uint8_t* ReserveLargeHead(VirtualAlloc2Fn alloc2, uint64_t n) {
+    MEM_ADDRESS_REQUIREMENTS align = {};
+    align.Alignment = GetLargePageMinimum();
+    MEM_EXTENDED_PARAMETER param = {};
+    param.Type = MemExtendedParameterAddressRequirements;
+    param.Pointer = &align;
+    uint8_t* base = static_cast<uint8_t*>(alloc2(nullptr, nullptr, (SIZE_T)n,
+                                                 MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, &param, 1));
+    if (base == nullptr) return nullptr;
+    if (!VirtualFree(base, (SIZE_T)kLargeBudget, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER)) {
+        VirtualFree(base, 0, MEM_RELEASE);
+        return nullptr;
+    }
+    uint8_t* tail = base + kLargeBudget;
+    const bool ok = alloc2(nullptr, tail, (SIZE_T)(n - kLargeBudget), MEM_RESERVE | MEM_REPLACE_PLACEHOLDER,
+                           PAGE_READWRITE, nullptr, 0) != nullptr &&
+                    alloc2(nullptr, base, (SIZE_T)kLargeBudget,
+                           MEM_RESERVE | MEM_COMMIT | MEM_REPLACE_PLACEHOLDER | MEM_LARGE_PAGES,
+                           PAGE_READWRITE, nullptr, 0) != nullptr;
+    if (!ok) {
+        VirtualFree(tail, 0, MEM_RELEASE);
+        VirtualFree(base, 0, MEM_RELEASE);
+        return nullptr;
+    }
+    return base;
+}
+
+// How many bytes of [a, a + n) lie in the large part (always a leading run of the span).
+uint64_t LargeBytes(const void* a, uint64_t n) {
+    const uint8_t* p = static_cast<const uint8_t*>(a);
+    if (g_largeBase == nullptr || p < g_largeBase || p >= g_largeBase + kLargeBudget) return 0;
+    const uint64_t left = static_cast<uint64_t>(g_largeBase + kLargeBudget - p);
+    return n < left ? n : left;
+}
+
+void* LargeReserve(void* a, uint64_t n) {
+    if (a == nullptr && g_largeBase == nullptr && n > kLargeBudget) {
+        if (SetLockMemoryPrivilege(true)) {
+            g_largeBase = ReserveLargeHead(FindVirtualAlloc2(), n);
+            SetLockMemoryPrivilege(false);
+            if (g_largeBase != nullptr) return g_largeBase;
+            g_largeRefusal = LargeState::NoneFree;
+        } else {
+            g_largeRefusal = LargeState::NoPermission;
+        }
+    }
+    return Reserve(a, n);
+}
+
+void* LargeCommit(void* a, uint64_t n) {
+    const uint64_t head = LargeBytes(a, n);
+    if (head == n) return a;
+    if (Commit(static_cast<uint8_t*>(a) + head, n - head) == nullptr) return nullptr;
+    return a;
+}
+
+void LargeDecommit(void* a, uint64_t n) {
+    const uint64_t head = LargeBytes(a, n);
+    if (head != 0) std::memset(a, 0, static_cast<size_t>(head));
+    if (head != n) Decommit(static_cast<uint8_t*>(a) + head, n - head);
+}
+
+void LargeRelease(void* a) {
+    if (a != nullptr && a == g_largeBase) {
+        Release(g_largeBase + kLargeBudget);
+        g_largeBase = nullptr;
+        g_largeRefusal = LargeState::NoneFree;
+    }
+    Release(a);
+}
+
+const RtSysMemPlatform kWin32LargePages = {
+    &LargeReserve, &ReserveCommit, &LargeCommit, &LargeDecommit, &LargeRelease, &PageSize,
+    &LockInit, &Platform::MutexLock, &Platform::MutexUnlock, &Platform::MutexDestroy
+};
+
 }  // namespace
+
+void Platform::LargePages::Request() {
+    const uint64_t large = GetLargePageMinimum();
+    if (large == 0 || kLargeBudget % large != 0 || FindVirtualAlloc2() == nullptr) {
+        g_largeRefusal = State::Unsupported;
+        return;
+    }
+    g_largeRefusal = State::NoneFree;   // until the first range is reserved
+    RtSysMemPlatformInstall(&kWin32LargePages);
+}
+
+Platform::LargePages::State Platform::LargePages::HeapState() {
+    return g_largeBase != nullptr ? State::Active : g_largeRefusal;
+}
 
 // ---------------------------------------------------------------------------
 // The six exported Platform* members, byte-faithful (B3R W0-A0: members of

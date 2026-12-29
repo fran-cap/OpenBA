@@ -122,6 +122,7 @@ UNIT_TEST(ext_registry_table_shape) {
         // (docs/extensions/handins/MINIMAPRESIZE.md).
         // calendar_names is class A but changes the words the status bar and the Event Log show: the
         // player's call, OFF (docs/extensions/handins/CALENDARNAMES.md).
+        // large_pages is class A but depends on the system and holds 192 MB on Windows: OFF (ruled, LARGEPAGES).
         // render_backend was OFF in the table until 1.0.3; ON since (maintainer ruling 2026-11-08).
         if (e.tier == Ext::Tier::Extension && std::strncmp(e.id, "unit_", 5) != 0)
             CHECK(e.defaultOn == (e.cls == Ext::Class::A ? (std::strcmp(e.id, "eye_camera") != 0 &&                                  std::strcmp(e.id, "show_grid") != 0 &&
@@ -137,7 +138,8 @@ UNIT_TEST(ext_registry_table_shape) {
                                   std::strcmp(e.id, "calendar_names") != 0 &&
                                   std::strcmp(e.id, "phone_menu") != 0 && std::strcmp(e.id, "fps_cap") != 0 &&
                                   std::strcmp(e.id, "touch_mode") != 0 && std::strcmp(e.id, "touch_pointer") != 0 &&
-                                  std::strcmp(e.id, "render_pipe_replay") != 0)
+                                  std::strcmp(e.id, "render_pipe_replay") != 0 &&
+                                  std::strcmp(e.id, "large_pages") != 0)
                                                          : BcOnByDefault(e.id)));
     }
     CHECK(!Ext::ValidId("a.b"));

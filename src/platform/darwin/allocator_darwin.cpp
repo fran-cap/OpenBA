@@ -38,6 +38,7 @@
 #include <cstdlib>
 
 #include "system/MemoryAllocator.h"
+#include "platform_large_pages.h"
 #include "platform_sync.h"
 
 using rt::system::MemoryAllocator;
@@ -173,6 +174,15 @@ void* MemoryAllocator::PlatformAllocate(uint64_t bytes, void* at, bool commitToo
 // 0x1800c7bb0: MEM_RELEASE ignores the size; so does this (the table has it).
 void MemoryAllocator::PlatformFree(void* p, uint64_t /*bytes*/) {
     Release(p);
+}
+
+// ext.large_pages (NOT RETAIL, platform_large_pages.h): not supported here. The seam table stays kPosix.
+static bool g_largeRequested = false;
+
+void Platform::LargePages::Request() { g_largeRequested = true; }
+
+Platform::LargePages::State Platform::LargePages::HeapState() {
+    return g_largeRequested ? State::Unsupported : State::Off;
 }
 
 extern "C" void RtSystemAllocatorInstallPlatform() {

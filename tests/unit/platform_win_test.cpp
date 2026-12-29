@@ -21,8 +21,10 @@
 #include "unit.h"
 
 #include "platform_file.h"
+#include "platform_large_pages.h"
 #include "platform_thread.h"
 #include "platform_time.h"   // FileTimeFromUnix
+#include "system/MemoryAllocator.h"
 
 #include <windows.h>
 
@@ -32,6 +34,8 @@
 #include <cstring>
 #include <string>
 #include <vector>
+
+extern rt::system::RtSysMemPlatform g_plat;                   // src/engine/system/allocator.cpp
 
 namespace {
 
@@ -284,6 +288,45 @@ UNIT_TEST(win_paths_with_spaces_and_path_attributes) {
     CHECK_EQ(Platform::FileDelete(U16(file2).c_str()) != 0, true);
     CHECK(RemoveDirectoryW(W(U16(sub))) != 0);
     CHECK(!Exists(sub));
+}
+
+// ext.large_pages' seam over the arena-sized reservation: its first 192 MB sit on 2 MB pages when the
+// account may lock memory (allocator_win.cpp), on 4 KB pages otherwise. The heap must see the same thing
+// either way.
+UNIT_TEST(win_allocator_arena_commits_across_the_large_page_boundary) {
+    RtSystemAllocatorInstallPlatform();
+    Platform::LargePages::Request();
+    const uint64_t page = g_plat.pageSize();
+    const uint64_t boundary = 192ull << 20;
+    uint8_t* base = static_cast<uint8_t*>(g_plat.reserve(nullptr, 512ull << 20));  // CAST-OK: alloc_header
+    CHECK(base != nullptr);
+    if (base == nullptr) return;
+    CHECK(g_plat.commit(base, page) == base);
+    CHECK_EQ(base[0], 0);
+
+    uint8_t* across = base + boundary - page;
+    CHECK(g_plat.commit(across, page * 2) == across);
+    across[0] = 0x5A;
+    across[page] = 0x5B;
+    g_plat.decommit(across, page * 2);
+    CHECK(g_plat.commit(across, page * 2) == across);
+    CHECK_EQ(across[0], 0);                                         // a recommitted page reads zero
+    CHECK_EQ(across[page], 0);
+
+    g_plat.release(base);
+    MEMORY_BASIC_INFORMATION info = {};
+    CHECK(VirtualQuery(base, &info, sizeof(info)) != 0 && info.State == MEM_FREE);
+    CHECK(VirtualQuery(base + boundary, &info, sizeof(info)) != 0 && info.State == MEM_FREE);
+
+    // Again after the release, and a second range while the first is alive.
+    base = static_cast<uint8_t*>(g_plat.reserve(nullptr, 512ull << 20));           // CAST-OK: alloc_header
+    uint8_t* second = static_cast<uint8_t*>(g_plat.reserve(nullptr, 512ull << 20));  // CAST-OK: alloc_header
+    CHECK(base != nullptr && second != nullptr);
+    CHECK(g_plat.commit(second, page) == second);
+    second[0] = 1;
+    g_plat.release(second);
+    g_plat.release(base);
+    RtSystemAllocatorInstallPlatform();
 }
 
 #endif  // _WIN32
