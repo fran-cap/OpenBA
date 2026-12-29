@@ -218,3 +218,30 @@ Within run noise on every column: the tree walk is -1.9% / -1.8% (PERFXTBL's sha
 sampler, so about half of it shows), the bucket phase is unchanged (BESTTARGET's estimate of
 3-7% does not show; the shadow proves it identical, the A/B does not prove it faster). Both
 stay merged on their identity proofs; neither moves the speed-50 fps. One run per cell.
+
+## 8. GRIDPOS: the query scores the grid's own copy of each position
+
+The prefetch passes of section 1 are gone. `Place`'s memo (`CharacterGrid::s_placed`, one entry per character
+index) also holds the model translation's x, y, z, and the query scores those instead of following
+slot -> character -> model -> translation. The answer is the same as long as the copy has the translation's
+bits at query time; the rule is stated at `CharacterGrid.h`, THE INVARIANT.
+
+**Every writer of `ModelComponent::transform`.** Taken from the compiler, not from a search: with the field
+declared `const`, all 1354 sources of the debug exe were compiled (`-fsyntax-only`), and these 13 files are
+the ones that fail. No cast or raw offset reaches the field.
+
+| writer | why the copy is right |
+|---|---|
+| `citizenai_executor.cpp` (the move tick, and `ext.walk_on_ice`'s height) | the tick ends with `Place` |
+| `walk_batch.cpp` `Step` | `Place`, or `NoteUnplaced` with `ext.walk_batch_grid` |
+| `walk_batch.cpp` `Write` (the COMPPROF=4 undo) | the real tick's `Place` follows |
+| `ModelComponent::SetTransformFromYaw` (citizen birth / founding / nomad conversion, `NomadComponent::Init`, `AnimalComponent::Place` for herds, pastures and bought livestock, placed and upgraded buildings) | `PositionWritten`. Each spawn runs before `RegisterEntity`, whose `Register` calls `Place`, so today it finds no registered character |
+| `boatcomponent_states.cpp` `State0Enter` | `PositionWritten`: the boat is registered by then |
+| `ModelComponent::Persist` on load | `PositionsLoaded`: the next query reads every position again |
+| `animalcomponent.cpp` `ModelTransform` | a non-const alias; its four uses read |
+| `PlaceAtCell`, `PositionRawMaterial`, `Entity_PlaceAtCell_7b20` (tombstone), `starttown.cpp` (3), `bridgetool_calcpath.cpp`, `fencedtool_calcpath.cpp`, `brush_tool.cpp` (natural resources only) | no such entity has a CharacterComponent, so none is in the grid |
+
+**Checks.** A debug build aborts when a query scores a position the model does not have (`CheckPosition`). It
+runs on the shipped path, where most walking ticks only call `NoteUnplaced`; with that call taken out the
+stress town aborts at its first queries. At COMPPROF=4 every tick is the real one, so the batched step's note is
+checked before the step is undone (`GridPosStep`), and every linked entry at each query (`GridPos`).
