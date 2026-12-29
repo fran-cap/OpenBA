@@ -322,6 +322,8 @@ bool TickShadow(CharacterComponent* self, const System::Time* time) {
     // left the grid alone: batchCell stays the last real Place's cell.
     if constexpr (kPlace) batchCell = GridCell(self->characterIndex);
     const Fields batched = Read(self, model, mv);
+    // [GRIDPOS] the position the step left with the grid, before the real tick's Place replaces it.
+    StressHarness_Verify("GridPosStep", CharacterGrid::PositionMatches(self->characterIndex, batched.pos), 0);
     Write(self, model, mv, before);
     const int32_t cur0 = self->actionStack.current;
     self->Tick(time);

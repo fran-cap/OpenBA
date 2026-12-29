@@ -89,7 +89,7 @@ using BoatDispatch = ::ControllerLive::Dispatcher<BoatCtrlTag>;
 
 #include "graphics/Mesh.h"
 #include "Component/CharacterComponent.h"
-#include "Component/CharacterGrid.h"   // [GRIDPOS] CharacterGrid::PositionsWritten
+#include "Component/CharacterGrid.h"   // [GRIDPOS] CharacterGrid::PositionWritten
 #include "Component/ModelComponent.h"
 #include "Component/StateMachineComponent.h"
 #include "Entity/ComponentEntity.h"
@@ -386,7 +386,7 @@ char BoatComponent::State0Enter() {
                 Math::Scalar(yaw), Math::Scalar(pitch), offset);
             Math::Transform* modelTransform = &m->transform;
             *modelTransform = xform;
-            CharacterGrid::PositionsWritten();   // [GRIDPOS] port-side: the boat is a character
+            CharacterGrid::PositionWritten(m);   // [GRIDPOS] port-side: the boat is a character
             m->yaw = yaw;
             m->meshInstance.SetTransform(*modelTransform);
         }

@@ -392,7 +392,12 @@ struct GridPolicy {
     using Char = CharacterComponent;
     static CharacterComponent* Get(const CharacterGridSlot& s) { return s.character.Get(); }
     // [GRIDPOS] the grid's own copy of the character's model translation (CharacterGrid.h)
-    static const float* Pos(const CharacterComponent*, int slot) { return &CharacterGrid::Positions()[slot].x; }
+    static const float* Pos([[maybe_unused]] const CharacterComponent* c, int slot) {
+#ifdef _DEBUG
+        CharacterGrid::CheckPosition(c, slot);
+#endif
+        return &CharacterGrid::Positions()[slot].x;
+    }
     static bool Keep(CharacterComponent* c, int typeId) {
         // retail's inlined exact-Type() scan of the character's entity (no IsDerivedFrom)
         return c->_entity->FindComponentByTypeId(static_cast<uint32_t>(typeId)) != nullptr;
@@ -415,7 +420,7 @@ void CharacterGrid::QueryNearestCharacter(CharacterComponent** best, const float
                            const Math::Scalar* radius, int typeId, CharacterComponent* const* exclude) const {
     // LEAFWALK: with every character in a leaf cell, the hit leaves are found directly and
     // scored in Query's order (charactergrid_nearest.h QueryLeaves); otherwise the walk.
-    RefreshPositions();   // [GRIDPOS] one test unless a spawn or a load wrote a position
+    RefreshPositions();   // [GRIDPOS] one test, except at the first query after a load
     if (AllLinkedAtLeaves() &&
         CharGridNearest::QueryLeaves<GridPolicy>(best, point, radius->v, typeId, exclude, slots._data,
                                                  cellHead._data, cellOccupancy._data, worldSize, levels)) {

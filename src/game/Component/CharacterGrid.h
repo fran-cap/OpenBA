@@ -22,8 +22,9 @@
 #include "collection/Collection.h"   // Collection::Array (the five arrays)
 
 class CharacterComponent;   // Component/CharacterComponent.h
+class ModelComponent;       // Component/ModelComponent.h
 template <class T> struct RawArray;   // Action/PathSearch.h
-namespace Math { class Scalar; }
+namespace Math { class Scalar; class Vector3; }
 
 // One slot per registered character (0x18 bytes, indexed by the character index
 // CharacterComponent+0x40 holds).
@@ -97,10 +98,20 @@ public:
     //  * the position the nearest-character query scores: x / y / z are the bits of the
     //    character's modelComponent->transform.translation, so the query does not follow
     //    slot -> character -> model for each candidate.
-    // Every writer of a linked character's translation keeps it: the move ticks end with Place,
-    // ext.walk_batch_grid's (no Place) calls NoteUnplaced, and a write outside the tick (a spawn,
-    // a load) calls PositionsWritten, after which the next query reads all of them again.
-    // COMPPROF=4 checks every linked entry at each query (shadow GridPos).
+    // THE INVARIANT: every write of a linked character's model translation is followed, before
+    // the next query, by one of
+    //  * Place               the move ticks end with it, and Register calls it;
+    //  * NoteUnplaced        ext.walk_batch_grid's tick, which leaves the cell alone;
+    //  * PositionWritten     a write outside the tick: ModelComponent::SetTransformFromYaw and
+    //                        the boat's State0Enter. A model whose entity is no linked character
+    //                        (a building, a spawn not registered yet) costs the lookup only;
+    //  * PositionsLoaded     ModelComponent::Persist on load, where the entity's components are
+    //                        not all there yet: the next query reads every position again.
+    // The other writers of a model's transform place natural resources, raw materials,
+    // tombstones and buildings, none of which carries a CharacterComponent.
+    // A debug build stops at a query that scores a position the model does not have
+    // (CheckPosition); COMPPROF=4 checks every linked entry at each query (shadow GridPos) and
+    // the batched step's own note (shadow GridPosStep).
     struct PlacedPos {
         const CharacterComponent* who;
         float x, y, z;
@@ -109,12 +120,27 @@ public:
     static constexpr float kNoRadius = -1.0f;
 
     static const PlacedPos* Positions() { return s_placed.data(); }
-    static void PositionsWritten() { s_placedStale = true; }
-    static void NoteUnplaced(int index, float x, float y, float z);
-    void        RefreshPositions() const;                     // only when PositionsWritten was called
-    bool        PositionsMatch() const;                       // the GridPos shadow
+    // `index` is a registered character's: Register ran Place, so the entry exists.
+    static void NoteUnplaced(int index, float x, float y, float z) {
+        PlacedPos& p = s_placed[static_cast<size_t>(index)];
+        p.x = x;
+        p.y = y;
+        p.z = z;
+        p.radius = kNoRadius;
+    }
+    static void PositionWritten(const ModelComponent* model);
+    static void PositionsLoaded() { s_placedStale = true; }
+    void        RefreshPositions() const {
+        if (s_placedStale) ReadPositions();
+    }
+    bool        PositionsMatch() const;                       // the GridPos shadow: every linked entry
+    static bool PositionMatches(int index, const Math::Vector3& pos);
+#ifdef _DEBUG
+    static void CheckPosition(const CharacterComponent* who, int index);   // aborts on a mismatch
+#endif
 
 private:
+    void ReadPositions() const;
     static std::vector<PlacedPos> s_placed;   // charmanager.cpp
     static bool s_placedStale;
 };

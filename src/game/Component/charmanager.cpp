@@ -43,6 +43,8 @@
 
 #include <new>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <vector>
 #include <cstring>
 #include "object/Internal.h"   // ENDGAME B.3.3 step 6B
@@ -51,6 +53,7 @@
 #include "Component/CharacterComponent.h"
 #include "Component/CharacterDescription.h"
 #include "Component/ModelComponent.h"
+#include "Entity/ComponentEntity.h"    // [GRIDPOS] PositionWritten: FindComponent on the model's entity
 #include "math/Math.h"
 #include "system/MemoryAllocator.h"
 #include "Game/exe_constants.h"
@@ -76,25 +79,40 @@ inline bool SameBits(float a, float b) { return std::memcmp(&a, &b, sizeof a) ==
 
 }  // namespace
 
-void CharacterGrid::NoteUnplaced(int index, float x, float y, float z) {
-    if (static_cast<size_t>(index) >= s_placed.size()) return;   // never placed, so not linked
-    PlacedPos& p = s_placed[static_cast<size_t>(index)];
-    p.x = x;
-    p.y = y;
-    p.z = z;
-    p.radius = kNoRadius;
+// Of the model's entity, the character that is registered (characterIndex >= 0), if any.
+void CharacterGrid::PositionWritten(const ModelComponent* model) {
+    const CharacterComponent* character = model->_entity->FindComponent<CharacterComponent>();
+    if (character == nullptr || character->characterIndex < 0) return;
+    const Math::Vector3& pos = model->transform.translation;
+    NoteUnplaced(character->characterIndex, pos.x, pos.y, pos.z);
 }
 
-void CharacterGrid::RefreshPositions() const {
-    if (!s_placedStale) return;
+bool CharacterGrid::PositionMatches(int index, const Math::Vector3& pos) {
+    const PlacedPos& p = s_placed[static_cast<size_t>(index)];
+    return SameBits(p.x, pos.x) && SameBits(p.y, pos.y) && SameBits(p.z, pos.z);
+}
+
+#ifdef _DEBUG
+void CharacterGrid::CheckPosition(const CharacterComponent* who, int index) {
+    const Math::Vector3& pos = who->modelComponent->transform.translation;
+    if (PositionMatches(index, pos)) return;
+    const PlacedPos& p = s_placed[static_cast<size_t>(index)];
+    std::fprintf(stderr,
+                 "[CharacterGrid] FATAL: character %d is scored at (%f, %f, %f), its model is at (%f, %f, %f): "
+                 "a write of the model's transform did not tell the grid (CharacterGrid.h, THE INVARIANT)\n",
+                 index, p.x, p.y, p.z, pos.x, pos.y, pos.z);
+    std::fflush(stderr);
+    std::abort();
+}
+#endif
+
+void CharacterGrid::ReadPositions() const {
     s_placedStale = false;
     for (int i = 0; i < slots._size; ++i) {
         const CharacterGridSlot& slot = slots._data[i];
         if (slot.cell < 0) continue;
         const Math::Vector3& pos = slot.character->modelComponent->transform.translation;
-        PlacedPos& p = s_placed[static_cast<size_t>(i)];
-        if (SameBits(p.x, pos.x) && SameBits(p.y, pos.y) && SameBits(p.z, pos.z)) continue;
-        NoteUnplaced(i, pos.x, pos.y, pos.z);
+        if (!PositionMatches(i, pos)) NoteUnplaced(i, pos.x, pos.y, pos.z);
     }
 }
 
@@ -102,9 +120,7 @@ bool CharacterGrid::PositionsMatch() const {
     for (int i = 0; i < slots._size; ++i) {
         const CharacterGridSlot& slot = slots._data[i];
         if (slot.cell < 0) continue;
-        const Math::Vector3& pos = slot.character->modelComponent->transform.translation;
-        const PlacedPos& p = s_placed[static_cast<size_t>(i)];
-        if (!SameBits(p.x, pos.x) || !SameBits(p.y, pos.y) || !SameBits(p.z, pos.z)) return false;
+        if (!PositionMatches(i, slot.character->modelComponent->transform.translation)) return false;
     }
     return true;
 }
