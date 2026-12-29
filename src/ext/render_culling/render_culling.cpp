@@ -424,7 +424,7 @@ void SetIteration(int index, int count) {
 // ---- PERFXTBL: the per-entity side table (side_table.h) -----------------------------
 // The visibility verdict of `p` for this Update frame from the entity's slot; a miss tests
 // the planes and keeps the verdict in the slot. It does not go through s_visTbl: the slot
-// is the frame's cache, so a probe there finds nothing and costs a miss on a small L2.
+// is already the frame's cache, and a probe there costs a miss on a small L2.
 // COMPPROF=4: CachedVisible is asked on every call too and must agree (`kind` names the caller).
 static bool SlotVisible(SideTable::Slot* slot, const float* p, float m, int kind) {
     const bool v = SideTable::Side<BatchHash>::Visible(slot, p, s_frameSerial,
