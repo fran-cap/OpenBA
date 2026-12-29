@@ -579,6 +579,12 @@ void ExtDrawItemList(const Renderer& renderer, Video::Context& context, int grou
                     const RendererDrawItem& cur = items._data[itemIndex];
                     // A hint only (P13_RENDER.md: the vptr load of the virtual GetInstanceTransform missed
                     // once per instanced item on the scattered MeshInstances).
+                    if constexpr (XformMemo::kPrefetchIndex) {
+                        if (itemIndex + XformMemo::kIndexAhead < count) {
+                            const RendererDrawItem& ahead = items._data[itemIndex + XformMemo::kIndexAhead];
+                            XformMemo::PrefetchIndex(ahead._geometry, ahead._node);
+                        }
+                    }
                     if (itemIndex + XformMemo::kInputAhead < count) {
                         XformMemo::PrefetchInputs(items._data[itemIndex + XformMemo::kInputAhead]._geometry);
                     }
