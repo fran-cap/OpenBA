@@ -194,8 +194,8 @@ Suite: `tools/build.sh unit`, **1078 tests, 0 failures** (1074 + 4).
     proven to re-place before the next query. The unit tests deliberately include such stale cells, and retail's
     answer depends on them: a stale character outside the tight set is visited by retail and skipped by the
     tight walk.
-  - **Status.** Not implemented. If wanted, it would be a non-faithful (class B) change, or it would need a proof
-    that every translation writer reaches `Place` first.
+  - **Status.** Not implemented in this form. Section 9 cuts the candidates without that invariant: it looks them up
+    by position, not by registered cell, so a stale cell cannot hide one.
 
 ## 7. Doubts
 
@@ -245,3 +245,37 @@ the ones that fail. No cast or raw offset reaches the field.
 runs on the shipped path, where most walking ticks only call `NoteUnplaced`; with that call taken out the
 stress town aborts at its first queries. At COMPPROF=4 every tick is the real one, so the batched step's note is
 checked before the step is undone (`GridPosStep`), and every linked entry at each query (`GridPos`).
+
+## 9. NEARINDEX: the query reads the characters near its point
+
+Counted in the 10x stress town (repeatable rows, 6000 frames, a throwaway build): 110 queries a frame, all of them
+`MoveTo::Enter`'s 0.5 probe with no type filter. The leaf walk scored 112 characters a query. The answer was a
+character in 32% of the queries and nobody in the rest.
+
+The entries of section 8 are also kept in buckets by position (`charactergrid_near_index.h`): cells of 2 units, 64 x 64
+buckets that wrap, 16 KB of list heads. The query reads the one or two buckets per axis its box touches: 4.4 characters
+a query. About 6,200 position writes a frame each compare a bucket number; about 55 of them change bucket.
+
+**Why the answer is the same.** The argument is at `QueryNear` (`charactergrid_nearest.h`). In short:
+
+- No character within r is missed, whatever cell it is registered in, so the lag of `ext.walk_batch_grid` needs no bound.
+  (Measured all the same: a lagging character was at most 0.15 units outside its cell.)
+- A unique nearest character is retail's answer if retail visits its cell, and that is tested for that one character.
+- A tie, a character registered above the leaves, a cell retail does not visit and a wide probe go to the leaf walk:
+  1,187 of 660,000 queries, one of them a tie.
+
+**Checks.** COMPPROF=4 compares each answer with retail's body (`BestTarget`) and each entry's bucket with its position
+(`GridPos`). A debug build runs the walk beside the index and aborts on a difference, so `CheckPosition` still reads
+the model of every character the walk scores. The unit tests cover ties, cells left far behind, characters above the
+leaves, the world's edges and an index made by moves; two mutations prove that they can fail.
+
+**Measured** (2026-12-29, 10x, repeatable rows, 6000 frames, `machine load: CLEAN` legs only, interleaved, fps capped):
+
+| exe | legs | Update ms a frame (range) | entity list ms |
+|---|---|---|---|
+| a5c339de3 | 4 | 1.329 (1.328-1.331) | 1.168 |
+| section 8 | 5 | 1.316 (1.308-1.325) | 1.155 |
+| this | 3 | 1.282 (1.275-1.285) | 1.120 |
+
+That is -2.6% of Update against section 8 and -3.6% against a5c339de3. Draw is unchanged, and the sim hash is the same
+in every row of all 18 legs, the BUSY ones included.
