@@ -91,8 +91,6 @@ struct Packet {
     // reports their main-thread time (us) when it built them.
     bool    snapshot = false;
     int64_t copyUs   = 0;
-    // The main half's own wait (the frame cap's sleep, us): idle time for the governor.
-    int64_t idleUs   = 0;
 
     // ---- the RenderPipe shadow (COMPPROF=4 only) -------------------------
     bool     hashed = false;

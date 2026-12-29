@@ -49,6 +49,12 @@ void Tick();
 // harness flag; a no-op (no clock read beyond one test) when neither asks for a cap.
 void TickInGame();
 
+// Sleep now until `leadUs` before the deadline the next Tick / TickInGame will wait for, so the
+// caller samples the clock and the input late; that tick waits the rest and keeps the cadence.
+// Never spins. Returns the time slept, us (0: not paced, or less than the lead is left).
+// Main thread (src/ext/render_pipe/, a threaded frame's last call).
+int64_t RestBeforeTick(int64_t leadUs);
+
 // The settings cap in FPS, 0 = none (src/ext/fps_cap/: at boot and when the Options dialog
 // applies). Main thread. Takes effect at the next Tick / TickInGame.
 void SetSettingsCap(double fps);

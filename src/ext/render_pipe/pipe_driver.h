@@ -52,8 +52,8 @@
 // The snapshot is taken only when it pays (overlap_governor.h, P13_OVERLAP section
 // 10): every Frame tail feeds the governor the fence wait the snapshot removes (the
 // wait THE FENCE had, or after claimed steps the emit's run beside them) and the main
-// thread's other waits (the hand-off's, and the frame cap's sleep the main half
-// reports in Packet::idleUs); the next main half is asked for copies only while it is
+// thread's other waits (the hand-off's, and the frame cap's sleep that Host::FrameCap
+// reports); the next main half is asked for copies only while it is
 // on (Packet::snapshot). The pose seam is installed per packet, with the render thread
 // idle just before the publish (Host::BeforePublish): set while a packet with copies is
 // in flight, null otherwise (the lookups cost what retail's do).
@@ -66,6 +66,10 @@
 // beside it. While the gate is open only the governor and the replayed frames ask for such copies:
 // STEP_SNAPSHOT does not, because a pace that holds each emit for milliseconds leaves its overlap
 // nothing to shorten, and its copies would skip this wait once a step.
+//
+// THE FRAME CAP, threaded, sleeps in two parts: at the end of the Frame up to the lead the next one's
+// work needs (Host::FrameRest; the emit runs meanwhile), so that one too samples late; and the rest
+// between the main half and the publish (Host::FrameCap), so the presents keep the cap's spacing.
 // ============================================================================
 #pragma once
 
@@ -122,6 +126,10 @@ struct SteadyClock {
 //   void       AfterJoin(const Packet& next);                  render idle, a skipping frame kept: the camera shadow
 //   void       BeforePublish(const Packet& next);              threaded, render idle: the packet goes next
 //   void       OverlapSwitch(const OverlapGovernor& g);        the governor switched
+//   int64_t    FrameCap();                                     threaded: the frame cap, before the publish; its
+//                                                              wait, us (sequential: the main half's own start)
+//   int64_t    FrameRest(int64_t leadUs);                      threaded: the end of a pipelined Frame: sleep until
+//                                                              `leadUs` before the cap's next deadline; the time, us
 //   int64_t    Rest(int64_t us);                               threaded: sleep `us`, finely; the time slept, us
 //   void       FaithfulTail();                                 MainLoop::Frame's own two tail statements
 // Clock: NowUs() is read by the main thread and, for EmitResult::presentUs, by the render thread.
@@ -142,6 +150,7 @@ public:
         _overlapping = false;
         _governor  = OverlapGovernor{};
         _early     = EarlyWait{};
+        _capLead   = CapLead{};
         _beforeUs  = 0;
         _workUs    = 0;
         _claimUs   = 0;
@@ -341,7 +350,10 @@ public:
             return plan.uninstall;
         }
         Pipelined(host, plan);
-        if (_handoff != nullptr) _step.TailSpan(NowUs() - tailUs);   // STEP_SNAPSHOT: the next Frame starts now
+        if (_handoff != nullptr) {
+            NoteCap(host.FrameRest(_capLead.Us()));   // the last thing the Frame does
+            _step.TailSpan(NowUs() - tailUs);         // STEP_SNAPSHOT: the next Frame starts now
+        }
         return false;
     }
 
@@ -535,11 +547,14 @@ private:
         const int64_t halfUs = NowUs();   // OVERLAP
         host.MainHalf(next, plan);   // threaded: concurrent with the emit of _held (or its tail)
         const int64_t halfSpanUs = NowUs() - halfUs;
+        const int64_t workUs = halfSpanUs + (_tlStepped ? _stepSpanUs : 0);   // this Frame's, on this thread
         NoteTimeline(halfSpanUs);
+        if (_handoff != nullptr) {
+            _capLead.Frame(workUs);
+            NoteCap(host.FrameCap());
+        }
         if (next.overlap) _governor.Copy(next.copyUs);
         if (predicted) ++_counters.stepPredicted;   // STEP_SNAPSHOT
-        if (_handoff != nullptr) _step.Idle(next.idleUs);
-        _idleUs += next.idleUs;
         ++_counters.pipelined;
         if (plan.renderIdle) ++_counters.idleWrites; else ++_counters.idleSkips;
 
@@ -559,11 +574,17 @@ private:
         if (_handoff != nullptr) {
             host.BeforePublish(next);   // the render thread is idle (joined above, or nothing was pending)
             _beforeUs = _handoff->DoneUs();
-            _workUs   = halfSpanUs - next.idleUs + (_tlStepped ? _stepSpanUs : 0);
+            _workUs   = workUs;
             _publishUs = NowUs();
             _handoff->Publish();   // RELEASE: _held is written before
             if (_early.On() && !next.snapshot) WaitEarly(host);
         }
+    }
+
+    // The frame cap slept `us`: idle for the governor and for STEP_SNAPSHOT.
+    void NoteCap(int64_t us) {
+        _idleUs += us;
+        _step.Idle(us);
     }
 
     // THE WAIT THAT PACES THE FRAME: the packet just published is held for the rest of the period.
@@ -589,6 +610,7 @@ private:
     bool       _overlapping = false; // P13_OVERLAP: the steps run beside an emit short of its gate
     OverlapGovernor _governor;     // P13_OVERLAP: whether the next main half takes the copies
     EarlyWait  _early;             // whether and until when the Frame waits for its own emit before it ends
+    CapLead    _capLead;           // how long before the frame cap's deadline the next Frame starts
     int64_t    _beforeUs  = 0;     // when the emit before the pending one was done (NowUs; 0: none)
     int64_t    _workUs    = 0;     // the pending packet's Frame: its steps and its main half, us
     int64_t    _claimUs   = 0;     // when the steps claimed the gate (NowUs)

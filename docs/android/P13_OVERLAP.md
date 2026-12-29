@@ -355,8 +355,7 @@ only moves. Every Frame tail feeds the governor two measures (`pipe_driver.h`):
   with one the emit's run beside the steps (from the claim to its gate; `Handoff::OpenGate` returns when it
   parked) -- in both cases less the part the emit spent before its `BeginCommands` returned
   (`Handoff::NoteBegun`: a free swap-chain image or a frame in flight, the display's or the GPU's pace);
-- **idle**: the main thread's other waits -- the frame cap's sleep (`FrameLimiter::LastWaitUs`, reported by the
-  main half in `Packet::idleUs`), the hand-off's wait for the render thread, and the fence's waits for an emit short
+- **idle**: the main thread's other waits -- the frame cap's (`Host::FrameCap` and `Host::FrameRest`), the hand-off's wait for the render thread, and the fence's waits for an emit short
   of `BeginCommands`.
 
 Both are smoothed over ~16 Frames, the copy's time per snapshot too. Off at install (today's fence). **On** when the
