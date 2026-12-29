@@ -96,6 +96,8 @@ it:
 holds key `p` for this Update frame. On a miss it calls `compute`, which is the old `CachedVisible`
 (probe, plane test, store), and keeps the answer. Used by `ParticleCullSkip(pos, entity)` (new
 overload, called from `PC_Culled` with `self->_entity.Get()`) and by `AnimBatchDecide`'s culled arm.
+Since 2026-12-29 `compute` is the plane test alone: the slot is the frame's cache, so the old table's
+probe never hit there and cost a miss on a small L2 (`CACHE_S10.md`). The shadow still asks `CachedVisible`.
 `AnimCullSkip`, `ModelCulled` and `PickCullSkip` run on the last iteration only (one call per model
 per frame, so nothing to save) and keep calling `CachedVisible` directly.
 
