@@ -485,7 +485,7 @@ const Entry kEntries[] = {
     // RENDERPIPE-1 moves it onto its own thread.
     { "render_pipe", Tier::Extension, Class::A, true,
       "Render thread",
-      "Renders on a second thread. Higher fps, one frame more latency.",
+      "Renders on a second thread. Higher fps, one frame more latency (none behind an fps limiter).",
       0, [](State& s) -> bool& { return s.ext.render_pipe; } },
 
     // SMOOTHREPLAY (docs/extensions/handins/SMOOTHREPLAY.md): the render thread's replayed frames

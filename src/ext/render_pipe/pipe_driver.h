@@ -57,12 +57,20 @@
 // on (Packet::snapshot). The pose seam is installed per packet, with the render thread
 // idle just before the publish (Host::BeforePublish): set while a packet with copies is
 // in flight, null otherwise (the lookups cost what retail's do).
+//
+// THE WAIT THAT PACES THE FRAME comes last in a threaded Frame, after the publish: while a limiter,
+// the display or the GPU holds the emit, the main thread waits for it there, until a lead before
+// that present is due (early_wait.h; Host::Rest), so the next Frame reads the clock and the input
+// when the wait is over and the picture does not age by it. An unpaced frame keeps the overlap: it
+// waits at THE HAND-OFF. A packet with copies is never waited for here: the steps are meant to run
+// beside it.
 // ============================================================================
 #pragma once
 
 #include <chrono>
 #include <cstdint>
 
+#include "ext/render_pipe/early_wait.h"
 #include "ext/render_pipe/handoff.h"
 #include "ext/render_pipe/overlap_governor.h"
 #include "ext/render_pipe/packet.h"
@@ -105,6 +113,7 @@ struct SteadyClock {
 //   void       AfterJoin(const Packet& next);                  render idle, a skipping frame kept: the camera shadow
 //   void       BeforePublish(const Packet& next);              threaded, render idle: the packet goes next
 //   void       OverlapSwitch(const OverlapGovernor& g);        the governor switched
+//   int64_t    Rest(int64_t us);                               threaded: sleep `us`, finely; the time slept, us
 //   void       FaithfulTail();                                 MainLoop::Frame's own two tail statements
 // Clock: NowUs() is read by the main thread and, for EmitResult::presentUs, by the render thread.
 template <class Host, class Clock = SteadyClock>
@@ -123,6 +132,9 @@ public:
         _tail      = false;
         _overlapping = false;
         _governor  = OverlapGovernor{};
+        _early     = EarlyWait{};
+        _beforeUs  = 0;
+        _workUs    = 0;
         _claimUs   = 0;
         _removableUs = 0;
         _idleUs    = 0;
@@ -339,9 +351,17 @@ private:
         }
     }
 
-    // Threaded, the render thread idle: the joined emit's result and its latency.
+    // Threaded, the render thread idle: the joined emit's result, its latency and what the early
+    // wait measures (early_wait.h; the paced part: BeginCommands, and the tail with Present).
     EmitResult Collect() {
         const EmitResult res = _result;
+        const int64_t begunUs = _handoff->BegunUs();
+        const int64_t doneUs  = _handoff->DoneUs();
+        if (_beforeUs != 0) {
+            const int64_t pacedUs =
+                begunUs == 0 ? 0 : Span(_publishUs, begunUs) + Span(_handoff->ReleasedUs(), doneUs);
+            _early.Emit(pacedUs, _publishUs - _beforeUs, _workUs, doneUs - _beforeUs);
+        }
         if (res.presentUs >= _publishUs) {
             _counters.latencyUs += static_cast<uint64_t>(res.presentUs - _publishUs);
             ++_counters.latencyN;
@@ -456,7 +476,8 @@ private:
 
         const int64_t halfUs = NowUs();   // OVERLAP
         host.MainHalf(next, plan);   // threaded: concurrent with the emit of _held (or its tail)
-        NoteTimeline(NowUs() - halfUs);
+        const int64_t halfSpanUs = NowUs() - halfUs;
+        NoteTimeline(halfSpanUs);
         if (next.overlap) _governor.Copy(next.copyUs);
         _idleUs += next.idleUs;
         ++_counters.pipelined;
@@ -474,9 +495,27 @@ private:
         _state.Hold(next.slot);
         if (_handoff != nullptr) {
             host.BeforePublish(next);   // the render thread is idle (joined above, or nothing was pending)
+            _beforeUs = _handoff->DoneUs();
+            _workUs   = halfSpanUs - next.idleUs + (_tlStepped ? _stepSpanUs : 0);
             _publishUs = NowUs();
             _handoff->Publish();   // RELEASE: _held is written before
+            if (_early.On() && !next.snapshot) WaitEarly(host);
         }
+    }
+
+    // THE WAIT THAT PACES THE FRAME: the packet just published is held for the rest of the period.
+    // With no lead this is the join, and a device the emit lost is recovered here: nothing was
+    // gathered meanwhile. With one, the emit is left in flight for the next Frame's fence / hand-off.
+    void WaitEarly(Host& host) {
+        const int64_t leadUs = _early.LeadUs();
+        if (leadUs == 0) {
+            Join(host, true);
+            return;
+        }
+        const int64_t restUs = _beforeUs + _early.PeriodUs() - leadUs - _publishUs;
+        if (restUs <= 0) return;
+        _idleUs += host.Rest(restUs);
+        if (!_handoff->Busy()) _early.Waited(NowUs() - _handoff->DoneUs());
     }
 
     PipeState  _state;
@@ -484,6 +523,9 @@ private:
     bool       _tail      = false; // RENDERPIPE_FENCE: a fence released the emit, its tail may run
     bool       _overlapping = false; // P13_OVERLAP: the steps run beside an emit short of its gate
     OverlapGovernor _governor;     // P13_OVERLAP: whether the next main half takes the copies
+    EarlyWait  _early;             // whether and until when the Frame waits for its own emit before it ends
+    int64_t    _beforeUs  = 0;     // when the emit before the pending one was done (NowUs; 0: none)
+    int64_t    _workUs    = 0;     // the pending packet's Frame: its steps and its main half, us
     int64_t    _claimUs   = 0;     // when the steps claimed the gate (NowUs)
     int64_t    _removableUs = 0;   // this Frame's fence wait the snapshot removes, us
     int64_t    _idleUs    = 0;     // the main thread's other waits since the last Frame tail, us
