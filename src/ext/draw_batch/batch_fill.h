@@ -136,6 +136,12 @@ int32_t WriteParticles(const Record* records, int32_t count, float alpha, float 
     const float one      = FloatBits(kParticleOneBits);
     const float oneMinus = one - alpha;
     const float degToRad = FloatBits(kParticleDegToRadBits);
+    // `vb` and `ib` are mapped buffers, write-combined on a phone: the particles are built in a block on
+    // the stack and copied out front to back, so the stores reach the mapping in address order.
+    constexpr int32_t kBlock = 8;
+    alignas(64) uint8_t blockVb[kBlock * 4 * sizeof(ParticleVertex)];
+    uint16_t blockIb[kBlock * 6];
+    int32_t inBlock = 0;
     uint16_t base = static_cast<uint16_t>(firstVertex + 2);
     for (int32_t i = 0; i < count; ++i) {
         const int32_t slotIndex = count - i - 1;
@@ -155,23 +161,34 @@ int32_t WriteParticles(const Record* records, int32_t count, float alpha, float 
         vertex.slot     = slot;
         vertex.alpha    = fade;
         vertex.rot      = rot;
+        uint8_t* const quad = blockVb + static_cast<size_t>(inBlock) * 4 * sizeof vertex;
         for (int c = 0; c < 4; ++c) {
             vertex.u  = kCornerUV[c * 2 + 0];
             vertex.v  = kCornerUV[c * 2 + 1];
             vertex.cx = size * kCornerOffset[c * 2 + 0];
             vertex.cy = size * kCornerOffset[c * 2 + 1];
-            std::memcpy(vb, &vertex, sizeof vertex);
-            vb += sizeof vertex;
+            std::memcpy(quad + static_cast<size_t>(c) * sizeof vertex, &vertex, sizeof vertex);
         }
+        uint16_t* const index = blockIb + static_cast<size_t>(inBlock) * 6;
         const uint16_t b = base;
-        ib[0] = static_cast<uint16_t>(b - 2);
-        ib[1] = b;
-        ib[2] = static_cast<uint16_t>(b - 1);
-        ib[3] = static_cast<uint16_t>(b - 2);
-        ib[4] = static_cast<uint16_t>(b + 1);
-        ib[5] = b;
-        ib += 6;
+        index[0] = static_cast<uint16_t>(b - 2);
+        index[1] = b;
+        index[2] = static_cast<uint16_t>(b - 1);
+        index[3] = static_cast<uint16_t>(b - 2);
+        index[4] = static_cast<uint16_t>(b + 1);
+        index[5] = b;
         base = static_cast<uint16_t>(base + 4);
+
+        ++inBlock;
+        if (inBlock == kBlock || i + 1 == count) {
+            const size_t vertexBytes = static_cast<size_t>(inBlock) * 4 * sizeof vertex;
+            const size_t indices     = static_cast<size_t>(inBlock) * 6;
+            std::memcpy(vb, blockVb, vertexBytes);
+            std::memcpy(ib, blockIb, indices * sizeof(uint16_t));
+            vb += vertexBytes;
+            ib += indices;
+            inBlock = 0;
+        }
     }
     return 4 * count;
 }

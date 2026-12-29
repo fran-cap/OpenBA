@@ -293,6 +293,29 @@ UNIT_TEST(ext_draw_batch_particles_in_a_run_only_move_the_slot_and_the_base) {
     }
 }
 
+UNIT_TEST(ext_draw_batch_particles_do_not_depend_on_the_copy_block) {
+    // WriteParticles copies its output out in blocks of 8 particles. Every count around the block
+    // boundary writes the bytes of the same particles written one at a time, and nothing past them.
+    std::mt19937 rng(17);
+    std::vector<FakeRecord> recs;
+    for (int k = 0; k < 25; ++k) recs.push_back(MakeRecord(rng));
+    for (int count = 0; count <= 25; ++count) {
+        const size_t quads = static_cast<size_t>(count);
+        std::vector<uint8_t> vb((quads + 1) * 4 * sizeof(ParticleVertex), 0xCD);
+        std::vector<uint8_t> wantVb = vb;
+        std::vector<uint16_t> ib((quads + 1) * 6, 0xCDCD);
+        std::vector<uint16_t> wantIb = ib;
+        CHECK_EQ(WriteParticles(recs.data(), count, 0.37f, 3.0f, 40, vb.data(), ib.data()), 4 * count);
+        for (int i = 0; i < count; ++i) {
+            const size_t at = static_cast<size_t>(i);
+            WriteParticles(&recs[quads - 1 - at], 1, 0.37f, 3.0f, 40u + 4u * static_cast<uint32_t>(i),
+                           wantVb.data() + at * 4 * sizeof(ParticleVertex), wantIb.data() + at * 6);
+        }
+        CHECK(vb == wantVb);
+        CHECK(ib == wantIb);
+    }
+}
+
 namespace {
 
 namespace Op  = Dxbc::Op;
