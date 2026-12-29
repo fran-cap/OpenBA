@@ -338,28 +338,38 @@ static constexpr size_t kWalkPrefetchStride = 1;
 //                            character, description, destination), +0x60 (pathIndex, pathCount),
 //                            +0x474 (isFollowing, speedMultiplier). The vptr is not resident at
 //                            i+1, so the lines are named for any action; a shorter one wastes the
-//                            two far prefetches. ARM only (docs/android/P13_WALK.md): measured on
-//                            the Galaxy S10, not on the desktop, whose object stays as it was.
+//                            two far prefetches. First measured on the Galaxy S10
+//                            (docs/android/P13_WALK.md), then on the desktop (PREFETCHAUDIT.md).
+// Two parts of the pipeline that cost more than they return on x86-64 and stay on for ARM, where
+// they were not measured on their own (docs/extensions/handins/PREFETCHAUDIT.md):
+//   kPrefetchSlots           stage i+4, the component IBP slots: stage i+3 reads them itself, and
+//                            out-of-order execution hides that load.
+//   kPrefetchModelArrays     stage i+1, a model's animation layer array and pose array.
 static constexpr bool kPrefetchCovParticle     = true;
 static constexpr int  kPrefetchCovEmitters     = 4;
-#if defined(__aarch64__)
 static constexpr bool kPrefetchCovMoveTo       = true;
+#if defined(__aarch64__)
+static constexpr bool kPrefetchSlots           = true;
+static constexpr bool kPrefetchModelArrays     = true;
 #else
-static constexpr bool kPrefetchCovMoveTo       = false;
+static constexpr bool kPrefetchSlots           = false;
+static constexpr bool kPrefetchModelArrays     = false;
 #endif
 
 // kWalkPrefetch == 2. One entity apart per stage (an entity visit is ~75 ns, about one
 // DRAM latency), each stage touching only lines the stage before pulled in:
 //   i+5  entity header: the _components line and the _entityFlags line (+0x30 / +0x40
 //        straddle a line for a quarter of the 16-aligned entities);
-//   i+4  the component IBP slots the visit reads (the listed ones, or the first six);
+//   i+4  the component IBP slots the visit reads (the listed ones, or the first six)
+//        (kPrefetchSlots: ARM only);
 //   i+3  each such component object's first 0x80 bytes: vptr, _flags, and the whole of
 //        a CharacterComponent (0x80), ParticleComponent (0x48), StateMachineComponent
 //        (0x58), the head of a ModelComponent;
 //   i+2  by dynamic type (the vptr, resident since i+3): a character's current action
 //        slot; a model's remaining lines (+0x80 .. +0x16F: the MeshInstance, the transform);
-//   i+1  a character's current Action object (vptr, _next, _status); a model's animation
-//        layer array and pose array (MeshInstance::Update / IsAnimating read them first).
+//   i+1  a character's current Action object (vptr, _next, _status; kPrefetchCovMoveTo); a
+//        model's animation layer array and pose array (MeshInstance::Update / IsAnimating read
+//        them first; kPrefetchModelArrays: ARM only).
 //
 // Every piece is always_inline: GCC treats __builtin_prefetch as touching no memory, so a
 // helper that is not inlined early and only prefetches is classed `pure' by IPA and its
@@ -427,7 +437,7 @@ template <class AtFn>
         __builtin_prefetch(&e->_components);
         __builtin_prefetch(&e->_entityFlags);
     }
-    if (i + 4 * kWalkPrefetchStride < n) {
+    if (kPrefetchSlots && i + 4 * kWalkPrefetchStride < n) {
         ForEachWalkCandidate(arr[at(i + 4 * kWalkPrefetchStride)], tl[at(i + 4 * kWalkPrefetchStride)], cached,
             [](const Object::InternalPtr<Component>* comps, int k) __attribute__((always_inline)) {
                 __builtin_prefetch(&comps[k]);
@@ -494,7 +504,7 @@ template <class AtFn>
                             }
                         }
                     }
-                } else if (vp == vt.model) {
+                } else if (kPrefetchModelArrays && vp == vt.model) {
                     const Graphics::MeshInstance& mi = static_cast<const ModelComponent*>(c)->meshInstance;
                     if (mi._animation._layers._data) __builtin_prefetch(mi._animation._layers._data);
                     if (mi._nodes._data) __builtin_prefetch(mi._nodes._data);
