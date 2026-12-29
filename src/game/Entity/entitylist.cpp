@@ -340,11 +340,12 @@ static constexpr size_t kWalkPrefetchStride = 1;
 //                            i+1, so the lines are named for any action; a shorter one wastes the
 //                            two far prefetches. First measured on the Galaxy S10
 //                            (docs/android/P13_WALK.md), then on the desktop (PREFETCHAUDIT.md).
-// Two parts of the pipeline that cost more than they return on x86-64 and stay on for ARM, where
-// they were not measured on their own (docs/extensions/handins/PREFETCHAUDIT.md):
-//   kPrefetchSlots           stage i+4, the component IBP slots: stage i+3 reads them itself, and
-//                            out-of-order execution hides that load.
-//   kPrefetchModelArrays     stage i+1, a model's animation layer array and pose array.
+// Two parts of the pipeline that do not earn their instructions on x86-64 and stay on for ARM,
+// where they were not measured on their own (docs/extensions/handins/PREFETCHAUDIT.md):
+//   kPrefetchSlots           stage i+4, the component IBP slots (stage i+3 reads them itself):
+//                            the walk is 0.2 to 0.7% faster without it.
+//   kPrefetchModelArrays     stage i+1, a model's animation layer array and pose array: no
+//                            measurable difference at 10x, 0.4% at 50x.
 static constexpr bool kPrefetchCovParticle     = true;
 static constexpr int  kPrefetchCovEmitters     = 4;
 static constexpr bool kPrefetchCovMoveTo       = true;
