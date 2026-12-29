@@ -514,8 +514,7 @@ void ImageBufferData::Bind(void* context, unsigned slot) {
     AsyncCreate::Await(this);   // NOT RETAIL (ext.async_gpu_create): a queued create lands first
     // NOT RETAIL (ext.create_on_demand): the first bind of a deferred texture makes it (the draw makes
     // it again after an eviction: draw.cpp); a made one pays the null test.
-    CreateOnDemand::UseScope use(this);
-    if (!::CreateOnDemand::LoadPublished(image.view)) CreateOnDemand::Ensure(this);
+    CreateOnDemand::BindUse(this, ::CreateOnDemand::LoadPublished(image.view) != VK_NULL_HANDLE);
     DrawSetTexture(slot, this);
 }
 
@@ -586,8 +585,8 @@ void IndexBufferData::Unlock() {
 void IndexBufferData::Bind(void* context) {
     (void)context;
     AsyncCreate::Await(this);   // NOT RETAIL (ext.async_gpu_create)
-    CreateOnDemand::UseScope use(this);   // NOT RETAIL (ext.create_on_demand): made at its first bind
-    if (store.PublishedBuffer() == VK_NULL_HANDLE) CreateOnDemand::Ensure(this);
+    // NOT RETAIL (ext.create_on_demand): made at its first bind
+    CreateOnDemand::BindUse(this, store.PublishedBuffer() != VK_NULL_HANDLE);
     DrawSetIndexBuffer(this);
 }
 
@@ -623,8 +622,8 @@ void VertexBufferData::Unlock() {
 void VertexBufferData::Bind(void* context, uint32_t startSlot, uint32_t offsetBytes, uint32_t strideBytes) {
     (void)context;
     AsyncCreate::Await(this);   // NOT RETAIL (ext.async_gpu_create)
-    CreateOnDemand::UseScope use(this);   // NOT RETAIL (ext.create_on_demand): made at its first bind
-    if (store.PublishedBuffer() == VK_NULL_HANDLE) CreateOnDemand::Ensure(this);
+    // NOT RETAIL (ext.create_on_demand): made at its first bind
+    CreateOnDemand::BindUse(this, store.PublishedBuffer() != VK_NULL_HANDLE);
     DrawSetVertexStream(startSlot, this, offsetBytes, strideBytes);
 }
 

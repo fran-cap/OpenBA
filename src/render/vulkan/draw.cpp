@@ -113,12 +113,36 @@ struct VertexSetKey {
 
 // P7, the pair-layout path: one pixel-set descriptor as compared bytes (binding, a handle and an
 // offset; P13: the offset is 0 for a pooled set's constant buffer, whose offset is dynamic).
+// No member initialisers: a draw's local array of kBindingsPerSet of them is not cleared before it is filled.
 struct PushedValue {
-    uint32_t binding = 0;
-    uint32_t pad = 0;
-    uint64_t a = 0;
-    uint64_t b = 0;
+    uint32_t binding;
+    uint32_t pad;
+    uint64_t a;
+    uint64_t b;
 };
+
+// The first `bytes` (a multiple of 8) of the two differ: memcmp's answer for short keys that mostly differ
+// in the first words, without the call.
+bool WordsDiffer(const void* x, const void* y, size_t bytes) {
+    const auto* const p = static_cast<const unsigned char*>(x);
+    const auto* const q = static_cast<const unsigned char*>(y);
+    for (size_t i = 0; i + sizeof(uint64_t) <= bytes; i += sizeof(uint64_t)) {
+        uint64_t a;
+        uint64_t b;
+        std::memcpy(&a, p + i, sizeof(a));
+        std::memcpy(&b, q + i, sizeof(b));
+        if (a != b) return true;
+    }
+    return false;
+}
+
+// The lowest set bit of *mask, cleared there: `for (uint32_t m = mask; m != 0;) { i = TakeBit(&m); ... }`
+// visits the set bits in ascending order.
+uint32_t TakeBit(uint32_t* mask) {
+    const uint32_t bit = static_cast<uint32_t>(__builtin_ctz(*mask));
+    *mask &= *mask - 1;
+    return bit;
+}
 
 // P13, the 1.1 path (pipelines.h PairLayout::pixelSet): the contents of a pooled pixel set. Only the
 // first `count` values are compared and hashed.
@@ -126,7 +150,7 @@ struct PixelSetKey {
     VkPipelineLayout layout = VK_NULL_HANDLE;
     uint32_t count = 0;
     uint32_t pad = 0;
-    PushedValue values[Shaders::kBindingsPerSet];
+    PushedValue values[Shaders::kBindingsPerSet] = {};
 };
 
 struct SlotResources {
@@ -164,7 +188,7 @@ struct Target {
 struct PushedStage {
     VkPipelineLayout layout = VK_NULL_HANDLE;
     uint32_t count = 0xFFFFFFFFu;
-    PushedValue values[Shaders::kBindingsPerSet];
+    PushedValue values[Shaders::kBindingsPerSet] = {};
 };
 
 // P7, the pair-layout path: the vertex set last found (vtxKey / vtxSet) and the one bound in this
@@ -761,8 +785,8 @@ void PrepareTextures(const ShaderEntry* ps) {
     const Video::RenderBuffer* rb = g_bound.target;
     const ImageBufferData* attachedColor = rb ? Companion(rb->colorBuffer) : nullptr;
     const ImageBufferData* attachedDepth = rb ? Companion(rb->depthBuffer) : nullptr;
-    for (uint32_t t = 0; t < kTextureSlots; ++t) {
-        if (!((mask >> t) & 1)) continue;
+    for (uint32_t m = mask & ((1u << kTextureSlots) - 1u); m != 0;) {
+        const uint32_t t = TakeBit(&m);
         const ImageBufferData* img = g_bound.textures[t];
         if (!img || img->mainTarget != ImageBufferData::MainTarget::None || !img->state.image) continue;
         if (img->state.layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) continue;
@@ -913,8 +937,8 @@ uint32_t StageImages(const Shaders::ShaderReflection* refl, bool pixel, VkImageV
         return TextureSampler(pixel && s < kTextureSlots ? g_bound.textures[s] : nullptr);
     };
     uint32_t mask = 0;
-    for (uint32_t t = 0; t < kTextureSlots; ++t) {
-        if (!((refl->textureMask >> t) & 1)) continue;
+    for (uint32_t m = refl->textureMask & ((1u << kTextureSlots) - 1u); m != 0;) {
+        const uint32_t t = TakeBit(&m);
         views[t] = view(t);
         samplers[t] = sampler(refl->textureSampler[t]);
         mask |= 1u << t;
@@ -1008,7 +1032,7 @@ bool BindPixelSet(VkCommandBuffer cb, const PairLayout& pair, const PushedValue*
     const uint32_t s = Shaders::kSetPixel;
     PixelSetState& p = g_frame.pixel;
     if (!p.found || p.key.layout != pair.layout || p.key.count != n ||
-        std::memcmp(p.key.values, values, n * sizeof(PushedValue)) != 0) {
+        WordsDiffer(p.key.values, values, n * sizeof(PushedValue))) {
         p.key.layout = pair.layout;
         p.key.count = n;
         std::memcpy(p.key.values, values, n * sizeof(PushedValue));
@@ -1081,18 +1105,15 @@ bool PushPixelSet(VkCommandBuffer cb, const PairLayout& pair, const Shaders::Sha
     uint32_t offsets[kCbSlots];
     uint32_t n = 0;
     uint32_t nOffsets = 0;
-    for (uint32_t b = 0; b < kCbSlots; ++b) {
-        if (!((cbMask >> b) & 1)) continue;
+    for (uint32_t m = cbMask & ((1u << kCbSlots) - 1u); m != 0;) {
+        const uint32_t b = TakeBit(&m);
         CbBinding& c = g_bound.cbs[s][b];
         ResolveConstants(c);
-        values[n] = PushedValue{};
         values[n].binding = Shaders::BindingOfConstantBuffer(b);
+        values[n].pad = 0;
         values[n].a = reinterpret_cast<uint64_t>(c.buffer);   // CAST-OK: a handle compared as bytes
-        if (pooled) {
-            offsets[nOffsets++] = static_cast<uint32_t>(c.offset);
-        } else {
-            values[n].b = c.offset;
-        }
+        values[n].b = pooled ? 0 : c.offset;
+        if (pooled) offsets[nOffsets++] = static_cast<uint32_t>(c.offset);
         types[n] = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         ++n;
     }
@@ -1100,10 +1121,10 @@ bool PushPixelSet(VkCommandBuffer cb, const PairLayout& pair, const Shaders::Sha
     VkImageView views[kImageBindings];
     VkSampler samplers[kImageBindings];
     const uint32_t imageMask = StageImages(refl, true, views, samplers);
-    for (uint32_t i = 0; i < kImageBindings; ++i) {
-        if (!((imageMask >> i) & 1)) continue;
-        values[n] = PushedValue{};
+    for (uint32_t m = imageMask; m != 0;) {
+        const uint32_t i = TakeBit(&m);
         values[n].binding = ImageBinding(i);
+        values[n].pad = 0;
         values[n].a = reinterpret_cast<uint64_t>(views[i]);      // CAST-OK: a handle compared as bytes
         values[n].b = reinterpret_cast<uint64_t>(samplers[i]);   // CAST-OK: as above
         types[n] = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -1111,8 +1132,7 @@ bool PushPixelSet(VkCommandBuffer cb, const PairLayout& pair, const Shaders::Sha
     }
     if (pooled) return BindPixelSet(cb, pair, values, types, n, offsets, nOffsets);
     PushedStage& last = g_frame.pushed;
-    if (last.layout == pair.layout && last.count == n &&
-        std::memcmp(last.values, values, n * sizeof(PushedValue)) == 0) {
+    if (last.layout == pair.layout && last.count == n && !WordsDiffer(last.values, values, n * sizeof(PushedValue))) {
         return true;
     }
     last.layout = pair.layout;
@@ -1144,24 +1164,18 @@ bool PushPixelSet(VkCommandBuffer cb, const PairLayout& pair, const Shaders::Sha
     return true;
 }
 
-// P7, the pair-layout path: finds (or makes) the vertex set (set 0) of the bound constant buffers and
-// binds it with their dynamic offsets when anything differs from the bound one. The vertex stage's
-// texture slots read the placeholders (StageSet's rule). False when no set could be allocated.
-bool BindVertexSet(VkCommandBuffer cb, const PairLayout& pair, const Shaders::ShaderReflection& refl) {
-    const uint32_t s = Shaders::kSetVertex;
+// BindVertexSet's lookup: g_frame.vertex's key and set become the vertex set of `cbs` (by register) under
+// the pair's layout, found or made. False when no set could be allocated.
+bool FindVertexSet(const PairLayout& pair, const Shaders::ShaderReflection& refl, const VkBuffer (&cbs)[kCbSlots]) {
+    VertexSetState& v = g_frame.vertex;
+    // A pair with no vertex image (its layout has none, so the last key's views and samplers are null too) is
+    // told by the pair and the buffers: most draws repeat the set without making a whole key.
+    const bool noImages = refl.textureMask == 0 && refl.extraPairs.empty();
+    if (noImages && v.found && v.key.pair == &pair && !WordsDiffer(v.key.cb, cbs, sizeof(cbs))) return true;
     VertexSetKey key;
     key.pair = &pair;
-    uint32_t offsets[kCbSlots];
-    uint32_t n = 0;
-    for (uint32_t b = 0; b < kCbSlots; ++b) {
-        if (!((refl.constantBufferMask >> b) & 1)) continue;
-        CbBinding& c = g_bound.cbs[s][b];
-        ResolveConstants(c);
-        key.cb[b] = c.buffer;
-        offsets[n++] = static_cast<uint32_t>(c.offset);
-    }
+    std::memcpy(key.cb, cbs, sizeof(cbs));
     StageImages(&refl, false, key.view, key.sampler);
-    VertexSetState& v = g_frame.vertex;
     if (!v.found || std::memcmp(&v.key, &key, sizeof(VertexSetKey)) != 0) {
         SlotResources& slot = g_slots[g_frame.target.slot];
         const uint64_t hash = HashKey(key);
@@ -1209,6 +1223,26 @@ bool BindVertexSet(VkCommandBuffer cb, const PairLayout& pair, const Shaders::Sh
         v.key = key;
         v.set = set;
     }
+    return true;
+}
+
+// P7, the pair-layout path: finds (or makes) the vertex set (set 0) of the bound constant buffers and
+// binds it with their dynamic offsets when anything differs from the bound one. The vertex stage's
+// texture slots read the placeholders (StageSet's rule). False when no set could be allocated.
+bool BindVertexSet(VkCommandBuffer cb, const PairLayout& pair, const Shaders::ShaderReflection& refl) {
+    const uint32_t s = Shaders::kSetVertex;
+    VkBuffer cbs[kCbSlots] = {};
+    uint32_t offsets[kCbSlots];
+    uint32_t n = 0;
+    for (uint32_t m = refl.constantBufferMask & ((1u << kCbSlots) - 1u); m != 0;) {
+        const uint32_t b = TakeBit(&m);
+        CbBinding& c = g_bound.cbs[s][b];
+        ResolveConstants(c);
+        cbs[b] = c.buffer;
+        offsets[n++] = static_cast<uint32_t>(c.offset);
+    }
+    if (!FindVertexSet(pair, refl, cbs)) return false;
+    VertexSetState& v = g_frame.vertex;
     if (!v.bound || v.boundPair != &pair || v.boundSet != v.set || v.offsetCount != n ||
         std::memcmp(v.offsets, offsets, n * sizeof(uint32_t)) != 0) {
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pair.layout, s, 1, &v.set, n, offsets);
@@ -1320,17 +1354,15 @@ StateBlock DefaultState() {
 // caller holds the table's use gate for the whole draw, so no eviction meets the reads below.
 void TouchBound(CreateOnDemand::DrawScope& lazy, const ShaderEntry* ps, bool indexed) {
     const uint32_t mask = g_bound.layout ? g_bound.layout->streamMask : 0;
-    for (uint32_t i = 0; i < kStreams; ++i) {
-        if (!((mask >> i) & 1)) continue;
-        const VertexBufferData* vb = g_bound.streams[i].vb;
+    for (uint32_t m = mask & ((1u << kStreams) - 1u); m != 0;) {
+        const VertexBufferData* vb = g_bound.streams[TakeBit(&m)].vb;
         if (vb) lazy.Touch(vb, vb->store.PublishedBuffer() != VK_NULL_HANDLE);
     }
     if (indexed && g_bound.index)
         lazy.Touch(g_bound.index, g_bound.index->store.PublishedBuffer() != VK_NULL_HANDLE);
     if (!ps) return;
-    for (uint32_t t = 0; t < kTextureSlots; ++t) {
-        if (!((ps->reflection.textureMask >> t) & 1)) continue;
-        const ImageBufferData* img = g_bound.textures[t];
+    for (uint32_t m = ps->reflection.textureMask & ((1u << kTextureSlots) - 1u); m != 0;) {
+        const ImageBufferData* img = g_bound.textures[TakeBit(&m)];
         if (img == nullptr || img->mainTarget != ImageBufferData::MainTarget::None) continue;
         lazy.Touch(img, ::CreateOnDemand::LoadPublished(img->image.view) != VK_NULL_HANDLE);
     }

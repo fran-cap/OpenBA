@@ -35,6 +35,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>   // std::hash<const void*>
 #include <mutex>
 #include <new>
 #include <shared_mutex>
@@ -281,23 +282,34 @@ void DrawLists(const Graphics::MeshInstance& instance, int32_t level, int32_t li
                const Graphics::GraphicsMesh::TriangleList** range) {
     if (level != 0) return;
     const Graphics::GraphicsMesh* mesh = instance.GetMesh().Get();
-    // One thread_local, its address taken once: each one named is an emulated-TLS call per draw (MinGW GCC).
-    struct Last {
-        const Graphics::GraphicsMesh* mesh;
-        Entry* entry;
+    // The meshes EntryOf answered for in this generation, by address: consecutive draws are mostly of other
+    // meshes, and each of those took the lock and the map. One thread_local, its address taken once: each one
+    // named is an emulated-TLS call per draw (MinGW GCC).
+    constexpr int kSeenBits = 7;
+    struct Seen {
+        struct {
+            const Graphics::GraphicsMesh* mesh;
+            Entry* entry;
+        } slot[1 << kSeenBits];
         uint32_t generation;
     };
-    thread_local Last t_last = {};
-    Last& last = t_last;
+    thread_local Seen t_seen = {};
+    Seen& seen = t_seen;
     const uint32_t generation = g_generation.load(std::memory_order_acquire);
-    if (mesh != last.mesh || generation != last.generation) {
-        last.entry = EntryOf(mesh);
-        last.mesh = mesh;
-        last.generation = generation;
+    if (generation != seen.generation) {
+        seen = Seen{};
+        seen.generation = generation;
     }
+    const uint64_t at = uint64_t{ std::hash<const void*>{}(mesh) } * 0x9E3779B97F4A7C15ull;
+    auto& known = seen.slot[at >> (64 - kSeenBits)];
+    if (known.mesh != mesh) {
+        known.entry = EntryOf(mesh);
+        known.mesh = mesh;
+    }
+    const Entry* const entry = known.entry;
     const int force = g_level.load(std::memory_order_relaxed);
-    if (last.entry == nullptr || force <= 0) return;
-    const Set& s = last.entry->levels[std::min(force, kLevels) - 1];
+    if (entry == nullptr || force <= 0) return;
+    const Set& s = entry->levels[std::min(force, kLevels) - 1];
     if (list < 0 || static_cast<size_t>(list) >= s.use.size() || s.use[list] == 0) return;
     *vertexBuffer = s.vb;
     *indexBuffer = s.ib;
