@@ -66,7 +66,8 @@ normal Easy founding town, on a **medium (384) map**, seed 31337 (12345's town a
 - **The default run** (ruled 2026-11-19): `--mode player`, houses on, full staff, async paths. `player`
   is the registry's default rows, what ships; `--mode faithful` is every fix and extension off, the
   port's own code. The two have different bottlenecks: faithful is sim-bound, and with the default rows
-  the hand-off between the main and the render thread sets the pace. The CSV carries `cam_dist`,
+  the hand-off between the main and the render thread sets the pace (what that wait is made of: "The critical
+  path with the default rows" below). The CSV carries `cam_dist`,
   `view_w`, `view_h` and the report says when two runs' views differ (a different scene is drawn and
   culled). Baselines cut before that date ran faithful, without houses, at default staff.
 - **`--mode repeatable`**: the player's rows plus `fix.stable_order` and inline paths. Two runs then
@@ -378,6 +379,46 @@ The median step frame is 11.1 ms, so every step frame (one in three) is over one
 while a step at 50x costs about 8 ms. Under load (a BANISHED_SAMPLE=2000 run on a busy machine,
 update p50 12 ms) the step period passes 16.7 ms and the tail turns into retail's catch-up: 71% of
 p95 and 95% of p99 were two-step frames.
+
+## The critical path with the default rows (2026-12-29, a5c339de3)
+
+Which thread everyone else waits for, from the `[Stress::overlap]` / `[Stress::pipe]` lines, the hitch rows and
+sampled stacks. Default town, `--mode player`, 2560x1377, RTX 5080 + 9800X3D, display possibly asleep. The default
+rows start **Vulkan** (`ext.render_api` = 1); DirectX 11 needs `ext.render_api=0`.
+
+| leg | load | fps | step frame ms | plain frame ms | fence / steps / main half | hand-off wait | emit (GPU wait in begin / tail with Present) | GPU |
+|---|---|---|---|---|---|---|---|---|
+| 10x, limiter (RTSS) at 140 | BUSY | 140 | 9.2 | 5.6 | 0.74 / 1.30 / 0.37 | 10.3 | 7.13 (0.01 / 6.40) | 1.16 |
+| 1x, limiter at 140 | BUSY | 140 | 8.1 | 6.4 | 0.62 / 0.35 / 0.32 | 11.2 | 7.13 (0.01 / 6.51) | 1.30 |
+| 10x, no limiter | CLEAN | 862-922 | 3.2-3.3 | 0.97-1.00 | 0.99 / 1.19 / 0.36 | 0.78 | 1.05 (0.27 / 0.09) | 1.09 |
+| 1x, no limiter | CLEAN | 932-965 | 2.3 | 0.95-0.98 | 0.93 / 0.31 / 0.31 | 0.75 | 1.00 (0.29 / 0.10) | 1.02 |
+| 10x, no limiter, four cores (0x55) | CLEAN | 840-904 | 3.3 | 0.99 | 0.97 / 1.27 / 0.52 | 0.62 | 1.03 (0.24 / 0.09) | 1.06 |
+| 10x, in-game cap 60 | CLEAN | 60 | 16.7 | none | 0.83 / 1.34 / 14.5 (14.0 of it the cap's sleep) | 0 | 0.92 (0.02 / 0.10) | 1.39 |
+
+(The hand-off wait is printed per *plain* frame but summed over all of them: per frame it is 0.57 of that at 140 fps.)
+
+- **Capped, the limiter is the critical path.** 88% of the render thread's samples sit inside the limiter's
+  hook under `vkQueuePresentKHR`, and the main thread waits for that in 79% (10x) to 89% (1x) of its own. The work of
+  a step frame at 10x is about 3.3 ms of the 7.1: neither a faster update nor a faster emit can show.
+- **Uncapped, the render thread and the GPU are, on plain frames** (about 80% of the wall clock): the emit's own work is
+  0.78 ms, then it waits 0.27 ms for the GPU, whose frame is as long as the period; the main half is done after 0.26 ms.
+  The sim is on the critical path only in the 60 step frames a second: 1.19 ms x 60 = 7% of the wall clock at
+  10x, 2% at 1x. That is the most a free update could give in fps.
+- **What a player would feel:** no step frame comes near a 140 fps frame. Uncapped and after the first rows, the longest
+  period outside the harness's own rows was 4.8 ms at 10x and 3.8 ms at 1x.
+- **The 9.2 / 5.6 ms pair of a capped run is not judder.** The harness's period runs from Draw entry to Draw entry
+  on the main thread, and in a step frame that entry comes after the fence and the steps. The limiter spaces the
+  presents evenly.
+- **The slack sits after the picture was sampled.** A Frame reads the clock and the input, steps and gathers, and then
+  waits: in the hand-off (a limiter inside Present) or in the cap's sleep at the top of the main half
+  (`FrameLimiter::TickInGame`). Derived from the columns: Frame start to Present done is about two periods (14.3 ms) at the
+  140 limiter and 17.6 ms at the in-game cap of 60, where the work itself is about 2.7 ms.
+
+To take the limiter off without stopping it: `DISABLE_RTSS_LAYER=1` in the run's environment, the opt-out in RTSS's
+own Vulkan layer manifest. It covers that one process and Vulkan only. A stress run never uses FIFO on Vulkan
+(`Opt().stress` in `device.cpp`), so `VideoVSync=true` cannot be measured with it. `BANISHED_SAMPLE=2000` with the
+default rows takes about 470-560 samples a second per thread (18 threads are suspended in turn): read shares, not
+the order of sub-2 ms events.
 
 ## Optimisation log (2026-09-04, 800x10, sim ms / iteration)
 
