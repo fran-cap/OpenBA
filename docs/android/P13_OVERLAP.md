@@ -465,3 +465,16 @@ claims its steps instead of waiting at THE FENCE; everything after the claim is 
   so the wait could only run into its 2 s limit and destroy the swap chain under an open frame. The watch now opens
   the gate first (`Device::_extFrameNeeded`). The governor's copies had the same hole; the step rule, on from
   install, makes it likelier. Shown by the unit test on the hand-off, not yet on a phone.
+
+Numbers (stress town, `--mode player`, RTX 5080 + 9800X3D, machine load CLEAN, RTSS opted out, 1800 frames a leg; the
+base is a5c339de3, this is the rule together with the early wait):
+
+| view | base fps | this fps | step frame, ms | presents over 1 ms later than the median, last row |
+|---|---|---|---|---|
+| Vulkan 10x | 887.0, 888.2 | 928.9, 915.5 | 3.25 -> 2.31 | 505-555 of 8600 -> 5 of 8938 (probe legs) |
+| Vulkan 1x | 965.8, 963.0 | 966.2, 972.3 | 2.31 -> 1.40 | not probed |
+
+Sim digests (`--mode repeatable`) equal to the base's at 10x (3000 frames) and 50x (1200), with and without a limiter,
+and at 10x on DirectX 11, there also in a local build that keeps the rule on (behind a limiter it turns itself off;
+RTSS has no opt-out for DirectX 11, so its uncapped fps was not measured). A begin refused after the claim ran 23 and
+25 times in two runs with the window resized and minimised throughout: clean exit.
