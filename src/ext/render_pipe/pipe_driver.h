@@ -90,6 +90,12 @@ inline int64_t NowUs() {
                std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+// The driver's time source. A unit test passes its own, so that the length of a step is what the
+// test says and not what a sleep happened to take.
+struct SteadyClock {
+    static int64_t NowUs() { return RenderPipe::NowUs(); }
+};
+
 // Host (main thread unless stated):
 //   int32_t    ContextFrameIndex();               Context::_frameIndex (only read when nothing is in flight)
 //   void       MainHalf(Packet& next, const TailPlan& plan);   steps 1-6 + pass 1 into next.slot
@@ -100,7 +106,8 @@ inline int64_t NowUs() {
 //   void       BeforePublish(const Packet& next);              threaded, render idle: the packet goes next
 //   void       OverlapSwitch(const OverlapGovernor& g);        the governor switched
 //   void       FaithfulTail();                                 MainLoop::Frame's own two tail statements
-template <class Host>
+// Clock: NowUs() is read by the main thread and, for EmitResult::presentUs, by the render thread.
+template <class Host, class Clock = SteadyClock>
 class Driver {
 public:
     // Threaded when `h` is non-null (its render thread runs WorkerLoop).
@@ -168,6 +175,9 @@ public:
     bool ReplaySnapshot() const { return _replaySnapshot; }
 
 private:
+    // Every time read in this class goes through the Clock (hides the free NowUs).
+    static int64_t NowUs() { return Clock::NowUs(); }
+
     void Fence(Host& host) {
         _stepped = true;
         if (_state.DrainBeforeSteps(true)) {
