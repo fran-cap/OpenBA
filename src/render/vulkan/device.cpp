@@ -190,6 +190,9 @@ bool LifecycleWatch(void*, SDL_Event* event) {
     if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
         backgrounded.store(true);
         if (!device) return true;
+        // The pump may run inside a step that a parked frame waits for (EXT SEAM, NOT RETAIL, Device.h
+        // _extFrameNeeded): let it go on, or the wait below could only time out.
+        if (::Video::Device::_extFrameNeeded != nullptr) ::Video::Device::_extFrameNeeded();
         {
             std::unique_lock<std::mutex> guard(frameLock);
             if (!frameIdle.wait_for(guard, std::chrono::seconds(2), [] { return framesOpen == 0; })) {

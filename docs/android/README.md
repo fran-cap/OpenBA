@@ -353,7 +353,8 @@ adb logcat -d | "$NDK/ndk-stack.cmd" -sym "$(dirname "$SO")"
 
 Going to the background tears the window down without waiting for a Vulkan app. The Vulkan backend
 installs an SDL event watch (`src/render/vulkan/device.cpp`, THE MOBILE LIFECYCLE): on
-`SDL_EVENT_WILL_ENTER_BACKGROUND` it waits for a frame still being presented, idles the device and
+`SDL_EVENT_WILL_ENTER_BACKGROUND` it waits for a frame still being presented (one parked behind a running
+step is let go first: `docs/android/P13_OVERLAP.md` section 11), idles the device and
 destroys the swap chain and the surface; SDL then blocks the main thread until the app returns. On
 `SDL_EVENT_DID_ENTER_FOREGROUND` the next frame makes the surface and the swap chain again. Nothing calls
 `exit()`. Since P7 the same watch writes the pipeline cache and the warm list when the app goes to the

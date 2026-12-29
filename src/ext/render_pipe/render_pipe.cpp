@@ -717,6 +717,12 @@ void NoteBeginWaits() {
     if (g_handoff != nullptr && g_handoff->Busy()) g_handoff->NoteBeginWaits();
 }
 
+// Video::Device::_extFrameNeeded while the render thread is up: the main thread, inside a step, is about
+// to wait until the open frame is presented. The step is stopped there, so the parked emit may go on.
+void FrameNeeded() {
+    if (g_handoff != nullptr) g_handoff->OpenGate();
+}
+
 // The first refusals, by reason, once each (a type name or a rule).
 void NoteRefusal(const char* why) {
     static const char* s_said[8] = {};
@@ -956,6 +962,7 @@ void Uninstall() {
     UiLayerRemove(); // SMOOTHREPLAY: the render thread is joined; the record and its two seams are gone
     Video::Device::_extLockWaiters = nullptr;   // SMOOTHREPLAY: Device::Lock is retail's alone again
     Video::Device::_extBeginWaits = nullptr;    // STEP_SNAPSHOT
+    Video::Device::_extFrameNeeded = nullptr;   // P13_OVERLAP: no gate any more
     Graphics::MeshInstance::_extInstancedState = nullptr;
     FreeSnapshots();
     delete g_second;
@@ -1009,6 +1016,7 @@ void Sync() {
             UiLayerInstall();   // SMOOTHREPLAY: a material's free drops the recorded interface that names it
             Video::Device::_extLockWaiters = &g_lockWaiters;   // SMOOTHREPLAY: the replayed frames yield the device lock
             Video::Device::_extBeginWaits = &NoteBeginWaits;   // STEP_SNAPSHOT: the claimed steps start at the begin's wait
+            Video::Device::_extFrameNeeded = &FrameNeeded;     // P13_OVERLAP: the trip to the background opens the gate
             std::fprintf(stderr, "[RenderPipe] render thread up (%d physical cores)\n", physical);
             std::fflush(stderr);
         } else {

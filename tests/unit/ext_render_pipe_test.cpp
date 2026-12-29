@@ -751,6 +751,42 @@ UNIT_TEST(ext_render_pipe_threaded_overlap_seam_write_settles_the_emit_first) {
     std::printf("  seam writes %d, torn pass 2s %d\n", host.seam.load(), host.seamTorn.load());
 }
 
+UNIT_TEST(ext_render_pipe_threaded_overlap_gate_opened_inside_a_step_presents_the_frame) {
+    // The trip to the background (Device.h _extFrameNeeded): the pump inside a claimed step waits for
+    // the open frame. With the gate opened first the emit ends before the step does, and the Frame
+    // tail that follows finds its gate open.
+    FakeHost host;
+    Driver<FakeHost> driver;
+    Handoff handoff;
+    host.driver = &driver;
+    host.mainId = std::this_thread::get_id();
+    host.threaded = true;
+    host.overlapEvery = 1;
+    driver.Attach(&handoff);
+    std::thread render([&] { driver.WorkerLoop(host); });
+    int claimed = 0;
+    for (int frame = 0; frame < 500; ++frame) {
+        CHECK(!driver.Tail(host, Clear()));
+        driver.BeforeSteps(host);
+        if (!driver.Overlapping()) continue;
+        ++claimed;
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+        CHECK(handoff.Busy());   // in its pass 2 or parked: it cannot end by itself
+        handoff.OpenGate();
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (handoff.Busy() && std::chrono::steady_clock::now() < until) std::this_thread::yield();
+        CHECK(!handoff.Busy());
+    }
+    CHECK(claimed > 0);
+    TailInputs off = Clear();
+    off.want = false;
+    CHECK(driver.Tail(host, off));
+    handoff.Stop();
+    render.join();
+    CHECK(host.errors.load() == 0);
+    CHECK(host.emits.load() == 500);
+}
+
 UNIT_TEST(ext_render_pipe_threaded_overlap_device_lost_recovers_on_main) {
     FakeHost host;
     const Counters c = RunScripted(true, 25000, 997, 99u, host, 1);   // ~25 device losses (one in 997)

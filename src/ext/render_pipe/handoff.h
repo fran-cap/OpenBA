@@ -145,7 +145,8 @@ public:
         return true;
     }
 
-    // The steps the job may have overlapped are over (P13_OVERLAP): let it past its gate.
+    // The steps the job may have overlapped are over (P13_OVERLAP), or the main thread stops inside
+    // one until the job's frame is presented (Device.h _extFrameNeeded): let it past its gate.
     // Returns when the job reached the gate and parked (steady clock, us), 0 when it had not.
     int64_t OpenGate() {
         int64_t parked = 0;
