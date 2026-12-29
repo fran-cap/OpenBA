@@ -50,52 +50,31 @@ bool StateSafe(const Video::RenderState* state) {
     return LateSafe(s);
 }
 
-// The geometry classes by type_info address (typeid(*g) is one load through the vtable; a new address
-// pays one type_info compare). Only the pass-1 thread uses it.
-struct WorldTypeCache {
-    static constexpr int kSlots = 16;
-    const std::type_info* type[kSlots] = {};
-    bool                  world[kSlots] = {};
-    int                   count = 0;
+// What one OrderOpaque call has already looked up; nothing changes a class or a material during the call.
+struct Checked {
+    // The geometry classes by type_info address (typeid(*g) is one load through the vtable; a new address
+    // pays one type_info compare).
+    AnswerMemo<16> worldTypes;
+    // The terrain materials' verdicts (a list has one terrain material).
+    AnswerMemo<4> safeInstances;
 };
-thread_local WorldTypeCache t_types;
 
-bool IsWorldGeometry(const Graphics::Geometry* g) {
+bool IsWorldGeometry(const Graphics::Geometry* g, Checked& checked) {
     if (g == nullptr) return false;
     const std::type_info& t = typeid(*g);
-    for (int i = 0; i < t_types.count; ++i) {
-        if (t_types.type[i] == &t) return t_types.world[i];
-    }
-    const bool world = t == typeid(WorldGeometry);
-    if (t_types.count < WorldTypeCache::kSlots) {
-        t_types.type[t_types.count] = &t;
-        t_types.world[t_types.count] = world;
-        ++t_types.count;
-    }
-    return world;
+    return checked.worldTypes.Get(&t, [&t] { return t == typeid(WorldGeometry); });
 }
 
-// The last terrain material checked and its verdict (a list has one terrain material).
-thread_local const Graphics::MaterialInstance* t_checkedInstance = nullptr;
-thread_local const Video::RenderState*         t_checkedState    = nullptr;
-thread_local bool                              t_checkedSafe     = false;
-
-bool InstanceSafe(const Graphics::MaterialInstance* instance) {
-    const Video::RenderState* state = NormalPassState(instance);
-    if (instance != t_checkedInstance || state != t_checkedState) {
-        t_checkedInstance = instance;
-        t_checkedState    = state;
-        t_checkedSafe     = StateSafe(state);
-    }
-    return t_checkedSafe;
+bool InstanceSafe(const Graphics::MaterialInstance* instance, Checked& checked) {
+    return checked.safeInstances.Get(instance, [instance] { return StateSafe(NormalPassState(instance)); });
 }
 
 // A terrain chunk or run item: drawn by a WorldGeometry with its terrain material (its water ranges,
 // decals and roads use other materials and are never in the Opaque list's terrain run).
-bool IsTerrainItem(const RendererDrawItem& item) {
-    if (!IsWorldGeometry(item._geometry)) return false;
+bool IsTerrainItem(const RendererDrawItem& item, Checked& checked) {
+    if (!IsWorldGeometry(item._geometry, checked)) return false;
     const WorldGeometry* world = static_cast<const WorldGeometry*>(item._geometry);
-    return item._instance == world->_terrainMaterial && InstanceSafe(item._instance);
+    return item._instance == world->_terrainMaterial && InstanceSafe(item._instance, checked);
 }
 
 // The less-test copy of the terrain's state, made once per source state on the drawing thread (as
@@ -120,7 +99,9 @@ void Sync() {
 
 void OrderOpaque(RendererDrawItem* items, int32_t count) {
     if (!Ext().terrain_late) return;
-    MoveMatchingToBack(items, count, [](const RendererDrawItem& item) { return IsTerrainItem(item); });
+    Checked checked;
+    MoveMatchingToBack(items, count,
+                       [&checked](const RendererDrawItem& item) { return IsTerrainItem(item, checked); });
 }
 
 void BindLateState(Video::Context& context, const WorldGeometry& geo) {

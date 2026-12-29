@@ -281,18 +281,23 @@ void DrawLists(const Graphics::MeshInstance& instance, int32_t level, int32_t li
                const Graphics::GraphicsMesh::TriangleList** range) {
     if (level != 0) return;
     const Graphics::GraphicsMesh* mesh = instance.GetMesh().Get();
-    thread_local const Graphics::GraphicsMesh* lastMesh = nullptr;
-    thread_local Entry* lastEntry = nullptr;
-    thread_local uint32_t lastGeneration = 0;
+    // One thread_local, its address taken once: each one named is an emulated-TLS call per draw (MinGW GCC).
+    struct Last {
+        const Graphics::GraphicsMesh* mesh;
+        Entry* entry;
+        uint32_t generation;
+    };
+    thread_local Last t_last = {};
+    Last& last = t_last;
     const uint32_t generation = g_generation.load(std::memory_order_acquire);
-    if (mesh != lastMesh || generation != lastGeneration) {
-        lastEntry = EntryOf(mesh);
-        lastMesh = mesh;
-        lastGeneration = generation;
+    if (mesh != last.mesh || generation != last.generation) {
+        last.entry = EntryOf(mesh);
+        last.mesh = mesh;
+        last.generation = generation;
     }
     const int force = g_level.load(std::memory_order_relaxed);
-    if (lastEntry == nullptr || force <= 0) return;
-    const Set& s = lastEntry->levels[std::min(force, kLevels) - 1];
+    if (last.entry == nullptr || force <= 0) return;
+    const Set& s = last.entry->levels[std::min(force, kLevels) - 1];
     if (list < 0 || static_cast<size_t>(list) >= s.use.size() || s.use[list] == 0) return;
     *vertexBuffer = s.vb;
     *indexBuffer = s.ib;
