@@ -422,12 +422,13 @@ void SetIteration(int index, int count) {
 }
 
 // ---- PERFXTBL: the per-entity side table (side_table.h) -----------------------------
-// The visibility verdict of `p` for this Update frame from the entity's slot; a miss is
-// the old CachedVisible (probe, verdict, store), kept in the slot. COMPPROF=4: the old
-// CachedVisible is asked on every call too and must agree (`kind` names the caller).
+// The visibility verdict of `p` for this Update frame from the entity's slot; a miss tests
+// the planes and keeps the verdict in the slot. It does not go through s_visTbl: the slot
+// is the frame's cache, so a probe there finds nothing and costs a miss on a small L2.
+// COMPPROF=4: CachedVisible is asked on every call too and must agree (`kind` names the caller).
 static bool SlotVisible(SideTable::Slot* slot, const float* p, float m, int kind) {
     const bool v = SideTable::Side<BatchHash>::Visible(slot, p, s_frameSerial,
-                                                      [p, m] { return CachedVisible(p, m); });
+                                                      [p, m] { return PlanesVisible(p, m); });
     if (g_verifyOn) {
         const bool old = CachedVisible(p, m);
         StressHarness_Verify("PerfXVerdict", v == old, v == old ? 0 : kind);
