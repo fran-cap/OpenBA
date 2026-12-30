@@ -31,3 +31,21 @@ void WgCells_BlendOcclusion(const float* scratch, int dim, uint8_t* out);
 // draws, the Perlin ctor and the whole serial loop; this draws nothing.
 // docs/extensions/handins/PERLINPRE.md
 void WgCells_PerlinTable(float* out, int dim, const RtUtility::PerlinNoise* pn, float scale);
+
+// The scatter's height and slope test (a12b0, 0x1400a1931..0x1400a1952): three COMISS + JA, so a
+// cell is refused only when minHeight > h, h > maxHeight or maxAngle > normalZ. Both ends of the
+// height range are INCLUSIVE: a template whose range ends at 0 with maxAngle 1 (a mod's bog) takes
+// exactly the flat cells at height 0, and one with minHeight == maxHeight takes that one height.
+inline bool WgCells_ScatterHeightSlopeOk(float h, float normalZ, float minHeight, float maxHeight,
+                                         float maxAngle) {
+    if (minHeight > h) {
+        return false;
+    }
+    if (h > maxHeight) {
+        return false;
+    }
+    if (maxAngle > normalZ) {
+        return false;
+    }
+    return true;
+}

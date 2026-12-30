@@ -427,4 +427,18 @@ UNIT_TEST(wg_parallel_scatter_perlin_table_matches_per_cell_call) {
     System::Parallel::Shutdown();
 }
 
+// The scatter's height / slope test keeps both ends of the height range (retail 0x1400a1931: JA, not
+// JAE). The North 7 bog is h[-0.5, 0] on flat ground: its cells are the flat ones at height 0.
+UNIT_TEST(wg_scatter_height_range_is_inclusive_at_both_ends) {
+    CHECK(WgCells_ScatterHeightSlopeOk(0.0f, 1.0f, -0.5f, 0.0f, 1.0f));     // the bog's flat cell at h == max
+    CHECK(WgCells_ScatterHeightSlopeOk(-0.5f, 1.0f, -0.5f, 0.0f, 1.0f));    // h == min
+    CHECK(WgCells_ScatterHeightSlopeOk(0.0f, 1.0f, 0.0f, 0.0f, 0.99f));     // min == max takes that height
+    CHECK(!WgCells_ScatterHeightSlopeOk(0.00390625f, 1.0f, -0.5f, 0.0f, 1.0f));   // one heightmap step above
+    CHECK(!WgCells_ScatterHeightSlopeOk(-0.50390625f, 1.0f, -0.5f, 0.0f, 1.0f));  // one step below
+    CHECK(!WgCells_ScatterHeightSlopeOk(0.0f, 0.99999994f, -0.5f, 0.0f, 1.0f));   // not flat
+    CHECK(WgCells_ScatterHeightSlopeOk(0.0f, 0.96f, -0.4f, 0.5f, 0.96f));   // normalZ == maxAngle passes
+    // a ray that missed the cell: height 0, normal left at 0
+    CHECK(!WgCells_ScatterHeightSlopeOk(0.0f, 0.0f, -0.5f, 0.0f, 1.0f));
+}
+
 }  // namespace
