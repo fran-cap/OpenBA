@@ -316,6 +316,7 @@ struct FakeHost {
         if (plan.renderIdle && emitting.load()) ++errors;   // fixes 4 / 5 write only when idle
         if (driver->State().Pending() && next.slot == driver->State().PendingSlot()) ++errors;
         ++mainHalves;
+        next.shaderDetail = presentUs;
         next.overlap = threaded && overlapEvery > 0 && rngOverlap() % static_cast<unsigned>(overlapEvery) == 0;
         // Pass 1 takes a while; the emit of the pending packet runs meanwhile.
         for (volatile int i = 0, n = static_cast<int>(rngMain() % 64); i < n; i = i + 1) {}
@@ -362,6 +363,10 @@ struct FakeHost {
         if (release != nullptr) release->Release();
         // The tail: EndCommands, ++_frameIndex, Present.
         for (volatile int i = 0, k = (n * 53) % 211; i < k; i = i + 1) {}
+        if (p.shaderDetail > 0) {   // the paced test's hold, carried by the packet
+            const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(p.shaderDetail);
+            while (std::chrono::steady_clock::now() < until) {}
+        }
         if (loseEvery > 0 && n % loseEvery == 0) {
             r.lost = true;
             r.recover = threaded;   // threaded: the main thread recovers at the join
@@ -393,6 +398,12 @@ struct FakeHost {
         ++publishes;
     }
     void OverlapSwitch(const Ext::RenderPipe::OverlapGovernor&) { ++switches; }
+    int64_t Rest(int64_t us) {
+        if (std::this_thread::get_id() != mainId || !threaded || us <= 0) ++errors;
+        std::this_thread::sleep_for(std::chrono::microseconds(us));
+        return us;
+    }
+    int presentUs = 0;   // >0: the tail's Present is held this long (a limiter)
     int publishes = 0;
     int switches  = 0;
     int activates = 0;   // WM_ACTIVATE joins (review S-002 / S-010)
@@ -765,6 +776,120 @@ UNIT_TEST(ext_render_pipe_sequential_driver_matches_the_split) {
     CHECK(host.recoveries == 0);
     CHECK(c.emits + c.discarded == c.pipelined);
     CHECK(c.discarded > 0);
+}
+
+// ---- the early wait (early_wait.h) ------------------------------------------
+namespace {
+// A pace of `periodUs` and an emit of 700 us; the Frame starts at the lead, as the driver has it.
+struct PacedLoop {
+    Ext::RenderPipe::EarlyWait e;
+    int64_t periodUs = 7142;
+    int64_t minAge   = 1 << 30;   // Frame start to present, us
+    int64_t maxAge   = 0;
+    int     missed   = 0;         // presents later than the pace
+    int     switches = 0;
+    void Run(int n, int64_t stepUs, int64_t plainUs) {
+        minAge = 1 << 30;
+        maxAge = 0;
+        missed = 0;
+        switches = 0;
+        for (int i = 0; i < n; ++i) {
+            const bool was = e.On();
+            const int64_t work = i % 5 < 2 ? stepUs : plainUs;
+            // Not on: the Frame started with the packet before it, a period ago.
+            const int64_t start = e.On() ? -e.LeadUs() : -periodUs + 100;
+            const int64_t published = start + work > 0 ? start + work : 0;
+            const int64_t done = published + 700 > periodUs ? published + 700 : periodUs;
+            e.Emit(done - published - 700, published, work, done);
+            missed += done > periodUs ? 1 : 0;
+            const int64_t age = done - start;
+            minAge = age < minAge ? age : minAge;
+            maxAge = age > maxAge ? age : maxAge;
+            switches += e.On() != was ? 1 : 0;
+        }
+    }
+};
+}  // namespace
+
+UNIT_TEST(ext_render_pipe_early_wait_starts_the_frame_when_the_present_is_done) {
+    PacedLoop p;   // a 140 fps limiter at 10x
+    p.Run(1000, 1500, 400);
+    CHECK(p.e.On());
+    CHECK_EQ(p.switches, 1);
+    p.Run(1000, 1500, 400);
+    CHECK_EQ(p.e.LeadUs(), 0);
+    CHECK_EQ(p.maxAge, p.periodUs);
+    CHECK_EQ(p.missed, 0);
+}
+
+UNIT_TEST(ext_render_pipe_early_wait_leads_by_what_a_long_step_is_short_of) {
+    PacedLoop p;   // at 50x: 7142 - 700 - 6300 leaves the pace 142 us, the margin wants 1000
+    p.Run(1000, 6300, 400);
+    p.Run(1000, 6300, 400);
+    CHECK_EQ(p.switches, 0);
+    CHECK_EQ(p.missed, 0);
+    CHECK(p.minAge >= p.periodUs + 500 && p.maxAge <= p.periodUs + 900);   // no jump of a period
+    p.Run(1000, 9000, 400);   // longer than the period: a lead still covers it
+    p.Run(1000, 9000, 400);
+    CHECK_EQ(p.switches, 0);
+    CHECK_EQ(p.missed, 0);
+}
+
+UNIT_TEST(ext_render_pipe_early_wait_gate) {
+    using Ext::RenderPipe::EarlyWait;
+    EarlyWait e;
+    for (int i = 0; i < 1000; ++i) e.Emit(300, 0, 400, 1100);   // unpaced: the GPU's 0.3 ms
+    CHECK(!e.On());
+    for (int i = 0; i < 1000; ++i) e.Emit(6400, 0, 400, 7142);
+    CHECK(e.On());
+    e.Emit(0, 40000, 40000, 40700);   // one hitch: the lead is the margin, and fades
+    CHECK(e.On());
+    CHECK_EQ(e.LeadUs(), 1000);
+    for (int i = 0; i < 400; ++i) e.Emit(6000, 400, 400, 7142);
+    CHECK_EQ(e.LeadUs(), 0);
+    e.Waited(200);                    // a late timer
+    CHECK_EQ(e.LeadUs(), 0);
+    e.Waited(3000);                   // the pace is gone
+    CHECK(e.LeadUs() >= e.PeriodUs());
+    for (int i = 0; i < 200; ++i) e.Emit(200, 0, 400, 1100);
+    CHECK(!e.On());
+}
+
+UNIT_TEST(ext_render_pipe_threaded_paced_frame_waits_before_the_next_one) {
+    FakeHost host;
+    Driver<FakeHost> driver;
+    Handoff handoff;
+    host.driver = &driver;
+    host.mainId = std::this_thread::get_id();
+    host.threaded = true;
+    driver.Attach(&handoff);
+    std::thread render([&] { driver.WorkerLoop(host); });
+    const auto frames = [&](int n) {
+        int idleEnds = 0;   // Frames that ended with nothing in flight
+        for (int i = 0; i < n; ++i) {
+            if (i % 3 == 0) driver.BeforeSteps(host);
+            driver.Tail(host, Clear());
+            if (!driver.State().Pending()) {
+                CHECK(!handoff.Busy());
+                ++idleEnds;
+            }
+        }
+        return idleEnds;
+    };
+    CHECK(frames(300) == 0);       // unpaced: every packet is left in flight
+    host.presentUs = 4000;         // a limiter holds each Present for 4 ms
+    CHECK(frames(200) > 0);
+    CHECK(frames(20) == 20);
+    host.presentUs = 0;            // it is gone: the overlap comes back
+    frames(300);
+    CHECK(frames(20) == 0);
+    TailInputs off = Clear();
+    off.want = false;
+    CHECK(driver.Tail(host, off));
+    handoff.Stop();
+    render.join();
+    CHECK(host.errors.load() == 0);
+    CHECK(host.emits.load() == 840);
 }
 
 // ---- the overlap governor (overlap_governor.h) -----------------------------

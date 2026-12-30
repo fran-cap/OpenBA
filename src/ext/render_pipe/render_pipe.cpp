@@ -110,6 +110,7 @@
 #include "save/SaveLoad.h"
 #include "Game/GameUpdateLoop.h"
 #include "frame_limiter.h"     // src/app: FrameLimiter::TickInGame (the in-game frame cap), LastWaitUs
+#include "platform_time.h"        // Platform::WaitTimerSleep (the early wait's lead)
 #include "platform_perf_hint.h"   // Platform::PerfHint: the render thread's performance hint session (Android P12)
 #include "Game/Minimap.h"
 #include "Game/PlayerController.h"
@@ -844,6 +845,16 @@ struct EngineHost {
     void BeforePublish(const Packet& next) {
         Graphics::MeshInstance::_extInstancedState = next.overlap ? &FrozenInstancedState : nullptr;
         PublishPins(next.overlap, next.slot);   // P13_OVERLAP 2.8: its snapshot's EdgeMeshes go in flight
+    }
+
+    // Threaded, main thread: a sleep finer than the scheduler's tick (early_wait.h). The timer lives
+    // for the process, as the frame limiter's. A message the render thread sends meanwhile (handoff.h,
+    // SENT MESSAGES) waits for the end of the sleep, less than a period.
+    int64_t Rest(int64_t us) {
+        static const Platform::WaitTimerHandle timer = Platform::WaitTimerCreate();
+        const int64_t t0 = NowUs();
+        if (timer == nullptr || !Platform::WaitTimerSleep(timer, us * 10)) return 0;
+        return NowUs() - t0;
     }
 
     void OverlapSwitch(const OverlapGovernor& gov) {
