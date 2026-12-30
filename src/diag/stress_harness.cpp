@@ -129,9 +129,13 @@ int g_verifyOn = 0;   // ELPROF verification shadows (COMPPROF level 4)
 // (DrawItemSort in pass 1, RenderPipeIdem, ...): the table is under a lock.
 namespace {
 struct VerifySlot { const char* what; long long checks, mismatches; };
-constexpr int kVerifySlots = 64;   // 39 names in the tree; a full table drops new names silently
+// 72 names in the tree. A slot is keyed by the string's address, so a name in a header takes one
+// slot per translation unit (FindComponents3 has two). A name that finds the table full is not
+// counted; the first one is reported.
+constexpr int kVerifySlots = 128;
 VerifySlot s_verify[kVerifySlots];
 int s_verifyN = 0;
+bool s_verifyFullSaid = false;
 std::mutex s_verifyLock;
 }
 
@@ -140,7 +144,13 @@ void StressHarness_Verify(const char* what, bool ok, long long detail) {
     VerifySlot* v = nullptr;
     for (int i = 0; i < s_verifyN; ++i) if (s_verify[i].what == what) { v = &s_verify[i]; break; }
     if (!v) {
-        if (s_verifyN >= kVerifySlots) return;
+        if (s_verifyN >= kVerifySlots) {
+            if (!s_verifyFullSaid)
+                std::fprintf(stderr, "[VERIFY] TABLE FULL (%d slots): %s and any later name is not counted\n",
+                             kVerifySlots, what);
+            s_verifyFullSaid = true;
+            return;
+        }
         v = &s_verify[s_verifyN++];
         *v = VerifySlot{ what, 0, 0 };
     }

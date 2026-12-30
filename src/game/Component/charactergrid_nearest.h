@@ -17,21 +17,18 @@
 //    during a query (the query writes only *best and locals), so testing at push time
 //    keeps exactly the nodes retail processes, in the same LIFO order (4, 3, 2, 1 among
 //    the survivors).
-//  * The candidates of a cell are gathered (slot array only) in retail's order, a chunk
-//    at a time, and their CharacterComponent / ModelComponent lines are prefetched before
-//    the chunk is scored in that same order. The scoring is retail's: skip *exclude,
-//    the optional exact-type filter, dsq = Vector3::Dot(diff, diff), keep it on a strict
-//    `dsq < best` (the first of equal distances wins).
+//  * The candidates of a cell are scored from the slot array and the position the policy
+//    gives for a slot (GRIDPOS: the grid's own copy of the model translation, the same
+//    bits), so no candidate's character or model is read unless there is a type filter.
+//    The scoring is retail's, in retail's order: skip *exclude, the optional exact-type
+//    filter, dsq = Vector3::Dot(diff, diff), keep it on a strict `dsq < best` (the first
+//    of equal distances wins).
 //
 // The policy P supplies the character type and three reads:
 //   P::Char                                  the character type
 //   static Char* Get(const Slot&)            the slot's character
-//   static const Math::Vector3& Pos(Char*)   the character's model translation
+//   static const float* Pos(Char*, int slot) the x, y, z of the character's model translation
 //   static bool Keep(Char*, int typeId)      the type filter (typeId != 0 only)
-//   static void Prefetch(Char*)              a hint (no load that can fault)
-//   static void PrefetchPos(Char*)           may load Char's model pointer (typeId == 0,
-//                                            non-excluded candidates only: the reads retail
-//                                            itself makes)
 // Slot is any record with int32 `prev` (CharacterGridSlot; the unit test's own record).
 //
 // Returns false (and writes nothing) only when `levels` is deeper than the node stack can
@@ -42,6 +39,7 @@
 #include <cstdint>
 #include <cstring>
 #include "math/Math.h"   // Math::Vector3 / Scalar / Dot: the retail dsq expression
+#include "Component/charactergrid_near_index.h"   // NEARINDEX: PlacedEntry, NearIndex
 
 namespace CharGridNearest {
 
@@ -56,7 +54,6 @@ struct Node {
 // 1 + 3 * (levels - 1) nodes.
 constexpr int kStack = 96;
 constexpr int kMaxLevels = (kStack - 1) / 3;   // 31
-constexpr int kChunk = 16;
 
 // 0x140092260's node box against the query box, every float operation as retail writes
 // it: ext = (2.0 * e0, 2.0 * e1, g_fUVScale * e2); min = padLo + (center - ext),
@@ -94,38 +91,26 @@ inline void MakeChildren(const Node& p, Node* out) {
     out[3] = Node{hx * one + p.cx, hy * one + p.cy, p.ez * one + p.cz, hx, hy, p.ez, p.cell * 4 + 4, d};
 }
 
-// One cell's list from `head` (>= 0), retail's order and scoring: the slots gathered through
-// `prev` a chunk at a time, prefetched, then scored in that order (skip *exclude, the type
-// filter, dsq = Dot(diff, diff), keep on a strict `dsq < *fr2`). Query and QueryLeaves both
-// score through this one body.
+// One cell's list from `head` (>= 0), retail's order and scoring: the slots walked through
+// `prev`, each scored in turn (skip *exclude, the type filter, dsq = Dot(diff, diff), keep on a
+// strict `dsq < *fr2`). Query and QueryLeaves both score through this one body.
 template <class P, class Slot>
 inline void ScoreCell(int head, const Slot* slots, const float* point, int typeId,
                       typename P::Char* const* exclude, typename P::Char** best, float* fr2) {
     using Char = typename P::Char;
     int ent = head;
     do {
-        Char* buf[kChunk];
-        int cnt = 0;
-        do {
-            buf[cnt++] = P::Get(slots[ent]);
-            ent = slots[ent].prev;
-        } while (ent != head && cnt < kChunk);
-        for (int k = 0; k < cnt; ++k) P::Prefetch(buf[k]);
-        if (typeId == 0) {
-            for (int k = 0; k < cnt; ++k)
-                if (buf[k] != *exclude) P::PrefetchPos(buf[k]);
-        }
-        for (int k = 0; k < cnt; ++k) {
-            Char* c = buf[k];
-            if (c == *exclude) continue;
-            if (typeId != 0 && !P::Keep(c, typeId)) continue;
-            const Math::Vector3& pos = P::Pos(c);
-            Math::Vector3 diff(pos.x - point[0], pos.y - point[1], pos.z - point[2]);
-            const float dsq = diff.Dot(diff).v;
-            if (dsq < *fr2) {
-                *best = c;
-                *fr2 = dsq;
-            }
+        const int slot = ent;
+        Char* c = P::Get(slots[slot]);
+        ent = slots[slot].prev;
+        if (c == *exclude) continue;
+        if (typeId != 0 && !P::Keep(c, typeId)) continue;
+        const float* pos = P::Pos(c, slot);
+        Math::Vector3 diff(pos[0] - point[0], pos[1] - point[1], pos[2] - point[2]);
+        const float dsq = diff.Dot(diff).v;
+        if (dsq < *fr2) {
+            *best = c;
+            *fr2 = dsq;
         }
     } while (ent != head);
 }
@@ -304,6 +289,95 @@ bool QueryLeaves(typename P::Char** best, const float* point, float radius, int 
     for (int k = 0; k < nc; ++k) {
         if (-1 < heads[k]) ScoreCell<P, Slot>(heads[k], slots, point, typeId, exclude, best, &fr2);
     }
+    return true;
+}
+
+// ----------------------------------------------------------------------------
+// NEARINDEX (perf, exact): Query's answer from the characters near the point, for a probe with
+// no type filter. `entries` / `index` hold every linked character, bucketed by the position the
+// query scores (charactergrid_near_index.h; kept by CharacterGrid, charmanager.cpp).
+//
+// Why it is the same answer:
+//  * No candidate is missed. Query keeps a character only if dsq < r * r (as floats). Rounding
+//    never reverses an order, so |x - px| >= r would give dsq >= r * r (the other two squares
+//    are not negative); hence px - r < x < px + r, and x, a float, is in [fl(px - r), fl(px + r)].
+//    NearIndex::Cell never decreases, so x's cell is between the cells of those two, and so for
+//    y. This holds for any registered cell, so a character the grid lags behind is found too.
+//  * The nearest of ALL linked characters, when only one is at that distance, is Query's answer
+//    if Query visits it: whatever else Query visits is farther. Query visits a leaf when its own
+//    loose box and the root's hit the query box (the LEAFWALK argument above), and that is
+//    tested here for the one character found.
+//  * With nobody within r there is nothing for Query to keep, whatever it visits.
+//  * Everything else declines: two characters at the nearest distance (the visit order decides),
+//    a character registered above the leaves or in a leaf Query does not visit, a world whose
+//    leaf boxes are not exact, a probe wider than two cells.
+// Returns false (and writes nothing) when it declines; the caller then runs the leaf walk.
+// ----------------------------------------------------------------------------
+
+// Whether Query visits leaf cell `cell` for the query box `q`.
+inline bool LeafVisited(const float* q, int32_t cell, float worldSize, int levels) {
+    if (!LeafWalkExact(worldSize, levels)) return false;
+    const int depth = levels - 1;
+    const int32_t morton = cell - static_cast<int32_t>(((int64_t{1} << (2 * depth)) - 1) / 3);
+    if (morton < 0) return false;   // above the leaves
+    const float half = worldSize * 0.5f;
+    if (!NodeHits(q, Node{0.0f, 0.0f, 0.0f, half, half, 0.0f, 0, 0})) return false;
+    int ix = 0;
+    int iy = 0;
+    float e = half;
+    for (int d = 0; d < depth; ++d) {
+        ix |= ((morton >> (2 * d)) & 1) << d;
+        iy |= ((morton >> (2 * d + 1)) & 1) << d;
+        e = e * 0.5f;
+    }
+    const int n = 1 << depth;
+    return AxisHits(q[0], q[3], static_cast<float>(2 * ix + 1 - n) * e, e) &&
+           AxisHits(q[1], q[4], static_cast<float>(2 * iy + 1 - n) * e, e);
+}
+
+template <class P, class Slot>
+bool QueryNear(typename P::Char** best, const float* point, float radius, typename P::Char* const* exclude,
+               const Slot* slots, const PlacedEntry<typename P::Char>* entries, const NearIndex& index,
+               float worldSize, int levels) {
+    using Entry = PlacedEntry<typename P::Char>;
+    if (!(radius >= 0.0f)) return false;
+    float q[6];
+    q[0] = point[0] - radius; q[1] = point[1] - radius; q[2] = point[2] - radius;
+    q[3] = radius + point[0]; q[4] = radius + point[1]; q[5] = radius + point[2];
+
+    const int32_t x0 = NearIndex::Cell(q[0]);
+    const int32_t x1 = NearIndex::Cell(q[3]);
+    const int32_t y0 = NearIndex::Cell(q[1]);
+    const int32_t y1 = NearIndex::Cell(q[4]);
+    if (x1 - x0 > 1 || y1 - y0 > 1) return false;
+
+    const typename P::Char* skip = *exclude;
+    float fr2 = radius * radius;
+    int32_t found = -1;
+    bool tie = false;
+    for (int32_t cy = y0; cy <= y1; ++cy) {
+        for (int32_t cx = x0; cx <= x1; ++cx) {
+            for (int32_t i = index.head[NearIndex::Bucket(cx, cy)]; i >= 0; i = entries[i].next) {
+                const Entry& e = entries[i];
+                if (e.who == skip) continue;
+                Math::Vector3 diff(e.x - point[0], e.y - point[1], e.z - point[2]);
+                const float dsq = diff.Dot(diff).v;
+                if (dsq < fr2) {
+                    found = i;
+                    fr2 = dsq;
+                    tie = false;
+                } else if (dsq == fr2 && found >= 0) {
+                    tie = true;
+                }
+            }
+        }
+    }
+    if (found < 0) {
+        *best = nullptr;
+        return true;
+    }
+    if (tie || !LeafVisited(q, slots[found].cell, worldSize, levels)) return false;
+    *best = P::Get(slots[found]);
     return true;
 }
 

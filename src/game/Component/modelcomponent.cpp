@@ -40,6 +40,7 @@
 #include <atomic>
 #include "system/Value.h"   // ENDGAME B.3.4b System caller batch
 #include "Component/exe_bodies.h"
+#include "Component/CharacterGrid.h"   // [GRIDPOS] CharacterGrid::PositionsLoaded
 // graphics/*.h are included at the TOP of this file because they pull
 // src/engine/volume/Volume.h, whose global-scope `struct Rectangle`
 // is hidden by <wingdi.h>'s `Rectangle()` once <windows.h> has been seen.
@@ -156,6 +157,7 @@ void ModelComponent::Persist(IO::Stream& stream) {
 
     // On load: if the mesh index is set, restore the mesh from the description
     if (static_cast<int>(ser.GetDirection()) == 0) {   // IO::Serializer::GetDirection, retail 0x180006210
+        CharacterGrid::PositionsLoaded();   // [GRIDPOS] port-side: a character may already be registered
         if (meshIndex >= 0) {
             ModelDescription* desc = LinkedModelDescription(this);
             Graphics::GraphicsMesh* meshResource = GetMeshFromDescription(desc, meshGroup, meshIndex);
