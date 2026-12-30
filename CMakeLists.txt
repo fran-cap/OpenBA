@@ -802,6 +802,7 @@ if(RENDER_BACKEND_UNIT_LIBS)
   target_link_libraries(unit PRIVATE ${RENDER_BACKEND_UNIT_LIBS})
 endif()
 add_custom_target(run-unit COMMAND unit DEPENDS unit WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+include(${CMAKE_SOURCE_DIR}/tests/bench/bench.cmake)   # timing harnesses: their own targets, nothing here builds them
 
 # render-backend: the backend's own sources compiled exactly as OpenBA compiles them, nothing linked
 # (`tools/build.sh backend`). CI's second Windows configure (vulkan) builds this and `unit` instead of a
