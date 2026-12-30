@@ -35,9 +35,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "system/MemoryAllocator.h"
+#include "platform_large_pages.h"   // Platform::LargePages (ext.large_pages)
 #include "platform_sync.h"
+#include "thp_text.h"
 
 using rt::system::MemoryAllocator;
 using rt::system::RtSysMemPlatform;
@@ -142,7 +145,158 @@ const RtSysMemPlatform kPosix = {
     &LockInit, &Platform::MutexLock, &Platform::MutexUnlock, &Platform::MutexDestroy
 };
 
+// ---- ext.large_pages (NOT RETAIL, platform_large_pages.h) ---------------------------------------
+// A second seam table, installed by Platform::LargePages::Request alone; without it kPosix above is the
+// table and nothing below runs. A heap range is reserved on a 2 MB boundary and marked MADV_HUGEPAGE, so
+// the kernel backs it with 2 MB pages where its transparent_hugepage setting is `madvise` or `always`.
+// A 2 MB page is only installed where the whole 2 MB are committed, and a partial decommit splits it, so
+// inside such a range:
+//   commit    is widened up to the next 2 MB boundary (the extra pages read zero until used), and
+//             writes one zero into each new block, so its first fault installs the huge page;
+//   decommit  zeroes the partial 2 MB block it starts in by hand and gives back whole blocks only.
+// Both rely on what MemoryAllocator and ext.heap_slack do: a range is committed from its base up to
+// one mark, and a decommit always runs up to that mark, so everything above the mark reads zero.
+// The allocator's lock is held around every call but the boot's first reserve, so the table below has
+// no lock of its own.
+
+// The transparent huge page of a 4 KB-page kernel. Larger base pages have far larger ones (32 MB
+// at 16 KB), too coarse a commit step: those kernels keep the plain path.
+constexpr uint64_t kHugePage = 2ull << 20;
+
+struct HugeRange {
+    uintptr_t base;
+    uintptr_t end;
+};
+constexpr int kMaxHugeRanges = 64;   // the game reserves one 512 MB range, a large mod set a few more
+HugeRange g_hugeRanges[kMaxHugeRanges];
+int g_hugeRangeCount = 0;
+
+using LargeState = Platform::LargePages::State;
+LargeState g_hugeRefusal = LargeState::Off;   // what HeapState answers while no range is marked
+
+uintptr_t HugeCeil(uintptr_t a) { return (a + kHugePage - 1) & ~static_cast<uintptr_t>(kHugePage - 1); }
+
+// Reserve `n` bytes on a 2 MB boundary and mark them for huge pages; null when that is not possible.
+void* ReserveHuge(uint64_t n) {
+    if (n < kHugePage || g_hugeRangeCount == kMaxHugeRanges) return nullptr;
+    const uint64_t page = PageSize();
+    const uint64_t bytes = (n + page - 1) & ~(page - 1);
+    const uint64_t mapped = bytes + kHugePage;
+    void* p = mmap(nullptr, static_cast<size_t>(mapped), PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (p == MAP_FAILED) return nullptr;
+    const uintptr_t base = HugeCeil(Addr(p));
+    const uint64_t head = base - Addr(p);
+    if (head != 0) munmap(p, static_cast<size_t>(head));
+    munmap(Ptr(base + bytes), static_cast<size_t>(kHugePage - head));   // head < 2 MB: never empty
+    if (madvise(Ptr(base), static_cast<size_t>(bytes), MADV_HUGEPAGE) != 0) {   // a kernel without them
+        munmap(Ptr(base), static_cast<size_t>(bytes));
+        g_hugeRefusal = LargeState::Unsupported;
+        return nullptr;
+    }
+    Record(Ptr(base), bytes);
+    g_hugeRanges[g_hugeRangeCount++] = HugeRange{base, base + bytes};
+    return Ptr(base);
+}
+
+// The end of the marked range holding `a`, or 0 when `a` is not in one.
+uintptr_t HugeRangeEnd(uintptr_t a) {
+    for (int i = 0; i < g_hugeRangeCount; ++i) {
+        if (a >= g_hugeRanges[i].base && a < g_hugeRanges[i].end) return g_hugeRanges[i].end;
+    }
+    return 0;
+}
+
+void* HugeReserve(void* a, uint64_t n) {
+    if (a == nullptr) {
+        void* p = ReserveHuge(n);
+        if (p != nullptr) return p;
+    }
+    return Reserve(a, n);
+}
+
+void* HugeCommit(void* a, uint64_t n) {
+    uintptr_t lo;
+    uint64_t len;
+    PageSpan(a, n, &lo, &len);
+    const uintptr_t rangeEnd = HugeRangeEnd(lo);
+    if (rangeEnd == 0) return Commit(a, n);
+    const uintptr_t wide = HugeCeil(lo + len);
+    const uintptr_t end = wide < rangeEnd ? wide : rangeEnd;
+    if (mprotect(Ptr(lo), static_cast<size_t>(end - lo), PROT_READ | PROT_WRITE) != 0) return nullptr;
+    // The first touch of a block must be a write. A read (the allocator reads a tag before it
+    // stores it) maps the shared huge zero page, which the next write splits into 4 KB pages.
+    // Everything from `lo` up is new and reads zero, so storing zero changes nothing.
+    for (uintptr_t block = HugeCeil(lo); block + kHugePage <= end; block += kHugePage)
+        *static_cast<volatile char*>(Ptr(block)) = 0;
+    return Ptr(lo);
+}
+
+void HugeDecommit(void* a, uint64_t n) {
+    uintptr_t lo;
+    uint64_t len;
+    PageSpan(a, n, &lo, &len);
+    const uintptr_t rangeEnd = HugeRangeEnd(lo);
+    if (rangeEnd == 0) {
+        Decommit(a, n);
+        return;
+    }
+    const uintptr_t firstWhole = HugeCeil(lo);
+    const uintptr_t zeroEnd = firstWhole < lo + len ? firstWhole : lo + len;
+    std::memset(Ptr(lo), 0, static_cast<size_t>(zeroEnd - lo));   // the block below stays whole
+    const uintptr_t wide = HugeCeil(lo + len);
+    const uintptr_t end = wide < rangeEnd ? wide : rangeEnd;
+    if (firstWhole < end) Decommit(Ptr(firstWhole), end - firstWhole);
+}
+
+void HugeRelease(void* a) {
+    for (int i = 0; i < g_hugeRangeCount; ++i) {
+        if (g_hugeRanges[i].base == Addr(a)) {
+            g_hugeRanges[i] = g_hugeRanges[--g_hugeRangeCount];
+            break;
+        }
+    }
+    Release(a);
+}
+
+const RtSysMemPlatform kPosixLargePages = {
+    &HugeReserve, &ReserveCommit, &HugeCommit, &HugeDecommit, &HugeRelease, &PageSize,
+    &LockInit, &Platform::MutexLock, &Platform::MutexUnlock, &Platform::MutexDestroy
+};
+
+// The kernel's own setting. A file that cannot be read (an Android policy may hide it) decides
+// nothing: madvise answers for a kernel without huge pages, and HeapState counts what came.
+bool KernelSwitchedOff() {
+    std::FILE* f = std::fopen("/sys/kernel/mm/transparent_hugepage/enabled", "r");
+    if (f == nullptr) return false;
+    char text[128] = {};
+    const size_t got = std::fread(text, 1, sizeof(text) - 1, f);
+    std::fclose(f);
+    return got != 0 && !Platform::LargePages::ThpAllowsRequests(text);
+}
+
 }  // namespace
+
+void Platform::LargePages::Request() {
+    if (PageSize() != 4096 || KernelSwitchedOff()) {
+        g_hugeRefusal = State::Unsupported;
+        return;
+    }
+    g_hugeRefusal = State::NoneFree;   // until the first range is reserved
+    RtSysMemPlatformInstall(&kPosixLargePages);
+}
+
+Platform::LargePages::State Platform::LargePages::HeapState() {
+    if (g_hugeRangeCount == 0) return g_hugeRefusal;
+    // A marked range is only a request: the kernel's own count says whether it was met.
+    std::FILE* f = std::fopen("/proc/self/smaps", "r");
+    if (f == nullptr) return State::NoneFree;
+    SmapsScan scan;
+    scan.address = g_hugeRanges[0].base;
+    char line[512];
+    while (scan.hugeKb == 0 && std::fgets(line, sizeof(line), f) != nullptr) scan.Line(line);
+    std::fclose(f);
+    return scan.hugeKb != 0 ? State::Active : State::NoneFree;
+}
 
 // ---------------------------------------------------------------------------
 // The six exported Platform* members (allocator_win.cpp has the retail notes).

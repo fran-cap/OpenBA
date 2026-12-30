@@ -132,6 +132,10 @@ public:
         *evicts = true;
         return nullptr;
     }
+    // A hint for a later Find of a key with this home slot.
+    void Prefetch(int32_t home) const {
+        if (!_slots.empty()) __builtin_prefetch(&_slots[static_cast<size_t>(home)]);
+    }
     // Claim slot `s` for the key; returns its matrix for the producer to fill
     // (valid until the next Claim, which may grow the pool).
     Math::Matrix* Claim(int32_t s, const void* geometry, int32_t packed) {
@@ -173,6 +177,19 @@ private:
 };
 
 inline Table g_table;
+
+// ext.draw_batch's hint for the index slot of the item kIndexAhead places on. ARM only: with 256 KB of
+// L2 (Galaxy S10) the first load of nearly every Find went to memory. A desktop build does not compile it.
+#if defined(__aarch64__)
+inline constexpr bool kPrefetchIndex = true;
+#else
+inline constexpr bool kPrefetchIndex = false;
+#endif
+inline constexpr int64_t kIndexAhead = 8;
+
+inline void PrefetchIndex(const void* geometry, int32_t packed) {
+    g_table.Prefetch(g_table.SlotOf(HashKey(geometry, packed)));
+}
 
 // The instancing loops' hint, for the item kInputAhead places on (it never faults and changes
 // nothing): the lines of a MeshInstance a miss reads (0x120 bytes, Mesh.h), that is the vptr, the

@@ -118,6 +118,44 @@ UNIT_TEST(ext_draw_batch_fill_is_the_concatenation_rebased) {
     CHECK_EQ(ib[icount], 0xCDCD);
 }
 
+// The rebase takes eight indices a step and the rest one by one: every remainder, with source and
+// destination at any even address, writes each index once and nothing past the span.
+UNIT_TEST(ext_draw_batch_rebase_at_every_length_and_alignment) {
+    constexpr int32_t kFirstVertices = 65000;
+    const std::vector<uint8_t> vertices(static_cast<size_t>(kFirstVertices) * kStride, 0x5A);
+    std::vector<uint8_t> vb(static_cast<size_t>(65536) * kStride);
+    std::vector<uint16_t> source(64);
+    for (size_t k = 0; k < source.size(); ++k) {
+        source[k] = static_cast<uint16_t>(535 - k * 7);   // the first lands on 65535
+    }
+    int wrong = 0;
+    for (int32_t count = 0; count <= 40; ++count) {
+        for (int32_t shift = 0; shift < 8; ++shift) {
+            Span spans[2] = {};
+            spans[0].vertices = vertices.data();
+            spans[0].vertexCount = kFirstVertices;
+            spans[0].indices = source.data();
+            spans[0].indexCount = shift;   // the second span's destination starts `shift` indices in
+            spans[1].vertices = vertices.data();
+            spans[1].vertexCount = 536;
+            spans[1].indices = source.data() + shift;
+            spans[1].indexCount = count;
+            std::vector<uint16_t> ib(static_cast<size_t>(shift + count) + 8, 0xCDCD);
+            if (FillRun(spans, 2, kStride, vb.data(), ib.data()) != shift + count) ++wrong;
+            for (int32_t k = 0; k < shift; ++k) {
+                if (ib[k] != source[k]) ++wrong;
+            }
+            for (int32_t k = 0; k < count; ++k) {
+                if (ib[shift + k] != source[shift + k] + kFirstVertices) ++wrong;
+            }
+            for (size_t k = static_cast<size_t>(shift + count); k < ib.size(); ++k) {
+                if (ib[k] != 0xCDCD) ++wrong;
+            }
+        }
+    }
+    CHECK_EQ(wrong, 0);
+}
+
 UNIT_TEST(ext_draw_batch_the_largest_index_is_65535) {
     std::mt19937 rng(7);
     // Two batches whose sum is exactly 65536 vertices: the second's last vertex is index 65535.
@@ -200,6 +238,7 @@ namespace {
 
 using Ext::DrawBatch::ParticleVertex;
 using Ext::DrawBatch::WriteParticles;
+using Ext::DrawBatch::WriteParticlesInBlocks;
 
 struct V3 {
     float x, y, z;
@@ -290,6 +329,25 @@ UNIT_TEST(ext_draw_batch_particles_in_a_run_only_move_the_slot_and_the_base) {
     }
     for (size_t k = 0; k < 30; ++k) {
         CHECK_EQ(static_cast<int>(i9[k]), static_cast<int>(i0[k]) + 100);
+    }
+}
+
+UNIT_TEST(ext_draw_batch_particles_in_blocks_are_the_same_bytes) {
+    // WriteParticlesInBlocks (ARM64's path, compiled everywhere) copies out 8 particles at a time: every
+    // count around the block boundary writes WriteParticles' bytes and nothing past them.
+    std::mt19937 rng(17);
+    std::vector<FakeRecord> recs;
+    for (int k = 0; k < 25; ++k) recs.push_back(MakeRecord(rng));
+    for (int count = 0; count <= 25; ++count) {
+        const size_t quads = static_cast<size_t>(count);
+        std::vector<uint8_t> vb((quads + 1) * 4 * sizeof(ParticleVertex), 0xCD);
+        std::vector<uint8_t> wantVb = vb;
+        std::vector<uint16_t> ib((quads + 1) * 6, 0xCDCD);
+        std::vector<uint16_t> wantIb = ib;
+        CHECK_EQ(WriteParticlesInBlocks(recs.data(), count, 0.37f, 3.0f, 40, vb.data(), ib.data()), 4 * count);
+        CHECK_EQ(WriteParticles(recs.data(), count, 0.37f, 3.0f, 40, wantVb.data(), wantIb.data()), 4 * count);
+        CHECK(vb == wantVb);
+        CHECK(ib == wantIb);
     }
 }
 

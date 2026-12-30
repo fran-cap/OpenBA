@@ -356,8 +356,14 @@ int32_t MergeSmoke(const Renderer& renderer, Video::Context& context,
                 static_cast<const Graphics::ParticleInstance*>(items._data[g.first]._geometry);
             const RtGraphics::ParticleRecord* const records = pi->_boundsPtr->_records._data;
             for (int32_t j = 0; j < g.members; ++j) {
-                const int32_t written = WriteParticles(records, g.count, renderer._alphaT, static_cast<float>(slot),
-                                                       vertex, vb, ib);
+                int32_t written = 0;
+                if constexpr (kParticleBlocks) {
+                    written = WriteParticlesInBlocks(records, g.count, renderer._alphaT, static_cast<float>(slot),
+                                                     vertex, vb, ib);
+                } else {
+                    written = WriteParticles(records, g.count, renderer._alphaT, static_cast<float>(slot), vertex, vb,
+                                             ib);
+                }
                 vb += static_cast<size_t>(written) * kSmokeStride;
                 ib += static_cast<size_t>(g.count) * 6;
                 vertex += static_cast<uint32_t>(written);
@@ -579,6 +585,12 @@ void ExtDrawItemList(const Renderer& renderer, Video::Context& context, int grou
                     const RendererDrawItem& cur = items._data[itemIndex];
                     // A hint only (P13_RENDER.md: the vptr load of the virtual GetInstanceTransform missed
                     // once per instanced item on the scattered MeshInstances).
+                    if constexpr (XformMemo::kPrefetchIndex) {
+                        if (itemIndex + XformMemo::kIndexAhead < count) {
+                            const RendererDrawItem& ahead = items._data[itemIndex + XformMemo::kIndexAhead];
+                            XformMemo::PrefetchIndex(ahead._geometry, ahead._node);
+                        }
+                    }
                     if (itemIndex + XformMemo::kInputAhead < count) {
                         XformMemo::PrefetchInputs(items._data[itemIndex + XformMemo::kInputAhead]._geometry);
                     }

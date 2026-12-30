@@ -25,6 +25,30 @@ bool RunFits(int32_t vertexCapacityBytes, int32_t stride, int64_t runVertices, i
     return RetailAccepts(vertexCapacityBytes, v, stride, i);
 }
 
+namespace {
+
+// out[k] = in[k] + base in 16 bits, eight indices a step: the compiler leaves the plain loop scalar at -O2
+// (its length is not known), and it was most of a decal run's cost. `in` and `out` never overlap (`out` is
+// the mapped index buffer).
+void RebaseIndices(const uint16_t* in, int32_t count, uint32_t base, uint16_t* out) {
+    using Lanes = uint16_t __attribute__((vector_size(16)));
+    constexpr int32_t kLanes = static_cast<int32_t>(sizeof(Lanes) / sizeof(uint16_t));
+    const uint16_t b = static_cast<uint16_t>(base);
+    const Lanes bases = { b, b, b, b, b, b, b, b };
+    int32_t k = 0;
+    for (; k + kLanes <= count; k += kLanes) {
+        Lanes v;
+        std::memcpy(&v, in + k, sizeof v);
+        v += bases;
+        std::memcpy(out + k, &v, sizeof v);
+    }
+    for (; k < count; ++k) {
+        out[k] = static_cast<uint16_t>(in[k] + base);
+    }
+}
+
+}  // namespace
+
 int64_t FillRun(const Span* spans, int32_t count, int32_t stride, uint8_t* vb, uint16_t* ib) {
     uint32_t base    = 0;
     int64_t  written = 0;
@@ -33,9 +57,7 @@ int64_t FillRun(const Span* spans, int32_t count, int32_t stride, uint8_t* vb, u
         const size_t bytes = static_cast<size_t>(span.vertexCount) * static_cast<size_t>(stride);
         std::memcpy(vb, span.vertices, bytes);
         vb += bytes;
-        for (int32_t k = 0; k < span.indexCount; ++k) {
-            ib[k] = static_cast<uint16_t>(span.indices[k] + base);
-        }
+        RebaseIndices(span.indices, span.indexCount, base, ib);
         ib += span.indexCount;
         written += span.indexCount;
         base += static_cast<uint32_t>(span.vertexCount);

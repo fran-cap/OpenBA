@@ -93,8 +93,20 @@ Code Compute(const Graphics::MaterialInstance& mi) {
     return c;
 }
 
+using Codes = std::unordered_map<const Graphics::MaterialInstance*, Code>;
+
+Codes& ThreadCodes() {
+    thread_local Codes codes;
+    return codes;
+}
+
 void AfterSetup(const Graphics::MaterialInstance& mi, Video::Context& context) {
-    thread_local std::unordered_map<const Graphics::MaterialInstance*, Code> codes;
+    // The map's address, kept in a plain pointer: naming the map itself tests its construction guard too, a
+    // second emulated-TLS call per draw (MinGW GCC).
+    thread_local Codes* t_codes = nullptr;
+    Codes*& kept = t_codes;
+    if (kept == nullptr) kept = &ThreadCodes();
+    Codes& codes = *kept;
     auto it = codes.find(&mi);
     if (it == codes.end() || it->second.material != mi._material.Get() || it->second.image != FirstImage(mi)) {
         it = codes.insert_or_assign(&mi, Compute(mi)).first;

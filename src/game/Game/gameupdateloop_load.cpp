@@ -510,6 +510,7 @@ void WeatherSimulation::Bind(EnvironmentDescription* env, ClimateGenerator* clim
 CharacterGrid::CharacterGrid(float param2)
     : worldSize(param2), centerX(param2 * 0.5f), centerY(param2 * 0.5f), levels(8) {
     CharacterGrid* grid = this;
+    NearForget(this);                // [NEARINDEX] port-side: an earlier grid at this address
     grid->levelOffsets.SetSize(8);   // 0x1400021d0
     {
         int32_t* lod = grid->levelOffsets._data;

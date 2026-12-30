@@ -20,6 +20,7 @@
 #include "unit.h"
 
 #include "platform_file.h"
+#include "platform_large_pages.h"
 #include "platform_os.h"
 #include "platform_settings.h"
 #include "platform_sync.h"
@@ -372,6 +373,41 @@ UNIT_TEST(posix_allocator_seam_reserves_commits_and_zeroes) {
     g_plat.release(base);
     CHECK(Platform::IsReadablePage(base + page) == false);
     g_plat.release(nullptr);                                        // VirtualFree(NULL) fails quietly
+}
+
+// ext.large_pages' seam: a range of 2 MB or more takes the huge-page path where the kernel has one (2 MB
+// commit steps); what the allocator can see must stay the page-exact contract: a recommitted byte reads
+// zero, a byte below the decommit keeps its value.
+UNIT_TEST(posix_allocator_seam_zeroes_a_large_range_on_recommit) {
+    RtSystemAllocatorInstallPlatform();
+    Platform::LargePages::Request();
+    const uint64_t page = g_plat.pageSize();
+    const uint64_t block = 2ull << 20;
+    const uint64_t size = block * 3 + page * 5;                     // a last block shorter than 2 MB
+    uint8_t* base = static_cast<uint8_t*>(g_plat.reserve(nullptr, size));  // CAST-OK: alloc_header
+    CHECK(base != nullptr);
+    CHECK(Platform::IsReadablePage(base) == false);
+    uint64_t mark = 0;
+    const uint64_t steps[] = {page, page * 9, block - page, block, block + page, size, block * 2 + page * 3,
+                              page * 2, block * 3 + page, block * 3, size, 0, size};
+    for (uint64_t next : steps) {
+        if (next > mark) {
+            CHECK(g_plat.commit(base + mark, next - mark) == base + mark);
+            uint64_t dirty = 0;
+            for (uint64_t i = mark; i < next; ++i) dirty += base[i] != 0;
+            CHECK_EQ(dirty, static_cast<uint64_t>(0));
+            std::memset(base + mark, 0xA5, static_cast<size_t>(next - mark));
+        } else {
+            g_plat.decommit(base + next, mark - next);
+        }
+        mark = next;
+        uint64_t lost = 0;
+        for (uint64_t i = 0; i < mark; ++i) lost += base[i] != 0xA5;
+        CHECK_EQ(lost, static_cast<uint64_t>(0));
+    }
+    g_plat.release(base);
+    CHECK(Platform::IsReadablePage(base) == false);
+    RtSystemAllocatorInstallPlatform();
 }
 
 #endif  // !_WIN32

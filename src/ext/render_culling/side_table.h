@@ -29,10 +29,9 @@
 // count from the hash. So the count a model sees is the count of the ticks it
 // skipped this frame, whichever path its calls took -- the old table's answer.
 //
-// The visibility verdict is a cache OF the old cache: a slot miss calls the
-// caller's `compute` (CachedVisible: the old probe, verdict and store) and keeps
-// its answer for the rest of the Update frame. See the hand-in for where the two
-// can differ (an old-table eviction followed by a moved position).
+// The visibility verdict: a slot miss calls the caller's `compute` (the plane test)
+// and keeps its answer for the rest of the Update frame. See the hand-in for where it
+// can differ from CachedVisible's (a position moved within the frame).
 //
 // Header-only and keyed on `const void*` so the host unit tests drive it with
 // plain pointers (tests/unit/ext_render_culling_test.cpp).
@@ -166,7 +165,7 @@ public:
     }
 
     // The visibility verdict of `key` for Update frame `frame`: the slot's when it holds
-    // that key for that frame, else compute() (the old cache), remembered in the slot.
+    // that key for that frame, else compute() (the plane test), remembered in the slot.
     template <class F>
     static bool Visible(Slot* s, const void* key, unsigned frame, F&& compute) {
         if (s && s->visKey == key && s->visSerial == frame) return s->vis != 0;

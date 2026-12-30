@@ -96,6 +96,35 @@ UNIT_TEST(ext_terrain_late_is_a_stable_partition) {
     }
 }
 
+// The match behind OrderOpaque's per-call memo gives the direct match's order, also with more classes than
+// the memo has slots, and asks once per class while they fit.
+UNIT_TEST(ext_terrain_late_memo_keeps_the_partition) {
+    bool terrainClass[8] = { false, true, false, false, true, false, true, false };
+    std::mt19937 rng(20261229u);
+    for (int trial = 0; trial < 2000; ++trial) {
+        const int32_t  n       = static_cast<int32_t>(rng() % 64u);
+        const uint32_t classes = 1u + rng() % 8u;
+        std::vector<int32_t> cls;
+        std::vector<Item>    v;
+        for (int32_t i = 0; i < n; ++i) {
+            cls.push_back(static_cast<int32_t>(rng() % classes));
+            v.push_back({ terrainClass[cls.back()], i });
+        }
+        const std::vector<Item> want = Reference(v);
+        AnswerMemo<4> memo;
+        uint32_t asked = 0;
+        MoveMatchingToBack(v.data(), n, [&](const Item& it) {
+            const bool* const key = &terrainClass[cls[static_cast<size_t>(it.id)]];
+            return memo.Get(key, [&] {
+                ++asked;
+                return *key;
+            });
+        });
+        CHECK(Same(v, want));
+        if (classes <= 4u) CHECK(asked <= classes);
+    }
+}
+
 // Less-or-equal becomes less (a depth tie stays the earlier object's); every other test is kept.
 UNIT_TEST(ext_terrain_late_depth_test) {
     CHECK(LateDepthFunc(kFuncLessEqual) == kFuncLess);

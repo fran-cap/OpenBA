@@ -43,6 +43,8 @@
 
 #include <new>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <vector>
 #include <cstring>
 #include "object/Internal.h"   // ENDGAME B.3.3 step 6B
@@ -51,6 +53,7 @@
 #include "Component/CharacterComponent.h"
 #include "Component/CharacterDescription.h"
 #include "Component/ModelComponent.h"
+#include "Entity/ComponentEntity.h"    // [GRIDPOS] PositionWritten: FindComponent on the model's entity
 #include "math/Math.h"
 #include "system/MemoryAllocator.h"
 #include "Game/exe_constants.h"
@@ -65,8 +68,89 @@ inline float RadiusEps() { float f; const uint32_t b = kRdata_1401720b8; std::me
 
 } // namespace
 
-// [PREFETCHCOV] Place's rect memo, one entry per character index (CharacterGrid.h).
-std::vector<CharacterGrid::RectMemo> CharacterGrid::s_rectMemo;
+// [GRIDPOS] the placed positions, one entry per character index (CharacterGrid.h). Main thread
+// only, as Place and the queries are.
+std::vector<CharacterGrid::PlacedPos> CharacterGrid::s_placed;
+bool CharacterGrid::s_placedStale = false;
+// [NEARINDEX] the same entries by position (CharacterGrid.h, charactergrid_near_index.h). s_near
+// is read only while s_nearGrid names a grid; ReadPositions clears it first.
+CharGridNearest::NearIndex CharacterGrid::s_near;
+const CharacterGrid* CharacterGrid::s_nearGrid = nullptr;
+
+namespace {
+
+inline bool SameBits(float a, float b) { return std::memcmp(&a, &b, sizeof a) == 0; }
+
+}  // namespace
+
+// Of the model's entity, the character that is registered (characterIndex >= 0), if any.
+void CharacterGrid::PositionWritten(const ModelComponent* model) {
+    const CharacterComponent* character = model->_entity->FindComponent<CharacterComponent>();
+    if (character == nullptr || character->characterIndex < 0) return;
+    const Math::Vector3& pos = model->transform.translation;
+    NoteUnplaced(character->characterIndex, pos.x, pos.y, pos.z);
+}
+
+bool CharacterGrid::PositionMatches(int index, const Math::Vector3& pos) {
+    const PlacedPos& p = s_placed[static_cast<size_t>(index)];
+    return SameBits(p.x, pos.x) && SameBits(p.y, pos.y) && SameBits(p.z, pos.z);
+}
+
+#ifdef _DEBUG
+void CharacterGrid::CheckPosition(const CharacterComponent* who, int index) {
+    const Math::Vector3& pos = who->modelComponent->transform.translation;
+    if (PositionMatches(index, pos)) return;
+    const PlacedPos& p = s_placed[static_cast<size_t>(index)];
+    std::fprintf(stderr,
+                 "[CharacterGrid] FATAL: character %d is scored at (%f, %f, %f), its model is at (%f, %f, %f): "
+                 "a write of the model's transform did not tell the grid (CharacterGrid.h, THE INVARIANT)\n",
+                 index, p.x, p.y, p.z, pos.x, pos.y, pos.z);
+    std::fflush(stderr);
+    std::abort();
+}
+#endif
+
+// Reads every linked character's position again and indexes this grid.
+void CharacterGrid::ReadPositions() const {
+    s_placedStale = false;
+    NearDrop();
+    s_near.Clear();
+    for (int i = 0; i < slots._size; ++i) {
+        const CharacterGridSlot& slot = slots._data[i];
+        if (slot.cell < 0) continue;
+        const CharacterComponent* character = slot.character.Get();
+        const Math::Vector3& pos = character->modelComponent->transform.translation;
+        PlacedPos& p = s_placed[static_cast<size_t>(i)];
+        if (p.who != character || !PositionMatches(i, pos)) NoteUnplaced(i, pos.x, pos.y, pos.z);
+        p.who = character;
+        s_near.Link(s_placed.data(), i);
+    }
+    s_nearGrid = this;
+}
+
+void CharacterGrid::NearMoved(int index) {
+    PlacedPos* entries = s_placed.data();
+    if (entries[index].bucket < 0) return;   // not indexed: the next query reads it
+    s_near.Unlink(entries, index);
+    s_near.Link(entries, index);
+}
+
+void CharacterGrid::NearDrop() {
+    s_nearGrid = nullptr;
+    for (PlacedPos& p : s_placed) p.bucket = -1;
+}
+
+bool CharacterGrid::PositionsMatch() const {
+    for (int i = 0; i < slots._size; ++i) {
+        const CharacterGridSlot& slot = slots._data[i];
+        if (slot.cell < 0) continue;
+        if (!PositionMatches(i, slot.character->modelComponent->transform.translation)) return false;
+        const PlacedPos& p = s_placed[static_cast<size_t>(i)];
+        if (p.who != slot.character.Get()) return false;
+        if (p.bucket != CharGridNearest::NearIndex::BucketOf(p.x, p.y)) return false;
+    }
+    return true;
+}
 
 // [LEAFWALK -- faithful perf work, exact; Component/charactergrid_nearest.h QueryLeaves]
 // Per grid, the number of linked characters whose cell is not a leaf (depth levels - 1).
@@ -125,6 +209,7 @@ bool CharacterGrid::AllLinkedAtLeaves() const {
 }
 
 CharacterGrid::~CharacterGrid() {
+    NearForget(this);   // [NEARINDEX] port-side
     LeafTally* t = FindLeafTally(this);
     if (t == nullptr) return;
     if (t->nonLeaf != 0) --s_leafBusy;
@@ -226,31 +311,41 @@ void CharacterGrid::Unlink(int idx) {
 void CharacterGrid::Place(int idx) {
     CharacterGridSlot* slot = &slots[idx];
 
-    float rect[4];
-    CharMgr_helper_28c0(&slot->character, rect);            // {min.xy, max.xy}
-
-    // PERF (2026-09-05): the cell is a pure function of (rect, manager constants). Every
-    // character re-derives it every tick, but an idle one's rect is bit-identical to the
+    // PERF (2026-09-05): the cell is a pure function of (x, y, radius, manager constants). Every
+    // character re-derives it every tick, but an idle one's position is bit-identical to the
     // last tick's, and the only effect of the body below is "move the slot to the cell it
-    // is already in". Remember the last rect per slot (keyed with the slot's character so
+    // is already in". Remember the last position per slot (keyed with the slot's character so
     // a reused index never matches; Release also resets the cell to -1 on free)
     // and return early while it is unchanged AND the slot is still registered (cell >= 0).
     // Identical registration, no divides/Morton/relink for a standing citizen.
-    // [PREFETCHCOV] the memo is CharacterGrid::s_rectMemo (file scope above, was a
-    // function-local static here).
+    // [GRIDPOS] the same entry is what the nearest-character query scores (CharacterGrid.h),
+    // so it is brought up to date on every call.
     {
-        std::vector<RectMemo>& s_memo = s_rectMemo;
-        if (static_cast<size_t>(idx) >= s_memo.size()) s_memo.resize(static_cast<size_t>(idx) + 256, RectMemo{nullptr, 0, 0, 0, 0});
-        RectMemo& m = s_memo[static_cast<size_t>(idx)];
-        uint32_t b0, b1, b2, b3;
-        std::memcpy(&b0, &rect[0], 4); std::memcpy(&b1, &rect[1], 4);
-        std::memcpy(&b2, &rect[2], 4); std::memcpy(&b3, &rect[3], 4);
+        if (static_cast<size_t>(idx) >= s_placed.size())
+            s_placed.resize(static_cast<size_t>(idx) + 256, PlacedPos{nullptr, 0.0f, 0.0f, 0.0f, kNoRadius, -1, -1});
+        PlacedPos& m = s_placed[static_cast<size_t>(idx)];
         const CharacterComponent* who = slot->character.Get();
-        if (m.who == who && m.b0 == b0 && m.b1 == b1 && m.b2 == b2 && m.b3 == b3 &&
-            slot->cell >= 0)
-            return;
-        m.who = who; m.b0 = b0; m.b1 = b1; m.b2 = b2; m.b3 = b3;
+        const Math::Vector3& pos = who->modelComponent->transform.translation;
+        const float r = who->characterDescription->_radius;
+        const bool same = m.who == who && SameBits(m.x, pos.x) && SameBits(m.y, pos.y) &&
+                          SameBits(m.radius, r) && slot->cell >= 0;
+        m.z = pos.z;
+        if (same) return;
+        m.who = who;
+        m.x = pos.x;
+        m.y = pos.y;
+        m.radius = r;
+        // [NEARINDEX] the entry follows its position; a character just registered enters the index
+        if (s_nearGrid == this) {
+            if (m.bucket < 0) s_near.Link(s_placed.data(), idx);
+            else if (m.bucket != CharGridNearest::NearIndex::BucketOf(m.x, m.y)) NearMoved(idx);
+        } else if (s_nearGrid != nullptr) {
+            NearDrop();   // another grid's entries: its next query reads them again
+        }
     }
+
+    float rect[4];
+    CharMgr_helper_28c0(&slot->character, rect);            // {min.xy, max.xy}
 
     // Rectangle::Center / Size (inlined) ; radius = max(half-extent.x, half-extent.y)
     float half = kRdata_140172114;
@@ -433,6 +528,7 @@ int64_t CharacterGrid::Register(Object::InternalPtr<CharacterComponent>* ibp) {
 void CharacterGrid::Release(int idx) {
     CharacterGridSlot* slot = &slots[idx];
     Unlink(idx);
+    if (s_nearGrid == this) s_near.Unlink(s_placed.data(), idx);   // [NEARINDEX] port-side
     slot->character = Object::InternalPtr<CharacterComponent>();
     slot->prev = 0;
     slot->next = 0;
