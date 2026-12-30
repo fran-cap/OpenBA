@@ -567,6 +567,19 @@ public:
     // without a render thread: Lock() is retail's alone.
     static std::atomic<int32_t>* _extLockWaiters;
 
+    // EXT SEAM (NOT RETAIL, src/ext/render_pipe/handoff.h NoteBeginWaits): a backend's BeginCommands
+    // calls this once it has read all the device state a step may write (settingsChanged, the
+    // back-buffer size, the window) and done its rebuilds, just before it waits for the GPU or the
+    // display: the main thread's steps may run from there on. A backend that never calls it keeps
+    // them waiting until BeginCommands returned. Null by default and without a render thread.
+    static void (*_extBeginWaits)();
+
+    // EXT SEAM (NOT RETAIL, src/ext/render_pipe/handoff.h OpenGate): a backend calls this on the main
+    // thread before it waits there, in the middle of a step, for the frame the render thread has open
+    // (the Vulkan backend's mobile lifecycle). That frame may be parked until the steps are over, and
+    // they cannot end before the wait does. Null by default and without a render thread.
+    static void (*_extFrameNeeded)();
+
     // ========================================================================
     // Data — retail layout, unchanged from Wave 6 lane B.
     // ========================================================================

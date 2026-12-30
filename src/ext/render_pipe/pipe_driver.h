@@ -63,7 +63,9 @@
 // that present is due (early_wait.h; Host::Rest), so the next Frame reads the clock and the input
 // when the wait is over and the picture does not age by it. An unpaced frame keeps the overlap: it
 // waits at THE HAND-OFF. A packet with copies is never waited for here: the steps are meant to run
-// beside it.
+// beside it. While the gate is open only the governor and the replayed frames ask for such copies:
+// STEP_SNAPSHOT does not, because a pace that holds each emit for milliseconds leaves its overlap
+// nothing to shorten, and its copies would skip this wait once a step.
 // ============================================================================
 #pragma once
 
@@ -76,6 +78,7 @@
 #include "ext/render_pipe/packet.h"
 #include "ext/render_pipe/pipe_state.h"
 #include "ext/render_pipe/render_pipe.h"   // Counters
+#include "ext/render_pipe/step_snapshot.h"   // STEP_SNAPSHOT: the copies for the packet before a step
 
 namespace Ext {
 namespace RenderPipe {
@@ -104,7 +107,13 @@ struct SteadyClock {
     static int64_t NowUs() { return RenderPipe::NowUs(); }
 };
 
+// STEP_SNAPSHOT (step_snapshot.h): the governor's copies cost one per frame; with it off, the
+// packet built when the next Frame is predicted to step takes the copies alone, so THE FENCE of
+// that Frame's steps is claimed instead of waited (P13_OVERLAP's path, unchanged). The rule
+// switches itself off where the removed wait does not pay for the copies.
+//
 // Host (main thread unless stated):
+//   int64_t    StepDueUs();                       us from now until MainLoop's accumulator reaches one step
 //   int32_t    ContextFrameIndex();               Context::_frameIndex (only read when nothing is in flight)
 //   void       MainHalf(Packet& next, const TailPlan& plan);   steps 1-6 + pass 1 into next.slot
 //   EmitResult Emit(const Packet& p, Handoff* h);              the EMITTING thread: render (h non-null:
@@ -146,6 +155,10 @@ public:
         _tlTailUs  = 0;
         _tlPeriodUs = 0;
         _tlStepped = false;
+        _step      = StepSnapshot{};
+        _heldPredicted = false;
+        _besideUs  = 0;
+        _handoffWaited = false;
     }
 
     Counters TakeWindow() {
@@ -164,6 +177,11 @@ public:
         c.governorRemovableUs   = _governor.RemovableUs();
         c.governorIdleUs        = _governor.IdleUs();
         c.governorIdleWithoutUs = _governor.IdleWithout();
+        c.stepOn     = _step.On();   // STEP_SNAPSHOT
+        c.stepSpanUs = _step.SpanUs();
+        c.stepGainUs = _step.GainUs();
+        c.stepCostUs = _step.CostUs();
+        c.stepIdleUs = _step.IdleUs();
         return c;
     }
 
@@ -193,14 +211,28 @@ private:
     void Fence(Host& host) {
         _stepped = true;
         if (_state.DrainBeforeSteps(true)) {
+            // STEP_SNAPSHOT: the packet this fence holds was predicted (and got its copies, or
+            // the snapshot refused it), or it was not (a miss: the fence as before).
+            if (_handoff != nullptr) {
+                if (_heldPredicted && _held.overlap)
+                    ++_counters.stepHits;
+                else if (_heldPredicted)
+                    ++_counters.stepRefused;
+                else if (!_held.overlap)
+                    ++_counters.stepMisses;
+            }
+            _heldPredicted = false;
             // P13_OVERLAP: a packet with a snapshot runs on during the steps, up to its gate --
-            // from its BeginCommands on (review F-158): the claim's wait for it is the GPU's /
+            // from its BeginCommands on (review F-158), or from that begin's wait for the GPU where
+            // the backend says it (Handoff::NoteBeginWaits): the claim's wait for it is the GPU's /
             // display's pace, idle as the fence's is (FenceForGovernor).
             if (_handoff != nullptr && _held.overlap) {
                 const int64_t askedUs = NowUs();
                 const bool claimed = _handoff->ClaimSteps();
                 const int64_t claimUs = NowUs();
                 _idleUs += Span(askedUs, claimUs);
+                _step.Idle(StepSnapshot::HeldBack(Span(askedUs, claimUs)));   // STEP_SNAPSHOT
+                _counters.tlClaimUs += static_cast<uint64_t>(Span(askedUs, claimUs));   // OVERLAP
                 if (claimed) {
                     _overlapping = true;
                     _claimUs = claimUs;
@@ -278,10 +310,21 @@ public:
             // The fence moved here: its wait for an emit still short of BeginCommands is idle too
             // (at 1x the emit waits there for the display; the steps take less than that).
             const int64_t waitUs = FenceReleased(host);
-            _idleUs += Span(openUs, Earlier(_handoff->BegunUs(), openUs + waitUs));
+            const int64_t lateUs = Span(openUs, Earlier(_handoff->BegunUs(), openUs + waitUs));
+            _idleUs += lateUs;
+            _besideUs = besideUs;   // STEP_SNAPSHOT
+            _step.Idle(StepSnapshot::HeldBack(blockedUs + lateUs));
+            _counters.tlGateUs += static_cast<uint64_t>(waitUs);   // OVERLAP
         }
         if (_handoff != nullptr && _governor.Frame(_stepped ? _removableUs : 0, _idleUs))
             host.OverlapSwitch(_governor);
+        // STEP_SNAPSHOT: one step's measure; a predicted packet whose Frame did not step was a
+        // false hit (its copies bought nothing).
+        const int64_t gainUs = _besideUs < _stepSpanUs ? _besideUs : _stepSpanUs;
+        if (_handoff != nullptr && _stepped && _step.Step(gainUs)) ++_counters.stepSwitches;
+        _besideUs = 0;
+        if (!_stepped && _heldPredicted) ++_counters.stepWasted;
+        _heldPredicted = false;
         _removableUs = 0;
         _idleUs      = 0;
         _stepped     = false;
@@ -298,6 +341,7 @@ public:
             return plan.uninstall;
         }
         Pipelined(host, plan);
+        if (_handoff != nullptr) _step.TailSpan(NowUs() - tailUs);   // STEP_SNAPSHOT: the next Frame starts now
         return false;
     }
 
@@ -343,9 +387,15 @@ private:
             // OVERLAP: the hand-off's wait, the part the emit spent before BeginCommands returned,
             // and the main thread's wake latency after the render thread's Done.
             if (handoff) {
+                const int64_t beginUs = Span(t0, Earlier(_handoff->BegunUs(), t1));
                 _counters.tlHandoffUs += static_cast<uint64_t>(us);
-                _counters.tlHandoffBeginUs += static_cast<uint64_t>(Span(t0, Earlier(_handoff->BegunUs(), t1)));
+                _counters.tlHandoffBeginUs += static_cast<uint64_t>(beginUs);
                 ++_counters.tlHandoffN;
+                // STEP_SNAPSHOT: the display's or a limiter's hold, in BeginCommands or in Present.
+                const int64_t releasedUs = _handoff->ReleasedUs();
+                _handoffWaited = true;
+                _step.Idle(StepSnapshot::HeldBack(beginUs));
+                _step.Idle(StepSnapshot::HeldBack(Span(releasedUs > t0 ? releasedUs : t0, t1)));
             }
             NoteMainWake(t0, _handoff->DoneUs(), t1);
         }
@@ -387,6 +437,8 @@ private:
         const int64_t blockedUs = Span(t0, Earlier(_handoff->BegunUs(), t1));
         _removableUs += waitUs - blockedUs;
         _idleUs += blockedUs;
+        _besideUs = waitUs;   // STEP_SNAPSHOT: what the steps could have run beside (Tail caps it at their span)
+        _step.Idle(StepSnapshot::HeldBack(blockedUs));
         _counters.tlFenceUs += static_cast<uint64_t>(waitUs);        // OVERLAP
         _counters.tlFenceBeginUs += static_cast<uint64_t>(blockedUs);
     }
@@ -471,7 +523,13 @@ private:
         const bool inFlight = pending || _tail;
         next.frameIndex = inFlight ? _held.frameIndex + 1 : host.ContextFrameIndex();
         next.modelIndex = inFlight ? _held.modelIndex + 1 : host.ContextFrameIndex();
-        next.snapshot   = _handoff != nullptr && (_governor.On() || _replaySnapshot);
+        // STEP_SNAPSHOT: with the governor's copies off, this packet alone takes them when the
+        // next Frame is predicted to step (its fence would wait for this emit). Not while the early
+        // wait's gate is open: that wait comes first (the banner).
+        const bool others   = _governor.On() || _replaySnapshot;
+        const bool predicted = _handoff != nullptr && !others && !_early.On() && _step.On() &&
+                               _step.Predict(host.StepDueUs());
+        next.snapshot   = _handoff != nullptr && (others || predicted);
         next.replay     = _replay;
 
         const int64_t halfUs = NowUs();   // OVERLAP
@@ -479,12 +537,16 @@ private:
         const int64_t halfSpanUs = NowUs() - halfUs;
         NoteTimeline(halfSpanUs);
         if (next.overlap) _governor.Copy(next.copyUs);
+        if (predicted) ++_counters.stepPredicted;   // STEP_SNAPSHOT
+        if (_handoff != nullptr) _step.Idle(next.idleUs);
         _idleUs += next.idleUs;
         ++_counters.pipelined;
         if (plan.renderIdle) ++_counters.idleWrites; else ++_counters.idleSkips;
 
+        _handoffWaited = false;
         bool keep = SettleTail(host, true);     // a fenced tail: wait for it before N+1 goes
         if (pending) keep = Join(host, true);   // THE HAND-OFF: wait for N, then N+1 goes
+        if (predicted) _step.Copy(next.copyUs, _handoffWaited);   // STEP_SNAPSHOT: a refused copy's cost too
         if (!keep) {
             _state.Discard(next.slot);
             ++_counters.discarded;
@@ -492,6 +554,7 @@ private:
         }
         if (!plan.renderIdle) host.AfterJoin(next);
         _held = next;
+        _heldPredicted = predicted;   // STEP_SNAPSHOT
         _state.Hold(next.slot);
         if (_handoff != nullptr) {
             host.BeforePublish(next);   // the render thread is idle (joined above, or nothing was pending)
@@ -514,7 +577,9 @@ private:
         }
         const int64_t restUs = _beforeUs + _early.PeriodUs() - leadUs - _publishUs;
         if (restUs <= 0) return;
-        _idleUs += host.Rest(restUs);
+        const int64_t sleptUs = host.Rest(restUs);
+        _idleUs += sleptUs;
+        _step.Idle(sleptUs);   // STEP_SNAPSHOT: the pace's wait, as the hand-off's was
         if (!_handoff->Busy()) _early.Waited(NowUs() - _handoff->DoneUs());
     }
 
@@ -542,6 +607,11 @@ private:
     int64_t    _tlTailUs   = 0;    // the last Frame tail (NowUs; 0: none yet)
     int64_t    _tlPeriodUs = 0;    // this tail's period (0: the first)
     bool       _tlStepped  = false; // this tail's Frame stepped
+    // STEP_SNAPSHOT (main thread only)
+    StepSnapshot _step;
+    bool       _heldPredicted = false;   // the held packet took its copies for a predicted step
+    int64_t    _besideUs = 0;            // this Frame's steps ran (or could have) beside the emit, us
+    bool       _handoffWaited = false;   // the last hand-off waited for the render thread
 };
 
 }  // namespace RenderPipe

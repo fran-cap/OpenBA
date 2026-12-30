@@ -442,3 +442,39 @@ the same profile; acceptance 0 lines off target. Shadows: neither the desktop de
 so the frame idles at the hand-off). With the governor forced on in a local build (not committed), the debug
 COMPPROF=4 stress (render_pipe + draw_batch, DX11, 2500 frames): `RenderPipeCopy` 1091, `RenderPipeFrame` 1091,
 `RenderPipe` 1090 checks, 0 mismatches.
+
+## 11. One packet's copies: the step rule (2026-12-29)
+
+The governor's copies are one per frame. On a desktop at high fps most frames do not step, so they cost more than
+the fence they remove, and the governor stays off. With it off, `step_snapshot.h` asks for the copies only for the
+packet built when the next Frame is predicted to step (`Host::StepDueUs` against the tail's own span). That Frame
+claims its steps instead of waiting at THE FENCE; everything after the claim is section 2's path.
+
+- **The rule** weighs, per step, what the steps and the emit run side by side against the copies no hand-off wait
+  absorbed, and subtracts what a cap, a limiter or the display holds back anyway. On at install, off where it does
+  not pay; 60 steps between switches. State and measures: the `[Stress::stepsnap]` line.
+- **The claim starts earlier.** The Vulkan `BeginCommands` says when it has read all the device state a step may write
+  and only waits for the GPU or the display (`Device::_extBeginWaits`). DirectX 11 does not say it: its claim still
+  waits for the whole begin. A begin refused after the claim parks at the gate, so `DrawFailed` and the context's
+  reset run with no step beside them.
+- **With the early wait** (`docs/extensions/handins/PACE_EARLYWAIT.md`): while its gate is open, no packet takes copies
+  for a predicted step. A pace that holds each emit for milliseconds leaves the overlap nothing to shorten, and a
+  packet with copies would skip the early wait.
+- **The trip to the background.** The pump inside a claimed step delivers `SDL_EVENT_WILL_ENTER_BACKGROUND`, and the
+  Vulkan watch waits there for the open frame to be presented. That frame parks at the gate until the steps are over,
+  so the wait could only run into its 2 s limit and destroy the swap chain under an open frame. The watch now opens
+  the gate first (`Device::_extFrameNeeded`). The governor's copies had the same hole; the step rule, on from
+  install, makes it likelier. Shown by the unit test on the hand-off, not yet on a phone.
+
+Numbers (stress town, `--mode player`, RTX 5080 + 9800X3D, machine load CLEAN, RTSS opted out, 1800 frames a leg; the
+base is a5c339de3, this is the rule together with the early wait):
+
+| view | base fps | this fps | step frame, ms | presents over 1 ms later than the median, last row |
+|---|---|---|---|---|
+| Vulkan 10x | 887.0, 888.2 | 928.9, 915.5 | 3.25 -> 2.31 | 505-555 of 8600 -> 5 of 8938 (probe legs) |
+| Vulkan 1x | 965.8, 963.0 | 966.2, 972.3 | 2.31 -> 1.40 | not probed |
+
+Sim digests (`--mode repeatable`) equal to the base's at 10x (3000 frames) and 50x (1200), with and without a limiter,
+and at 10x on DirectX 11, there also in a local build that keeps the rule on (behind a limiter it turns itself off;
+RTSS has no opt-out for DirectX 11, so its uncapped fps was not measured). A begin refused after the claim ran 23 and
+25 times in two runs with the window resized and minimised throughout: clean exit.

@@ -307,6 +307,35 @@ struct FakeHost {
     std::atomic<int>  seam{0};
     std::atomic<int>  seamTorn{0};          // pass 2s that saw it change under them
 
+    // STEP_SNAPSHOT: the time until the next fixed step (us). The default is far away: the rule
+    // never predicts a step, and the runs above see no packet asked for copies by it.
+    int64_t stepDueUs = 1000000000;
+    bool    honourSnapshot = false;   // a packet asked for copies gets them (threaded)
+    // The claim's latch. With `holdPassTwo` the pass 2 of a packet with a snapshot does not end before
+    // the main thread is past its chance to claim it: the test calls PassTwoMayEnd after BeforeSteps
+    // (and before a tail that drains), MainHalf before the hand-off's wait. Without it a render thread
+    // that runs ahead (one core, an optimised build) is past its gate before every claim. Bounded: a
+    // main thread that never says so is an error, once, not a hang.
+    bool             holdPassTwo = false;
+    bool             holdFailed  = false;   // the render thread's: the bound passed, no more holds
+    std::atomic<int> passTwoMayEnd{0};      // the last emit whose pass 2 may end
+    void PassTwoMayEnd() { passTwoMayEnd.store(publishes); }
+    void HoldPassTwo(int emit) {
+        if (holdFailed) return;
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (passTwoMayEnd.load() < emit) {
+            if (std::chrono::steady_clock::now() > until) {
+                holdFailed = true;
+                ++errors;
+                return;
+            }
+            std::this_thread::yield();
+        }
+    }
+    int64_t StepDueUs() {
+        if (std::this_thread::get_id() != mainId) ++errors;
+        return stepDueUs;
+    }
     int32_t ContextFrameIndex() {
         if (emitting.load() || tailing.load()) ++errors;  // read only with nothing in flight
         return ctxIndex.load();
@@ -318,6 +347,8 @@ struct FakeHost {
         ++mainHalves;
         next.shaderDetail = presentUs;
         next.overlap = threaded && overlapEvery > 0 && rngOverlap() % static_cast<unsigned>(overlapEvery) == 0;
+        if (honourSnapshot) next.overlap = threaded && next.snapshot;   // STEP_SNAPSHOT
+        PassTwoMayEnd();   // the hand-off's wait is next: no claim of the pending packet can follow
         // Pass 1 takes a while; the emit of the pending packet runs meanwhile.
         for (volatile int i = 0, n = static_cast<int>(rngMain() % 64); i < n; i = i + 1) {}
     }
@@ -341,7 +372,9 @@ struct FakeHost {
         passTwo.store(true);
         const int seamAtPassTwo = seam.load();
         for (volatile int i = 0, k = (n * 37) % 97; i < k; i = i + 1) {}
-        if (p.overlap) {
+        if (p.overlap && holdPassTwo) {
+            HoldPassTwo(n);
+        } else if (p.overlap) {
             // A pass 2 long enough for a claim made at BeginCommands to land before the gate
             // (review F-158: the steps wait for BeginCommands, then the condition variable's wake).
             const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(50);
@@ -742,6 +775,44 @@ UNIT_TEST(ext_render_pipe_threaded_overlap_seam_write_settles_the_emit_first) {
     std::printf("  seam writes %d, torn pass 2s %d\n", host.seam.load(), host.seamTorn.load());
 }
 
+UNIT_TEST(ext_render_pipe_threaded_overlap_gate_opened_inside_a_step_presents_the_frame) {
+    // The trip to the background (Device.h _extFrameNeeded): the pump inside a claimed step waits for
+    // the open frame. With the gate opened first the emit ends before the step does, and the Frame
+    // tail that follows finds its gate open.
+    FakeHost host;
+    Driver<FakeHost> driver;
+    Handoff handoff;
+    host.driver = &driver;
+    host.mainId = std::this_thread::get_id();
+    host.threaded = true;
+    host.overlapEvery = 1;
+    host.holdPassTwo = true;
+    driver.Attach(&handoff);
+    std::thread render([&] { driver.WorkerLoop(host); });
+    int claimed = 0;
+    for (int frame = 0; frame < 500; ++frame) {
+        CHECK(!driver.Tail(host, Clear()));
+        driver.BeforeSteps(host);
+        host.PassTwoMayEnd();
+        if (!driver.Overlapping()) continue;
+        ++claimed;
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+        CHECK(handoff.Busy());   // in its pass 2 or parked: it cannot end by itself
+        handoff.OpenGate();
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (handoff.Busy() && std::chrono::steady_clock::now() < until) std::this_thread::yield();
+        CHECK(!handoff.Busy());
+    }
+    CHECK(claimed == 500);   // the latch: every emit is still short of its gate
+    TailInputs off = Clear();
+    off.want = false;
+    CHECK(driver.Tail(host, off));
+    handoff.Stop();
+    render.join();
+    CHECK(host.errors.load() == 0);
+    CHECK(host.emits.load() == 500);
+}
+
 UNIT_TEST(ext_render_pipe_threaded_overlap_device_lost_recovers_on_main) {
     FakeHost host;
     const Counters c = RunScripted(true, 25000, 997, 99u, host, 1);   // ~25 device losses (one in 997)
@@ -855,6 +926,24 @@ UNIT_TEST(ext_render_pipe_early_wait_gate) {
     CHECK(!e.On());
 }
 
+// The driver's rules measure real time, and a preempted thread is milliseconds of "wait" to them. No
+// rule switches in its first Frames, though: a run shorter than every hold sees none, whatever the
+// scheduler does.
+namespace {
+constexpr int kNoSwitchFrames = 110;
+static_assert(kNoSwitchFrames < Ext::RenderPipe::EarlyWait::kHoldFrames);
+static_assert(kNoSwitchFrames < Ext::RenderPipe::OverlapGovernor::kHoldFrames);
+
+// Runs Frames until `reached` held for 20 in a row; how long that takes is the scheduler's. False:
+// not within 5000.
+template <class Frame>
+bool RunUntilSteady(Frame reached) {
+    int row = 0;
+    for (int i = 0; i < 5000 && row < 20; ++i) row = reached() ? row + 1 : 0;
+    return row == 20;
+}
+}  // namespace
+
 UNIT_TEST(ext_render_pipe_threaded_paced_frame_waits_before_the_next_one) {
     FakeHost host;
     Driver<FakeHost> driver;
@@ -864,32 +953,30 @@ UNIT_TEST(ext_render_pipe_threaded_paced_frame_waits_before_the_next_one) {
     host.threaded = true;
     driver.Attach(&handoff);
     std::thread render([&] { driver.WorkerLoop(host); });
-    const auto frames = [&](int n) {
-        int idleEnds = 0;   // Frames that ended with nothing in flight
-        for (int i = 0; i < n; ++i) {
-            if (i % 3 == 0) driver.BeforeSteps(host);
-            driver.Tail(host, Clear());
-            if (!driver.State().Pending()) {
-                CHECK(!handoff.Busy());
-                ++idleEnds;
-            }
-        }
-        return idleEnds;
+    int total = 0;
+    const auto idleEnd = [&] {   // one Frame; it ended with nothing in flight
+        if (total++ % 3 == 0) driver.BeforeSteps(host);
+        driver.Tail(host, Clear());
+        if (driver.State().Pending()) return false;
+        CHECK(!handoff.Busy());
+        return true;
     };
-    CHECK(frames(300) == 0);       // unpaced: every packet is left in flight
+    int idleEnds = 0;
+    for (int i = 0; i < kNoSwitchFrames; ++i) idleEnds += idleEnd() ? 1 : 0;
+    CHECK(idleEnds == 0);          // unpaced: every packet is left in flight
     host.presentUs = 4000;         // a limiter holds each Present for 4 ms
-    CHECK(frames(200) > 0);
-    CHECK(frames(20) == 20);
+    CHECK(RunUntilSteady(idleEnd));
+    // It stays so: a Frame that starts when the present is done keeps the whole hold as its slack.
+    for (int i = 0; i < 20; ++i) CHECK(idleEnd());
     host.presentUs = 0;            // it is gone: the overlap comes back
-    frames(300);
-    CHECK(frames(20) == 0);
+    CHECK(RunUntilSteady([&] { return !idleEnd(); }));
     TailInputs off = Clear();
     off.want = false;
     CHECK(driver.Tail(host, off));
     handoff.Stop();
     render.join();
     CHECK(host.errors.load() == 0);
-    CHECK(host.emits.load() == 840);
+    CHECK(host.emits.load() == total);
 }
 
 // ---- the overlap governor (overlap_governor.h) -----------------------------
@@ -976,6 +1063,293 @@ UNIT_TEST(ext_render_pipe_governor_does_not_flap_on_a_noisy_frame) {
         if (h.Frame(4000, idle)) {
             CHECK(i - last >= OverlapGovernor::kHoldFrames);
             last = i;
+        }
+    }
+}
+
+// ---- STEP_SNAPSHOT (step_snapshot.h) ---------------------------------------
+namespace {
+using Ext::RenderPipe::StepSnapshot;
+
+// Feeds `n` steps with the given copy and cap sleep per cycle; returns the switches seen.
+int FeedSteps(StepSnapshot& s, int n, int64_t gainUs, int64_t copyUs, int64_t idleUs) {
+    int switches = 0;
+    for (int i = 0; i < n; ++i) {
+        s.Copy(copyUs, false);
+        s.Idle(idleUs);
+        switches += s.Step(gainUs) ? 1 : 0;
+    }
+    return switches;
+}
+}  // namespace
+
+UNIT_TEST(ext_render_pipe_step_snapshot_predicts_within_the_tail_span) {
+    StepSnapshot s;
+    CHECK(s.Predict(0));          // overdue: the next Frame steps
+    CHECK(s.Predict(-500));
+    CHECK(!s.Predict(1));         // no span measured yet: no guess
+    for (int i = 0; i < 64; ++i) s.TailSpan(1000);
+    CHECK(s.SpanUs() == 1000);
+    CHECK(s.Predict(1000));
+    CHECK(s.Predict(1250));       // the span plus a quarter
+    CHECK(!s.Predict(1300));
+    StepSnapshot t;
+    for (int i = 0; i < 64; ++i) t.TailSpan(400);
+    CHECK(t.Predict(600));        // the 200 us floor, not a quarter of 400
+    CHECK(!t.Predict(650));
+    t.TailSpan(-5);               // a clock oddity is dropped
+    CHECK(t.SpanUs() == 400);
+}
+
+UNIT_TEST(ext_render_pipe_step_snapshot_rule_keeps_a_paying_copy) {
+    StepSnapshot s;
+    CHECK(s.On());                // on at install: the first steps measure it
+    // The desktop stress town at speed 50: a 0.7 ms removable wait, one 0.2 ms copy a step.
+    CHECK(FeedSteps(s, 1000, 700, 200, 0) == 0);
+    CHECK(s.On());
+    CHECK(s.GainUs() == 700);
+    CHECK(s.CostUs() == 200);
+}
+
+UNIT_TEST(ext_render_pipe_step_snapshot_rule_off_when_the_copy_costs_more) {
+    StepSnapshot s;
+    // The wait is smaller than the copy: off once the hold is over, not before.
+    CHECK(FeedSteps(s, StepSnapshot::kHoldSteps, 150, 300, 0) == 0);
+    CHECK(s.On());
+    CHECK(FeedSteps(s, 1, 150, 300, 0) == 1);
+    CHECK(!s.On());
+    // Off, no copies are built: the cost holds its last measure, the gain keeps being measured
+    // (the fence's wait). A larger wait turns it back on after the hold.
+    CHECK(FeedSteps(s, StepSnapshot::kHoldSteps + 200, 1500, 0, 0) == 1);
+    CHECK(s.On());
+    CHECK(s.CostUs() == 300);
+}
+
+UNIT_TEST(ext_render_pipe_step_snapshot_rule_off_when_the_cap_sleeps_the_wait_away) {
+    StepSnapshot s;
+    // The desktop at the 60 fps cap: every Frame steps, the 0.8 ms wait is followed by 9 ms of
+    // sleep: removing it only lengthens the sleep.
+    CHECK(FeedSteps(s, 1000, 800, 200, 9000) == 1);
+    CHECK(!s.On());
+    // A weak CPU at the cap: 0.4 ms of sleep left, a 1.5 ms wait: worth the copy.
+    StepSnapshot w;
+    CHECK(FeedSteps(w, 1000, 1500, 300, 400) == 0);
+    CHECK(w.On());
+}
+
+UNIT_TEST(ext_render_pipe_step_snapshot_rule_ignores_an_absorbed_copy) {
+    StepSnapshot s;
+    // Speed 1: 0.3 ms of steps, a 0.25 ms copy the hand-off's wait absorbs.
+    for (int i = 0; i < 1000; ++i) {
+        s.Copy(250, true);
+        CHECK(!s.Step(300));
+    }
+    CHECK(s.On());
+    CHECK(s.CostUs() == 0);
+    // The same copy with no wait behind it does not pay.
+    CHECK(FeedSteps(s, 1000, 300, 250, 0) == 1);
+    CHECK(!s.On());
+}
+
+UNIT_TEST(ext_render_pipe_step_snapshot_rule_off_behind_a_limiter) {
+    // A GPU's own pace is not a hold; a limiter's milliseconds inside Present are.
+    CHECK(StepSnapshot::HeldBack(300) == 0);
+    CHECK(StepSnapshot::HeldBack(StepSnapshot::kPacedUs) == 0);
+    CHECK(StepSnapshot::HeldBack(6000) == 6000 - StepSnapshot::kPacedUs);
+    StepSnapshot s;
+    CHECK(FeedSteps(s, 1000, 800, 200, StepSnapshot::HeldBack(6000)) == 1);
+    CHECK(!s.On());
+}
+
+// The claim returns once BeginCommands only waits (NoteBeginWaits), before it returned; the next
+// job starts unread again.
+UNIT_TEST(ext_render_pipe_handoff_claim_returns_at_the_begins_wait) {
+    Handoff h;
+    std::atomic<bool> claimed{false};
+    std::atomic<bool> begun{false};
+    std::thread t([&] {
+        int job = 0;
+        while (h.WaitJob()) {
+            ++job;
+            if (job == 1) {
+                h.NoteBeginWaits();
+                while (!claimed.load()) std::this_thread::yield();   // the GPU's wait: outlasts the claim
+            } else {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            begun.store(true);
+            h.NoteBegun();
+            while (!claimed.load()) std::this_thread::yield();
+            if (!h.PassGate()) h.WaitGate();
+            h.Done();
+        }
+    });
+    h.Publish();
+    CHECK(h.ClaimSteps());
+    CHECK(!begun.load());              // the steps start while BeginCommands still waits
+    CHECK(h.BegunUs() == 0);
+    claimed.store(true);
+    h.OpenGate();
+    h.WaitIdle();
+    claimed.store(false);
+    begun.store(false);
+    h.Publish();
+    CHECK(h.ClaimSteps());
+    CHECK(begun.load());               // no NoteBeginWaits for this job: BeginCommands returned first
+    claimed.store(true);
+    h.OpenGate();
+    h.WaitIdle();
+    h.Stop();
+    t.join();
+}
+
+UNIT_TEST(ext_render_pipe_step_snapshot_driver_claims_the_predicted_fences) {
+    // A threaded run whose host predicts exactly: the step is due (0 us) at the tail before
+    // every Frame that steps, far away otherwise. Every fence with a packet pending is then
+    // claimed (the steps run beside its pass 2), none is a miss and no copy is wasted.
+    FakeHost host;
+    Driver<FakeHost> driver;
+    Handoff handoff;
+    host.driver = &driver;
+    host.mainId = std::this_thread::get_id();
+    host.threaded = true;
+    host.honourSnapshot = true;
+    host.holdPassTwo = true;
+    driver.Attach(&handoff);
+    std::thread render([&] { driver.WorkerLoop(host); });
+    // Fewer steps than the rule's hold: the fake's copies cost nothing and its waits are tiny, so
+    // the rule's own measure is not what this test is about (the StepSnapshot tests above are).
+    // Fewer Frames than the governor's and the early wait's, which would take the prediction's place.
+    std::mt19937 rng(20261119u);
+    const int frames = kNoSwitchFrames;
+    std::vector<bool> steps(frames + 1);
+    int stepCount = 0;
+    for (int i = 0; i <= frames; ++i) {
+        steps[i] = stepCount < StepSnapshot::kHoldSteps - 5 && (rng() % 6) == 0;
+        if (steps[i]) ++stepCount;
+    }
+    Counters sum;
+    int fencesPending = 0;
+    for (int frame = 0; frame < frames; ++frame) {
+        if (steps[frame]) {
+            if (driver.State().Pending()) ++fencesPending;
+            driver.BeforeSteps(host);
+            for (int i = 0; i < 64; ++i)
+                if (host.drawingUi.load()) ++host.errors;   // never the UI half beside a step
+            host.PassTwoMayEnd();
+        }
+        host.stepDueUs = steps[frame + 1] ? 0 : 1000000000;
+        CHECK(!driver.Tail(host, Clear()));
+        const Counters c = driver.TakeWindow();
+        sum.stepPredicted += c.stepPredicted;
+        sum.stepHits += c.stepHits;
+        sum.stepRefused += c.stepRefused;
+        sum.stepWasted += c.stepWasted;
+        sum.stepMisses += c.stepMisses;
+        sum.overlapped += c.overlapped;
+        sum.pipelined += c.pipelined;
+    }
+    host.PassTwoMayEnd();   // the last packet may have its copies too, and this tail drains it
+    TailInputs off = Clear();
+    off.want = false;
+    CHECK(driver.Tail(host, off));
+    handoff.Stop();
+    render.join();
+    CHECK(host.errors.load() == 0);
+    CHECK(sum.pipelined == static_cast<uint64_t>(frames));
+    CHECK(fencesPending > 0);
+    CHECK(sum.stepHits == static_cast<uint64_t>(fencesPending));
+    CHECK(sum.stepMisses == 0);
+    CHECK(sum.stepWasted == 0);
+    CHECK(sum.stepRefused == 0);
+    // A claim fails only for an emit already past its gate; the latch keeps every pass 2 short of it.
+    CHECK(sum.overlapped == sum.stepHits);
+    // Predicted once per Frame before a step (the last Frame's prediction is never tested).
+    CHECK(sum.stepPredicted >= sum.stepHits);
+}
+
+UNIT_TEST(ext_render_pipe_step_snapshot_yields_to_the_early_wait) {
+    // Every Frame steps and every step is predicted. Unpaced, the packets take the copies; once a
+    // limiter opened the early wait's gate none does, and every Frame waits for its own emit.
+    FakeHost host;
+    Driver<FakeHost> driver;
+    Handoff handoff;
+    host.driver = &driver;
+    host.mainId = std::this_thread::get_id();
+    host.threaded = true;
+    host.honourSnapshot = true;
+    host.stepDueUs = 0;
+    driver.Attach(&handoff);
+    std::thread render([&] { driver.WorkerLoop(host); });
+    const auto idleEnd = [&] {   // one Frame; it ended with nothing in flight
+        driver.BeforeSteps(host);
+        driver.Tail(host, Clear());
+        return !driver.State().Pending();
+    };
+    for (int i = 0; i < 20; ++i) CHECK(!idleEnd());
+    CHECK(driver.TakeWindow().stepPredicted == 20);
+    host.presentUs = 4000;   // a limiter holds each Present for 4 ms
+    // The joined waits count as the pace's: in time the rule is off by itself too.
+    CHECK(RunUntilSteady([&] { return idleEnd() && !driver.TakeWindow().stepOn; }));
+    driver.TakeWindow();
+    for (int i = 0; i < 20; ++i) CHECK(idleEnd());
+    const Counters c = driver.TakeWindow();
+    CHECK(c.stepPredicted == 0);
+    CHECK(c.overlapped == 0);
+    CHECK(!c.stepOn);
+    TailInputs off = Clear();
+    off.want = false;
+    CHECK(driver.Tail(host, off));
+    handoff.Stop();
+    render.join();
+    CHECK(host.errors.load() == 0);
+}
+
+UNIT_TEST(ext_render_pipe_step_snapshot_driver_counts_false_hits_and_misses) {
+    // A host that always says "due" on Frames that never step wastes every copy; one that never
+    // says it misses every fence. Neither changes what the fence guarantees.
+    for (int mode = 0; mode < 2; ++mode) {
+        FakeHost host;
+        Driver<FakeHost> driver;
+        Handoff handoff;
+        host.driver = &driver;
+        host.mainId = std::this_thread::get_id();
+        host.threaded = true;
+        host.honourSnapshot = true;
+        host.stepDueUs = mode == 0 ? 0 : 1000000000;
+        driver.Attach(&handoff);
+        std::thread render([&] { driver.WorkerLoop(host); });
+        Counters sum;
+        constexpr int kFrames = kNoSwitchFrames / 4 * 4;   // no other rule asks for copies or stops the asking
+        for (int frame = 0; frame < kFrames; ++frame) {
+            const bool stepsNow = mode == 1 && frame % 4 == 3;
+            if (stepsNow) {
+                driver.BeforeSteps(host);
+                CHECK(!driver.Overlapping());
+                CHECK(!driver.State().Pending());
+            }
+            CHECK(!driver.Tail(host, Clear()));
+            const Counters c = driver.TakeWindow();
+            sum.stepWasted += c.stepWasted;
+            sum.stepMisses += c.stepMisses;
+            sum.stepHits += c.stepHits;
+            sum.stepPredicted += c.stepPredicted;
+        }
+        TailInputs off = Clear();
+        off.want = false;
+        CHECK(driver.Tail(host, off));
+        handoff.Stop();
+        render.join();
+        CHECK(host.errors.load() == 0);
+        CHECK(sum.stepHits == 0);
+        if (mode == 0) {
+            CHECK(sum.stepPredicted == kFrames);
+            CHECK(sum.stepWasted == kFrames - 1);   // the last one's Frame never ran
+            CHECK(sum.stepMisses == 0);
+        } else {
+            CHECK(sum.stepPredicted == 0);
+            CHECK(sum.stepMisses == kFrames / 4);
+            CHECK(sum.stepWasted == 0);
         }
     }
 }

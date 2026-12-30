@@ -2148,6 +2148,23 @@ void EmitRow(GameUpdateLoop* gul, int frame) {
                          per(rp.tlJobUs, rp.tlJobs), per(rp.tlBeginUs, rp.tlJobs), per(rp.tlTailUs, rp.tlJobs),
                          per(rp.tlIdleUs, rp.tlJobs), per(rp.tlGpuUs, rp.tlGpuN),
                          static_cast<unsigned long long>(rp.tlGpuN));
+            // STEP_SNAPSHOT (step_snapshot.h): the copies for the packet before a step, the rule's
+            // state and smoothed measures at the window's end, and the snapshot's size per copy.
+            std::fprintf(stderr, "[Stress::stepsnap] rule=%s switches=%llu predicted=%llu hits=%llu refused=%llu "
+                                 "wasted=%llu misses=%llu | per step: gain=%lldus cost=%lldus idle=%lldus "
+                                 "span=%lldus | copy=%.3fms %lluKB/copy | claimed steps: wait before=%.3fms "
+                                 "after=%.3fms\n",
+                         rp.stepOn ? "on" : "off", static_cast<unsigned long long>(rp.stepSwitches),
+                         static_cast<unsigned long long>(rp.stepPredicted),
+                         static_cast<unsigned long long>(rp.stepHits),
+                         static_cast<unsigned long long>(rp.stepRefused),
+                         static_cast<unsigned long long>(rp.stepWasted),
+                         static_cast<unsigned long long>(rp.stepMisses),
+                         static_cast<long long>(rp.stepGainUs), static_cast<long long>(rp.stepCostUs),
+                         static_cast<long long>(rp.stepIdleUs), static_cast<long long>(rp.stepSpanUs),
+                         rp.snapshots > 0 ? static_cast<double>(rp.snapshotUs) / 1000.0 / static_cast<double>(rp.snapshots) : 0.0,
+                         static_cast<unsigned long long>(rp.snapshots > 0 ? rp.snapshotKB / rp.snapshots : 0),
+                         per(rp.tlClaimUs, rp.overlapped), per(rp.tlGateUs, rp.overlapped));
         }
     }
     // SMOOTHREPLAY: ext.render_pipe's replayed frames, printed while a claim had the display clock on.

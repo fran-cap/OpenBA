@@ -64,7 +64,9 @@
 //            BeginCommands reads live device state a step writes (the message
 //            pump's SizeWindow, the options apply: Device::settingsChanged and the
 //            back-buffer size), and a set flag makes it resize the swap chain and
-//            the window from the render thread; no step runs before it returned. main, the steps over: OpenGate locks;
+//            the window from the render thread; no step runs before it returned, or
+//            before it said it read all of that and only waits for the GPU or the
+//            display (NoteBeginWaits; the Vulkan backend does). main, the steps over: OpenGate locks;
 //            gate = true; notify. render: WaitGate locks, waits for gate, marks
 //            itself past it -> every step write happens-before the rest of the
 //            job, and no step runs beside it. WaitIdle opens it first: a main
@@ -119,6 +121,7 @@ public:
             _passed = false;
             _parkedUs = 0;
             _begunUs.store(0, std::memory_order_relaxed);
+            _stateRead = false;
             _busy.store(true, std::memory_order_relaxed);
             _released.store(false, std::memory_order_relaxed);
             _publishedUs = SteadyUs();   // OVERLAP: the render thread's wake latency starts here
@@ -126,14 +129,14 @@ public:
         _work.notify_one();
     }
 
-    // P13_OVERLAP: steps are about to run beside the job. Waits until its BeginCommands returned
-    // (review F-158: that op reads device state the steps write). True: it had not reached its
+    // P13_OVERLAP: steps are about to run beside the job. Waits until its BeginCommands read the
+    // device state the steps write (NoteBeginWaits) or returned (review F-158). True: it had not reached its
     // gate and now waits there until OpenGate. False: it is past its gate (or done) -- keep the
     // fence.
     bool ClaimSteps() {
         Sys::MutexLock lk(_m);
         MainWait(lk, [this]() REQUIRES(_m) {
-            return _begunUs.load(std::memory_order_relaxed) != 0 || _passed ||
+            return _stateRead || _begunUs.load(std::memory_order_relaxed) != 0 || _passed ||
                    !_busy.load(std::memory_order_acquire);
         });
         if (_passed || !_busy.load(std::memory_order_acquire)) return false;
@@ -142,7 +145,8 @@ public:
         return true;
     }
 
-    // The steps the job may have overlapped are over (P13_OVERLAP): let it past its gate.
+    // The steps the job may have overlapped are over (P13_OVERLAP), or the main thread stops inside
+    // one until the job's frame is presented (Device.h _extFrameNeeded): let it past its gate.
     // Returns when the job reached the gate and parked (steady clock, us), 0 when it had not.
     int64_t OpenGate() {
         int64_t parked = 0;
@@ -236,6 +240,17 @@ public:
         Sys::MutexLock lk(_m);
         _work.wait(lk.Native(), [this]() REQUIRES(_m) { return _gate || _stop; });
         _passed = true;
+    }
+
+    // The job's BeginCommands is past every read of device state a step writes, and only waits for
+    // the GPU or the display from here (Device.h _extBeginWaits): a ClaimSteps need not wait for
+    // the rest of it. The governors' stamp stays NoteBegun's.
+    void NoteBeginWaits() {
+        {
+            Sys::MutexLock lk(_m);
+            _stateRead = true;
+        }
+        _idle.notify_one();
     }
 
     // The job's BeginCommands returned: what it waited for until here (a free swap-chain image,
@@ -338,6 +353,7 @@ private:
     bool                    _stop GUARDED_BY(_m)  = false;
     bool                    _gate GUARDED_BY(_m)  = true;     // P13_OVERLAP: false from ClaimSteps to OpenGate
     bool                    _passed GUARDED_BY(_m) = false;   // P13_OVERLAP: the job is past its gate
+    bool                    _stateRead GUARDED_BY(_m) = false; // STEP_SNAPSHOT: NoteBeginWaits ran for this job
     int64_t                 _parkedUs GUARDED_BY(_m) = 0;     // P13_OVERLAP: when it parked at the gate (0: not)
     int64_t                 _claimUs GUARDED_BY(_m) = 0;      // SMOOTHREPLAY: when the steps claimed the gate
     int64_t                 _lastStepUs GUARDED_BY(_m) = 0;   // SMOOTHREPLAY: the last claim .. OpenGate span

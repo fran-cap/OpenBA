@@ -426,6 +426,12 @@ struct EngineOps {
     }
     void BeginFailed() {
         failed = true;
+        // STEP_SNAPSHOT: the steps may have claimed this emit while its begin still waited (Device.h
+        // _extBeginWaits): DrawFailed and the context's reset wait until they are over.
+        if (handoff != nullptr && !handoff->PassGate()) {
+            PinReadsOver();   // nothing is drawn: a step's free need not wait
+            handoff->WaitGate();
+        }
         loop._currentLoop->DrawFailed();
         Video::Context* c = loop._context;
         loop._contextDirty = 0;
@@ -705,6 +711,18 @@ struct SnapshotCounters {
 SnapshotCounters g_snapshot;
 Handoff*         g_handoff = nullptr;   // non-null: the render thread is up
 
+// Video::Device::_extBeginWaits while the render thread is up: the emit's BeginCommands only waits
+// for the GPU or the display from here. A main-thread begin (a faithful frame) runs with no job.
+void NoteBeginWaits() {
+    if (g_handoff != nullptr && g_handoff->Busy()) g_handoff->NoteBeginWaits();
+}
+
+// Video::Device::_extFrameNeeded while the render thread is up: the main thread, inside a step, is about
+// to wait until the open frame is presented. The step is stopped there, so the parked emit may go on.
+void FrameNeeded() {
+    if (g_handoff != nullptr) g_handoff->OpenGate();
+}
+
 // The first refusals, by reason, once each (a type name or a rule).
 void NoteRefusal(const char* why) {
     static const char* s_said[8] = {};
@@ -730,6 +748,15 @@ struct EngineHost {
     bool            verify = false;
 
     int32_t ContextFrameIndex() { return loop->_context->_frameIndex; }
+
+    // STEP_SNAPSHOT: how long until MainLoop::Frame's accumulator reaches one fixed step, from now
+    // (us; <= 0: overdue). Frame adds the time since its start (_startTicks) to the accumulator at
+    // the next Frame's top; both are in System::Timer ticks (one epoch, mainloop_run.cpp).
+    int64_t StepDueUs() {
+        const int64_t sinceTicks = System::Timer::CurrentTimeTicks() - loop->_startTicks;
+        const int64_t dueTicks = loop->_deltaTime._ticks - (loop->_accumulator + sinceTicks);
+        return static_cast<int64_t>(static_cast<double>(dueTicks) * System::Timer::_secondsPerTick * 1e6);
+    }
 
     void MainHalf(Packet& next, const TailPlan& plan) {
         GameUpdateLoop& g = *game;
@@ -760,6 +787,7 @@ struct EngineHost {
         if (!s.ok) {
             ++g_snapshot.refused;
             NoteRefusal(s.refused);
+            next.copyUs = us;   // STEP_SNAPSHOT: a refused copy cost the main thread too (overlap stays false)
             return;
         }
         ++g_snapshot.built;
@@ -933,6 +961,8 @@ void Uninstall() {
     RemovePin();   // P13_OVERLAP 2.8: ~EdgeMesh runs retail's body alone again
     UiLayerRemove(); // SMOOTHREPLAY: the render thread is joined; the record and its two seams are gone
     Video::Device::_extLockWaiters = nullptr;   // SMOOTHREPLAY: Device::Lock is retail's alone again
+    Video::Device::_extBeginWaits = nullptr;    // STEP_SNAPSHOT
+    Video::Device::_extFrameNeeded = nullptr;   // P13_OVERLAP: no gate any more
     Graphics::MeshInstance::_extInstancedState = nullptr;
     FreeSnapshots();
     delete g_second;
@@ -985,6 +1015,8 @@ void Sync() {
             InstallPin();   // P13_OVERLAP 2.8: only the render thread's emit overlaps a step
             UiLayerInstall();   // SMOOTHREPLAY: a material's free drops the recorded interface that names it
             Video::Device::_extLockWaiters = &g_lockWaiters;   // SMOOTHREPLAY: the replayed frames yield the device lock
+            Video::Device::_extBeginWaits = &NoteBeginWaits;   // STEP_SNAPSHOT: the claimed steps start at the begin's wait
+            Video::Device::_extFrameNeeded = &FrameNeeded;     // P13_OVERLAP: the trip to the background opens the gate
             std::fprintf(stderr, "[RenderPipe] render thread up (%d physical cores)\n", physical);
             std::fflush(stderr);
         } else {
