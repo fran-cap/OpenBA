@@ -42,6 +42,17 @@ StringTable resource
 		{ String _name = "ExtensionsStateLockedOn";			String _text = "Disabled for this game, enabled from the next"; }
 		{ String _name = "ExtensionsStateLockedOff";		String _text = "Enabled for this game, disabled from the next"; }
 
+		// ext.large_pages' own state line, and its toggle's tool tip when it is not in effect (src/ext/large_pages)
+		{ String _name = "LargePagesStateOnNext";			String _text = "Enabled from the next start"; }
+		{ String _name = "LargePagesStateOffNext";			String _text = "Disabled from the next start"; }
+		{ String _name = "LargePagesStateActive";			String _text = "Enabled, in effect"; }
+		{ String _name = "LargePagesStateNoPermission";		String _text = "Not in effect: no permission"; }
+		{ String _name = "LargePagesStateUnsupported";		String _text = "Not in effect: not supported"; }
+		{ String _name = "LargePagesStateNoneFree";			String _text = "Not in effect: none available"; }
+		{ String _name = "LargePagesTipNoPermission";		String _text = "This Windows account does not have the 'Lock pages in memory' right. The game does not ask for it and runs as if this were off."; }
+		{ String _name = "LargePagesTipUnsupported";		String _text = "This system has no large pages the game can use, or has them switched off. The game runs as if this were off."; }
+		{ String _name = "LargePagesTipNoneFree";			String _text = "The system had no large pages to give when the game started. A restart of the computer can free some."; }
+
 		// the in-game extension window (ExtensionsWindow.rsc) and ext.restricted_foods's page in it (RestrictedFoodsPage.rsc)
 		{ String _name = "ExtensionsWindowTitle";	String _text = "Game extensions"; }
 		{ String _name = "ExtensionsWindowTip";		String _text = "Game extensions: the pages of the extensions active in this town."; }

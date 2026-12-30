@@ -259,6 +259,8 @@ void Step(CharacterComponent* self, MoveTo* mv, int curCell) {
     // push in between does not touch what Place reads). Without it: the class B grid lag.
     if constexpr (kPlace)
         GameUpdateLoop::_singleton->m_characterGrid->Place(self->characterIndex);
+    else
+        CharacterGrid::NoteUnplaced(self->characterIndex, p.x, p.y, p.z);   // [GRIDPOS] the query's copy
 }
 
 // ---- the shadows (BANISHED_STRESS_COMPPROF=4) -------------------------------------------
@@ -320,6 +322,8 @@ bool TickShadow(CharacterComponent* self, const System::Time* time) {
     // left the grid alone: batchCell stays the last real Place's cell.
     if constexpr (kPlace) batchCell = GridCell(self->characterIndex);
     const Fields batched = Read(self, model, mv);
+    // [GRIDPOS] the position the step left with the grid, before the real tick's Place replaces it.
+    StressHarness_Verify("GridPosStep", CharacterGrid::PositionMatches(self->characterIndex, batched.pos), 0);
     Write(self, model, mv, before);
     const int32_t cur0 = self->actionStack.current;
     self->Tick(time);

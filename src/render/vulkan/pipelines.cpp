@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <iterator>
 #include <mutex>
 #include <sstream>
 #include <thread>
@@ -392,6 +393,32 @@ uint8_t LinkedFlag(const ShaderEntry* vs, const ShaderEntry* ps) {
     if (!ps) return 0;
     if (!Shaders::StagesCompatible(vs->reflection, ps->reflection)) return 1;
     return (Vulkan11Path() && OutputsWider(vs->reflection, ps->reflection)) ? 1 : 0;
+}
+
+// What ResolvePipeline asks of a (vertex, pixel) pair: a function of the two reflections, which the shader
+// hashes name, and of what PipelinesStartup chose. Kept per pair until PipelinesShutdown (the recording
+// thread's, as ResolvePipeline is): asked again, it builds two interpolant maps at every pipeline change.
+struct PairAnswer {
+    uint64_t vs = 0;   // ShaderHash; both 0: an empty slot
+    uint64_t ps = 0;
+    const PairLayout* pair = nullptr;   // null: the one-layout path
+    uint8_t linked = 0;
+};
+constexpr int kPairAnswerBits = 9;
+PairAnswer g_pairAnswers[1 << kPairAnswerBits];
+
+const PairAnswer& AnswerFor(const ShaderEntry* vs, const ShaderEntry* ps) {
+    const std::pair<uint64_t, uint64_t> key(vs->hash, ps ? ps->hash : 0);
+    const uint64_t spread = uint64_t{ PairHash{}(key) } * 0x9E3779B97F4A7C15ull;
+    PairAnswer& a = g_pairAnswers[spread >> (64 - kPairAnswerBits)];
+    if (a.vs == key.first && a.ps == key.second && (a.vs | a.ps) != 0) return a;
+    a.linked = LinkedFlag(vs, ps);
+    a.pair = g_push ? PairLayoutFor(vs->reflection, ps ? &ps->reflection : nullptr) : nullptr;
+    // A layout that could not be made is asked for again at the next draw, as without the table.
+    const bool keep = !g_push || a.pair != nullptr;
+    a.vs = keep ? key.first : 0;
+    a.ps = keep ? key.second : 0;
+    return a;
 }
 
 // The pair's linked pixel module (pipelines.h): converted once per (vertex, pixel) pair.
@@ -966,6 +993,7 @@ void PipelinesShutdown() {
     g_cache = VK_NULL_HANDLE;
     if (g_pipelineLayout) vkDestroyPipelineLayout(LiveDevice(), g_pipelineLayout, nullptr);
     g_pipelineLayout = VK_NULL_HANDLE;
+    std::fill(std::begin(g_pairAnswers), std::end(g_pairAnswers), PairAnswer{});   // they point into g_pushLayouts
     {
         std::lock_guard<std::mutex> guard(g_pushLock);
         for (auto& kv : g_pushLayouts) {
@@ -1126,8 +1154,9 @@ uint64_t InternLayout(const LayoutElement* elements, size_t count) {
 // ---- pipelines ---------------------------------------------------------------------------------------
 
 VkPipeline ResolvePipeline(PipelineKey& key, const ShaderEntry* vs, const ShaderEntry* ps, const PairLayout** pair) {
-    key.linked = LinkedFlag(vs, ps);
-    *pair = g_push ? PairLayoutFor(vs->reflection, ps ? &ps->reflection : nullptr) : nullptr;
+    const PairAnswer& answer = AnswerFor(vs, ps);
+    key.linked = answer.linked;
+    *pair = answer.pair;
     {
         std::lock_guard<std::mutex> guard(g_pipelineLock);
         auto it = g_pipelines.find(key);

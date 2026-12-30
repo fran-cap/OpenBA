@@ -81,6 +81,7 @@ extern "C" void BootState_MarkQuitting();
 #include "ext/registry.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/EXTSCAFFOLD.md): Ext::InitFromSettings
 #include "ext/load_progress/load_progress.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/LOADPROGRESS.md): BootBegin
 #include "ext/render_backend/render_backend.h"   // EXT SEAM (NOT RETAIL): Ext::RenderBackend::SaveFallback
+#include "ext/large_pages/large_pages.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/LARGEPAGES.md): Ext::LargePages::Boot
 #include "render_backend.h"   // Render::BackendId / ActiveBackend, for the line below
 #include "crash_report.h"     // NOT RETAIL (src/diag): CrashReport::NoteRunDetail
 #include "ext/map_preview/map_preview_gen.h"   // EXT SEAM (NOT RETAIL, MAPPREVIEW.md): WaitForWorker
@@ -326,6 +327,9 @@ int RunGameMain(void* platformHandle, const char* cmdLine) {
     // realloc-and-copy, every multi-range scan) never executes, and 12.75M
     // shadow-verified operations said nothing about it (WAVE9_LANE_E2.md 5.1).
     const unsigned arenaMB = 0x200;
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/LARGEPAGES.md): ext.large_pages asks for its pages
+    // before Startup's first statement reserves the arena. Row off: settings.cfg is read, nothing else.
+    Ext::LargePages::Boot(cmdLine);
     printf("[GameMain] Engine::Startup(cmdLine=%p, %u, 0, false)...\n", (void*)cmdLine, arenaMB);
     ok = eng->Startup(cmdLine, arenaMB, 0, false);
     // Engine::Startup somehow disconnects stdout/stderr from the log files

@@ -857,6 +857,15 @@ const Entry kEntries[] = {
       "Keeps recently freed memory ready instead of handing it back to the system and asking for it "
       "again, so large mod sets load faster. Same game data. Takes effect at the next start.",
       0, [](State& s) -> bool& { return s.ext.heap_slack; } },
+    // LARGEPAGES (docs/extensions/handins/LARGEPAGES.md): the engine heap on 2 MB pages, where the system
+    // gives them (Platform::LargePages). Same blocks, addresses within the heap and bytes; no sim effect,
+    // nothing saved. Asked for before Engine::Startup reserves the heap (next start). OFF by default (the
+    // user's ruling): it depends on the system, and on Windows it holds 192 MB that cannot be paged out.
+    { "large_pages", Tier::Extension, Class::A, false,
+      "Large memory pages",
+      "Keeps the game's memory in 2 MB pages where the system allows it: a busy town runs a little faster. "
+      "On Windows it needs the \"Lock pages in memory\" right and holds 192 MB. Takes effect at the next start.",
+      0, [](State& s) -> bool& { return s.ext.large_pages; } },
     // NOFOG (docs/extensions/handins/NOFOG.md): the fog is pushed back on the finished lighting each frame,
     // as far as ext.fog_distance says (100: taken off), so the far map stays clear when the
     // camera is zoomed out. The Enhanced tab's "Fog distance" slider sets both (0 = this row off). Class A: a

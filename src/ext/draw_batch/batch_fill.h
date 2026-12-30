@@ -176,5 +176,36 @@ int32_t WriteParticles(const Record* records, int32_t count, float alpha, float 
     return 4 * count;
 }
 
+// WriteParticles through a block on the stack, copied out front to back: the same bytes. For ARM64
+// only: an Adreno 640's mapped buffer behaves as uncached whatever its memory type says, and there this
+// is 2.4 times faster; into an x86 desktop's write-combined memory it is 3.6 times slower.
+#if defined(__aarch64__)
+constexpr bool kParticleBlocks = true;
+#else
+constexpr bool kParticleBlocks = false;
+#endif
+
+template <class Record>
+int32_t WriteParticlesInBlocks(const Record* records, int32_t count, float alpha, float slot, uint32_t firstVertex,
+                               uint8_t* vb, uint16_t* ib) {
+    constexpr int32_t kBlock = 8;
+    alignas(64) uint8_t blockVb[kBlock * 4 * sizeof(ParticleVertex)];
+    uint16_t blockIb[kBlock * 6];
+    for (int32_t done = 0; done < count; done += kBlock) {
+        const int32_t left = count - done;
+        const int32_t n = left < kBlock ? left : kBlock;
+        // The walk is backward: the block's particles are the last n of the `left` still to write.
+        WriteParticles(records + (left - n), n, alpha, slot, firstVertex + 4u * static_cast<uint32_t>(done), blockVb,
+                       blockIb);
+        const size_t vertexBytes = static_cast<size_t>(n) * 4 * sizeof(ParticleVertex);
+        const size_t indices     = static_cast<size_t>(n) * 6;
+        std::memcpy(vb, blockVb, vertexBytes);
+        std::memcpy(ib, blockIb, indices * sizeof(uint16_t));
+        vb += vertexBytes;
+        ib += indices;
+    }
+    return 4 * count;
+}
+
 }  // namespace DrawBatch
 }  // namespace Ext

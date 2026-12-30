@@ -44,6 +44,7 @@
 #include "Dialog/MessageDialog.h"
 #include "Dialog/ModDialog.h"   // ModDialog::kRowTint* (the Mods list row colours)
 #include "ext/registry.h"
+#include "ext/large_pages/large_pages.h"   // ext.large_pages: its row says whether it is in effect
 #include "options.h"
 #include "rsc_text_check.h"   // src/diag: the KITFREE cross-check at menu time (NOT RETAIL)
 #include "platform/common/platform_app.h"   // Platform::App::HasGameFilesScreen (ext.phone_menu's menu button, issue #96)
@@ -267,6 +268,14 @@ void ExtensionsDialog::RefreshRow(int index) {
             state = r.pending ? "ExtensionsStateLockedOn" : "ExtensionsStateLockedOff";
         else
             state = r.pending ? "ExtensionsStateLockedEnabled" : "ExtensionsStateLockedDisabled";
+    }
+    // ext.large_pages depends on the system: its row says whether it is in effect, and its toggle's
+    // tool tip why not.
+    Ext::LargePages::RowText own;
+    if (Ext::LargePages::RowTextOf(e.id, r.pending, own)) {
+        state = own.state;
+        const UI::String tip = ExtString(own.tip);
+        if (r.check.Get() != nullptr && tip.IsValid()) r.check->SetToolTip(tip);
     }
     SetTableText(r.state.Get(), state);
 

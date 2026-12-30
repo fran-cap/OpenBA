@@ -23,6 +23,7 @@
 #include <cstdint>
 #include "Object/factory_registration.h"
 #include "Component/ModelComponent.h"   // ModelComponent::TypeId (scoped find)
+#include "Component/CharacterGrid.h"    // [GRIDPOS] CharacterGrid::PositionWritten
 #include "Component/ModelDescription.h"
 #include <cstdio>
 #include <cstdlib>
@@ -62,6 +63,7 @@
 // B4 PLAYER: a ModelComponent member (every field it touches is the component's).
 void ModelComponent::SetTransformFromYaw(const Math::Vector3* offset, float yawDegrees) {
     transform = Math::Transform::FromYawPitchOffset(yawDegrees, 0.0f, *offset);
+    CharacterGrid::PositionWritten(this);   // [GRIDPOS] port-side: the entity may be a character
     yaw = yawDegrees;
     meshInstance.SetTransform(transform);
 }
