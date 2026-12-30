@@ -217,14 +217,24 @@ struct ReplayHost {
     void FaithfulTail() {}
 };
 
+// The driver's clock, moved only by the test. A sleep cannot stand in for a long step: at Windows'
+// default 15.6 ms timer period a sleep ends on a timer tick, and a 12 ms one measured 2.4 ms.
+struct ManualClock {
+    static inline std::atomic<int64_t> now{0};   // the render thread reads it too
+    static int64_t NowUs() { return now.load(); }
+    static void Set(int64_t us) { now.store(us); }
+    static void Advance(int64_t us) { now.fetch_add(us); }
+};
+
 }  // namespace
 
 // The copies are taken for the replayed frames only while the replay is asked for, a render thread
 // is up and the last steps were long enough for one; the packet says whether the replay is on.
 UNIT_TEST(ext_render_pipe_replay_asks_for_copies_after_a_long_step) {
+    ManualClock::Set(1000000);
     Handoff h;
     ReplayHost host;
-    Ext::RenderPipe::Driver<ReplayHost> driver;
+    Ext::RenderPipe::Driver<ReplayHost, ManualClock> driver;
     driver.Attach(&h);
     std::thread render([&] { driver.WorkerLoop(host); });
 
@@ -239,13 +249,14 @@ UNIT_TEST(ext_render_pipe_replay_asks_for_copies_after_a_long_step) {
 
     // A short step: still no copies.
     driver.BeforeSteps(host);
+    ManualClock::Advance(Ext::RenderPipe::kReplayStepUs - 1);
     driver.Tail(host, in);
     CHECK(!driver.ReplaySnapshot());
 
     // A step longer than kReplayStepUs: the next main half takes them, and keeps taking them on
     // the Frames that do not step.
     driver.BeforeSteps(host);
-    std::this_thread::sleep_for(std::chrono::microseconds(Ext::RenderPipe::kReplayStepUs * 3));
+    ManualClock::Advance(Ext::RenderPipe::kReplayStepUs * 3);
     driver.Tail(host, in);
     CHECK(driver.ReplaySnapshot());
     CHECK(host.sawSnapshot);
@@ -293,12 +304,13 @@ UNIT_TEST(ext_render_pipe_replay_gpu_plan_queues_frames_behind_each_other) {
 
 // Sequential (no render thread): the replay is never on.
 UNIT_TEST(ext_render_pipe_replay_is_off_without_a_render_thread) {
+    ManualClock::Set(1000000);
     ReplayHost host;
-    Ext::RenderPipe::Driver<ReplayHost> driver;
+    Ext::RenderPipe::Driver<ReplayHost, ManualClock> driver;
     Ext::RenderPipe::TailInputs in;
     in.replay = true;
     driver.BeforeSteps(host);
-    std::this_thread::sleep_for(std::chrono::microseconds(Ext::RenderPipe::kReplayStepUs * 3));
+    ManualClock::Advance(Ext::RenderPipe::kReplayStepUs * 3);
     driver.Tail(host, in);
     CHECK(!driver.ReplaySnapshot());
     CHECK(!host.sawSnapshot);
