@@ -311,6 +311,27 @@ struct FakeHost {
     // never predicts a step, and the runs above see no packet asked for copies by it.
     int64_t stepDueUs = 1000000000;
     bool    honourSnapshot = false;   // a packet asked for copies gets them (threaded)
+    // The claim's latch. With `holdPassTwo` the pass 2 of a packet with a snapshot does not end before
+    // the main thread is past its chance to claim it: the test calls PassTwoMayEnd after BeforeSteps
+    // (and before a tail that drains), MainHalf before the hand-off's wait. Without it a render thread
+    // that runs ahead (one core, an optimised build) is past its gate before every claim. Bounded: a
+    // main thread that never says so is an error, once, not a hang.
+    bool             holdPassTwo = false;
+    bool             holdFailed  = false;   // the render thread's: the bound passed, no more holds
+    std::atomic<int> passTwoMayEnd{0};      // the last emit whose pass 2 may end
+    void PassTwoMayEnd() { passTwoMayEnd.store(publishes); }
+    void HoldPassTwo(int emit) {
+        if (holdFailed) return;
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (passTwoMayEnd.load() < emit) {
+            if (std::chrono::steady_clock::now() > until) {
+                holdFailed = true;
+                ++errors;
+                return;
+            }
+            std::this_thread::yield();
+        }
+    }
     int64_t StepDueUs() {
         if (std::this_thread::get_id() != mainId) ++errors;
         return stepDueUs;
@@ -327,6 +348,7 @@ struct FakeHost {
         next.shaderDetail = presentUs;
         next.overlap = threaded && overlapEvery > 0 && rngOverlap() % static_cast<unsigned>(overlapEvery) == 0;
         if (honourSnapshot) next.overlap = threaded && next.snapshot;   // STEP_SNAPSHOT
+        PassTwoMayEnd();   // the hand-off's wait is next: no claim of the pending packet can follow
         // Pass 1 takes a while; the emit of the pending packet runs meanwhile.
         for (volatile int i = 0, n = static_cast<int>(rngMain() % 64); i < n; i = i + 1) {}
     }
@@ -350,7 +372,9 @@ struct FakeHost {
         passTwo.store(true);
         const int seamAtPassTwo = seam.load();
         for (volatile int i = 0, k = (n * 37) % 97; i < k; i = i + 1) {}
-        if (p.overlap) {
+        if (p.overlap && holdPassTwo) {
+            HoldPassTwo(n);
+        } else if (p.overlap) {
             // A pass 2 long enough for a claim made at BeginCommands to land before the gate
             // (review F-158: the steps wait for BeginCommands, then the condition variable's wake).
             const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(50);
@@ -772,22 +796,24 @@ UNIT_TEST(ext_render_pipe_threaded_overlap_gate_opened_inside_a_step_presents_th
     host.mainId = std::this_thread::get_id();
     host.threaded = true;
     host.overlapEvery = 1;
+    host.holdPassTwo = true;
     driver.Attach(&handoff);
     std::thread render([&] { driver.WorkerLoop(host); });
     int claimed = 0;
     for (int frame = 0; frame < 500; ++frame) {
         CHECK(!driver.Tail(host, Clear()));
         driver.BeforeSteps(host);
+        host.PassTwoMayEnd();
         if (!driver.Overlapping()) continue;
         ++claimed;
         std::this_thread::sleep_for(std::chrono::microseconds(100));
         CHECK(handoff.Busy());   // in its pass 2 or parked: it cannot end by itself
         handoff.OpenGate();
-        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (handoff.Busy() && std::chrono::steady_clock::now() < until) std::this_thread::yield();
         CHECK(!handoff.Busy());
     }
-    CHECK(claimed > 0);
+    CHECK(claimed == 500);   // the latch: every emit is still short of its gate
     TailInputs off = Clear();
     off.want = false;
     CHECK(driver.Tail(host, off));
@@ -920,6 +946,24 @@ UNIT_TEST(ext_render_pipe_cap_lead_follows_the_longest_recent_frame) {
     CHECK(lead.Us() >= 2500 && lead.Us() < 2510);
 }
 
+// The driver's rules measure real time, and a preempted thread is milliseconds of "wait" to them. No
+// rule switches in its first Frames, though: a run shorter than every hold sees none, whatever the
+// scheduler does.
+namespace {
+constexpr int kNoSwitchFrames = 110;
+static_assert(kNoSwitchFrames < Ext::RenderPipe::EarlyWait::kHoldFrames);
+static_assert(kNoSwitchFrames < Ext::RenderPipe::OverlapGovernor::kHoldFrames);
+
+// Runs Frames until `reached` held for 20 in a row; how long that takes is the scheduler's. False:
+// not within 5000.
+template <class Frame>
+bool RunUntilSteady(Frame reached) {
+    int row = 0;
+    for (int i = 0; i < 5000 && row < 20; ++i) row = reached() ? row + 1 : 0;
+    return row == 20;
+}
+}  // namespace
+
 UNIT_TEST(ext_render_pipe_threaded_paced_frame_waits_before_the_next_one) {
     FakeHost host;
     Driver<FakeHost> driver;
@@ -929,33 +973,31 @@ UNIT_TEST(ext_render_pipe_threaded_paced_frame_waits_before_the_next_one) {
     host.threaded = true;
     driver.Attach(&handoff);
     std::thread render([&] { driver.WorkerLoop(host); });
-    const auto frames = [&](int n) {
-        int idleEnds = 0;   // Frames that ended with nothing in flight
-        for (int i = 0; i < n; ++i) {
-            if (i % 3 == 0) driver.BeforeSteps(host);
-            driver.Tail(host, Clear());
-            if (!driver.State().Pending()) {
-                CHECK(!handoff.Busy());
-                ++idleEnds;
-            }
-        }
-        return idleEnds;
+    int total = 0;
+    const auto idleEnd = [&] {   // one Frame; it ended with nothing in flight
+        if (total++ % 3 == 0) driver.BeforeSteps(host);
+        driver.Tail(host, Clear());
+        if (driver.State().Pending()) return false;
+        CHECK(!handoff.Busy());
+        return true;
     };
-    CHECK(frames(300) == 0);       // unpaced: every packet is left in flight
+    int idleEnds = 0;
+    for (int i = 0; i < kNoSwitchFrames; ++i) idleEnds += idleEnd() ? 1 : 0;
+    CHECK(idleEnds == 0);          // unpaced: every packet is left in flight
     host.presentUs = 4000;         // a limiter holds each Present for 4 ms
-    CHECK(frames(200) > 0);
-    CHECK(frames(20) == 20);
+    CHECK(RunUntilSteady(idleEnd));
+    // It stays so: a Frame that starts when the present is done keeps the whole hold as its slack.
+    for (int i = 0; i < 20; ++i) CHECK(idleEnd());
     host.presentUs = 0;            // it is gone: the overlap comes back
-    frames(300);
-    CHECK(frames(20) == 0);
+    CHECK(RunUntilSteady([&] { return !idleEnd(); }));
     TailInputs off = Clear();
     off.want = false;
     CHECK(driver.Tail(host, off));
     handoff.Stop();
     render.join();
     CHECK(host.errors.load() == 0);
-    CHECK(host.emits.load() == 840);
-    CHECK(host.caps == 840);       // the cap, once per Frame
+    CHECK(host.emits.load() == total);
+    CHECK(host.caps == total);     // the cap, once per Frame
 }
 
 // ---- the overlap governor (overlap_governor.h) -----------------------------
@@ -1193,12 +1235,14 @@ UNIT_TEST(ext_render_pipe_step_snapshot_driver_claims_the_predicted_fences) {
     host.mainId = std::this_thread::get_id();
     host.threaded = true;
     host.honourSnapshot = true;
+    host.holdPassTwo = true;
     driver.Attach(&handoff);
     std::thread render([&] { driver.WorkerLoop(host); });
     // Fewer steps than the rule's hold: the fake's copies cost nothing and its waits are tiny, so
     // the rule's own measure is not what this test is about (the StepSnapshot tests above are).
+    // Fewer Frames than the governor's and the early wait's, which would take the prediction's place.
     std::mt19937 rng(20261119u);
-    const int frames = 300;
+    const int frames = kNoSwitchFrames;
     std::vector<bool> steps(frames + 1);
     int stepCount = 0;
     for (int i = 0; i <= frames; ++i) {
@@ -1213,6 +1257,7 @@ UNIT_TEST(ext_render_pipe_step_snapshot_driver_claims_the_predicted_fences) {
             driver.BeforeSteps(host);
             for (int i = 0; i < 64; ++i)
                 if (host.drawingUi.load()) ++host.errors;   // never the UI half beside a step
+            host.PassTwoMayEnd();
         }
         host.stepDueUs = steps[frame + 1] ? 0 : 1000000000;
         CHECK(!driver.Tail(host, Clear()));
@@ -1225,6 +1270,7 @@ UNIT_TEST(ext_render_pipe_step_snapshot_driver_claims_the_predicted_fences) {
         sum.overlapped += c.overlapped;
         sum.pipelined += c.pipelined;
     }
+    host.PassTwoMayEnd();   // the last packet may have its copies too, and this tail drains it
     TailInputs off = Clear();
     off.want = false;
     CHECK(driver.Tail(host, off));
@@ -1237,9 +1283,8 @@ UNIT_TEST(ext_render_pipe_step_snapshot_driver_claims_the_predicted_fences) {
     CHECK(sum.stepMisses == 0);
     CHECK(sum.stepWasted == 0);
     CHECK(sum.stepRefused == 0);
-    // A claim fails only for an emit already past its gate; the fake's pass 2 outlasts the claim.
-    CHECK(sum.overlapped <= sum.stepHits);
-    CHECK(sum.overlapped > 0);
+    // A claim fails only for an emit already past its gate; the latch keeps every pass 2 short of it.
+    CHECK(sum.overlapped == sum.stepHits);
     // Predicted once per Frame before a step (the last Frame's prediction is never tested).
     CHECK(sum.stepPredicted >= sum.stepHits);
 }
@@ -1257,25 +1302,22 @@ UNIT_TEST(ext_render_pipe_step_snapshot_yields_to_the_early_wait) {
     host.stepDueUs = 0;
     driver.Attach(&handoff);
     std::thread render([&] { driver.WorkerLoop(host); });
-    const auto frames = [&](int n) {
-        int idleEnds = 0;   // Frames that ended with nothing in flight
-        for (int i = 0; i < n; ++i) {
-            driver.BeforeSteps(host);
-            driver.Tail(host, Clear());
-            if (!driver.State().Pending()) ++idleEnds;
-        }
-        return idleEnds;
+    const auto idleEnd = [&] {   // one Frame; it ended with nothing in flight
+        driver.BeforeSteps(host);
+        driver.Tail(host, Clear());
+        return !driver.State().Pending();
     };
-    CHECK(frames(20) == 0);
+    for (int i = 0; i < 20; ++i) CHECK(!idleEnd());
     CHECK(driver.TakeWindow().stepPredicted == 20);
     host.presentUs = 4000;   // a limiter holds each Present for 4 ms
-    frames(200);
+    // The joined waits count as the pace's: in time the rule is off by itself too.
+    CHECK(RunUntilSteady([&] { return idleEnd() && !driver.TakeWindow().stepOn; }));
     driver.TakeWindow();
-    CHECK(frames(20) == 20);
+    for (int i = 0; i < 20; ++i) CHECK(idleEnd());
     const Counters c = driver.TakeWindow();
     CHECK(c.stepPredicted == 0);
     CHECK(c.overlapped == 0);
-    CHECK(!c.stepOn);        // the joined waits count as the pace's: the rule is off by itself too
+    CHECK(!c.stepOn);
     TailInputs off = Clear();
     off.want = false;
     CHECK(driver.Tail(host, off));
@@ -1299,7 +1341,8 @@ UNIT_TEST(ext_render_pipe_step_snapshot_driver_counts_false_hits_and_misses) {
         driver.Attach(&handoff);
         std::thread render([&] { driver.WorkerLoop(host); });
         Counters sum;
-        for (int frame = 0; frame < 3000; ++frame) {
+        constexpr int kFrames = kNoSwitchFrames / 4 * 4;   // no other rule asks for copies or stops the asking
+        for (int frame = 0; frame < kFrames; ++frame) {
             const bool stepsNow = mode == 1 && frame % 4 == 3;
             if (stepsNow) {
                 driver.BeforeSteps(host);
@@ -1321,12 +1364,12 @@ UNIT_TEST(ext_render_pipe_step_snapshot_driver_counts_false_hits_and_misses) {
         CHECK(host.errors.load() == 0);
         CHECK(sum.stepHits == 0);
         if (mode == 0) {
-            CHECK(sum.stepPredicted == 3000);
-            CHECK(sum.stepWasted == 2999);   // the last one's Frame never ran
+            CHECK(sum.stepPredicted == kFrames);
+            CHECK(sum.stepWasted == kFrames - 1);   // the last one's Frame never ran
             CHECK(sum.stepMisses == 0);
         } else {
             CHECK(sum.stepPredicted == 0);
-            CHECK(sum.stepMisses == 750);
+            CHECK(sum.stepMisses == kFrames / 4);
             CHECK(sum.stepWasted == 0);
         }
     }
