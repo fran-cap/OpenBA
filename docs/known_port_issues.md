@@ -1459,3 +1459,21 @@ for nothing else, so the desktop treated it as a normal window: on KDE Plasma, K
 window system for the fullscreen state once the borderless window is placed, and gives it up before the frame
 comes back. It is SDL's desktop fullscreen: no display mode is set, so the display keeps its mode. Nothing to
 do on Windows, macOS and Android.
+
+## 23. A mod's bog, or any resource whose height range ends on a flat level, was never placed — FIXED
+
+**Where.** `StartTown_SpawnResources` (`src/game/Game/starttown.cpp`), the resource scatter of a new game
+(retail `0x1400a12b0`).
+
+**What.** The scatter refused a cell whose terrain height was equal to the template's `_maxHeight`
+(`h >= max`). A template that asks for flat ground up to a level the terrain is flattened at got no cell at
+all. With The North 7: `Template\NaturalResourceBog.rsc` (height -0.5 to 0, normal 1.0) placed 0, so a map
+had no peat bog and no bog iron, and `Template\NaturalResourceStartingOakBranches.rsc` (height 0 to 0) placed
+0 as well. The vanilla templates lost only the cells exactly on their upper bound.
+
+**Retail.** `0x1400a1931..0x1400a1952` is three `COMISS` + `JA`: a cell is refused when `min > h`, when
+`h > max` or when `maxAngle > normal.z`. Both ends of the height range are inclusive.
+
+**Fix.** The test is `WgCells_ScatterHeightSlopeOk` (`src/game/Game/worldgen_cells.h`), with retail's
+comparisons, and has a unit test. Same map and seed with The North 7, faithful profile: bog 0 before, 7509
+after; the starting oak branches 0 and 0 before, 881 and 840 after.

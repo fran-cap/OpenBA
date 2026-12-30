@@ -5299,7 +5299,8 @@ static int StartTown_SpawnResources(MapGenerator* startConfig, GameUpdateLoop* w
                 float pos[3] = {0,0,0}, tri[3] = {0,0,0};
                 game->GetTerrainPos(pos, in, 0, tri);
                 const float h = pos[2], slope = tri[2];
-                if (h < hMin || h >= hMax || slope < slopeMin) continue;
+                // 0x1400a1931: both ends of the height range are inclusive (worldgen_cells.h)
+                if (!WgCells_ScatterHeightSlopeOk(h, slope, hMin, hMax, slopeMin)) continue;
 
                 // Instantiate, place its model at the tile (Foundation F), register.
                 ComponentEntity* mem = static_cast<ComponentEntity*>(System::MemoryAllocator::MemAlloc(ENTITY_SIZE, 8));
@@ -5366,7 +5367,7 @@ static int StartTown_SpawnResources(MapGenerator* startConfig, GameUpdateLoop* w
         }
         // [WGPAR] one line per pool (the begin / variants lines are folded into it).
         fprintf(stderr, "[startTown::res] [%d] name=\"%.48s\" variants=%d tmpl=%p desc=%p thr=%.3f "
-                "dens=%.3f h[%.2f,%.2f) slope>=%.2f -> %d%s zoneSkips=%d\n",
+                "dens=%.3f h[%.2f,%.2f] slope>=%.2f -> %d%s zoneSkips=%d\n",
                 e, ename, doVariant ? variantCount : 0, tmpl, desc, threshold, density, hMin, hMax,
                 slopeMin, poolSpawned, capped ? " (CAPPED)" : "", zoneSkips);
     }
