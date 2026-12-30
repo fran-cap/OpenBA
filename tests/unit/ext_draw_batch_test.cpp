@@ -238,6 +238,7 @@ namespace {
 
 using Ext::DrawBatch::ParticleVertex;
 using Ext::DrawBatch::WriteParticles;
+using Ext::DrawBatch::WriteParticlesInBlocks;
 
 struct V3 {
     float x, y, z;
@@ -328,6 +329,25 @@ UNIT_TEST(ext_draw_batch_particles_in_a_run_only_move_the_slot_and_the_base) {
     }
     for (size_t k = 0; k < 30; ++k) {
         CHECK_EQ(static_cast<int>(i9[k]), static_cast<int>(i0[k]) + 100);
+    }
+}
+
+UNIT_TEST(ext_draw_batch_particles_in_blocks_are_the_same_bytes) {
+    // WriteParticlesInBlocks (ARM64's path, compiled everywhere) copies out 8 particles at a time: every
+    // count around the block boundary writes WriteParticles' bytes and nothing past them.
+    std::mt19937 rng(17);
+    std::vector<FakeRecord> recs;
+    for (int k = 0; k < 25; ++k) recs.push_back(MakeRecord(rng));
+    for (int count = 0; count <= 25; ++count) {
+        const size_t quads = static_cast<size_t>(count);
+        std::vector<uint8_t> vb((quads + 1) * 4 * sizeof(ParticleVertex), 0xCD);
+        std::vector<uint8_t> wantVb = vb;
+        std::vector<uint16_t> ib((quads + 1) * 6, 0xCDCD);
+        std::vector<uint16_t> wantIb = ib;
+        CHECK_EQ(WriteParticlesInBlocks(recs.data(), count, 0.37f, 3.0f, 40, vb.data(), ib.data()), 4 * count);
+        CHECK_EQ(WriteParticles(recs.data(), count, 0.37f, 3.0f, 40, wantVb.data(), wantIb.data()), 4 * count);
+        CHECK(vb == wantVb);
+        CHECK(ib == wantIb);
     }
 }
 
