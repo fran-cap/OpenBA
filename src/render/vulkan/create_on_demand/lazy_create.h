@@ -86,8 +86,19 @@ void LoadEnd();
 // the row is off or the table is paused; logs the wait when it took a millisecond or more.
 void FinishPrefetches();
 
-// Every slot that reads a companion's object holds one for its whole body: no eviction meanwhile, and
-// the use is stamped. Nothing while the row is off.
+// A context Bind (`made`: its handle's published test): stamps the use and makes the object when it is not
+// made. No gate: a Bind only records the companion, and an eviction after this is what the draw's own Touch
+// answers, inside the gate, before it reads a handle (DrawScope). The gate's two locked operations a Bind
+// were 3% of the emit's own work.
+inline void BindUse(const void* obj, bool made) {
+    ::CreateOnDemand::LazyTable* const t = g_table.load(std::memory_order_relaxed);
+    if (t == nullptr) return;
+    t->Use(obj);
+    if (!made) t->Ensure(obj);
+}
+
+// Every slot that reads a companion's object (the Binds only record it: BindUse) holds one for its whole
+// body: no eviction meanwhile, and the use is stamped. Nothing while the row is off.
 class UseScope {
 public:
     explicit UseScope(const void* obj) : _table(g_table.load(std::memory_order_relaxed)) {

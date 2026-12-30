@@ -53,6 +53,30 @@ inline uint32_t LateDepthFunc(uint32_t func) {
     return func == kFuncLessEqual ? kFuncLess : func;
 }
 
+// A yes / no answer per address, asked once for each of the first kSlots addresses and every time for one
+// past them. It lives on the stack for one OrderOpaque call: kept in thread_locals, every item of the list
+// paid an emulated-TLS call (MinGW GCC) for each lookup.
+template <int kSlots>
+struct AnswerMemo {
+    const void* key[kSlots];
+    bool        answer[kSlots];
+    int         count = 0;
+
+    template <class Ask>
+    bool Get(const void* k, Ask ask) {
+        for (int i = 0; i < count; ++i) {
+            if (key[i] == k) return answer[i];
+        }
+        const bool a = ask();
+        if (count < kSlots) {
+            key[count]    = k;
+            answer[count] = a;
+            ++count;
+        }
+        return a;
+    }
+};
+
 // Moves every item `match` accepts behind every item it rejects, in place, keeping the relative order
 // inside both groups (a stable partition, without an allocation: one rotate per run of matching items,
 // found from the back). Returns the number of items moved. The usual list has one run (the terrain's
