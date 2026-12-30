@@ -281,7 +281,7 @@ void IdemCamera(PlayerController& pc) {
 // ===========================================================================
 void MainHalf(::Engine::MainLoop& loop, GameUpdateLoop& g, Graphics::Renderer& r, float alpha,
               bool renderIdle, bool verify, Packet& p) {
-    FrameLimiter::TickInGame();   // the in-game frame cap, as GameUpdateLoop::Draw's (src/app/frame_limiter.h)
+    // The in-game frame cap (GameUpdateLoop::Draw's first statement) is the caller's: EngineHost::FrameCap.
     StressHarness_DrawBegin();   // [STRESS] render-frame period + the Draw bracket
 
     // Step 1: pause -> alpha 1.0 (no interpolation).
@@ -766,8 +766,10 @@ struct EngineHost {
         next.frameTime       = time;
         next.frameStartTicks = loop->_frameStartTicks;   // this Frame's start (threaded FrameUpdateTime)
         next.stepTicks       = loop->_deltaTime._ticks;  // SMOOTHREPLAY: the display clock's unit
+        // The sequential split emits this packet in the next Frame: the cap sleeps before the main
+        // half, as retail's Draw order has it. Threaded: FrameCap and FrameRest.
+        if (g_handoff == nullptr) FrameLimiter::TickInGame();
         Ext::RenderPipe::MainHalf(*loop, g, *r, alpha, plan.renderIdle, verify, next);
-        next.idleUs = FrameLimiter::LastWaitUs();   // the frame cap's sleep in it (the governor's idle)
         if (verify) {
             next.hash   = HashFrame(*r, g.m_sunLight);
             next.hashed = true;
@@ -874,6 +876,15 @@ struct EngineHost {
         Graphics::MeshInstance::_extInstancedState = next.overlap ? &FrozenInstancedState : nullptr;
         PublishPins(next.overlap, next.slot);   // P13_OVERLAP 2.8: its snapshot's EdgeMeshes go in flight
     }
+
+    // Threaded: the in-game frame cap (src/app/frame_limiter.h), once per Frame as
+    // GameUpdateLoop::Draw's, but after the main half; and at the end of the Frame the part of the
+    // next one's wait that the next one does not need for its work: it reads the clock after that.
+    int64_t FrameCap() {
+        FrameLimiter::TickInGame();
+        return FrameLimiter::LastWaitUs();
+    }
+    int64_t FrameRest(int64_t leadUs) { return FrameLimiter::RestBeforeTick(leadUs); }
 
     // Threaded, main thread: a sleep finer than the scheduler's tick (early_wait.h). The timer lives
     // for the process, as the frame limiter's. A message the render thread sends meanwhile (handoff.h,

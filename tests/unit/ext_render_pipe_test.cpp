@@ -431,6 +431,16 @@ struct FakeHost {
         ++publishes;
     }
     void OverlapSwitch(const Ext::RenderPipe::OverlapGovernor&) { ++switches; }
+    int64_t FrameCap() {
+        if (std::this_thread::get_id() != mainId || !threaded) ++errors;   // sequential: the main half's
+        ++caps;
+        return 0;
+    }
+    int64_t FrameRest(int64_t leadUs) {
+        if (std::this_thread::get_id() != mainId || !threaded || leadUs <= 0) ++errors;
+        return 0;
+    }
+    int caps = 0;
     int64_t Rest(int64_t us) {
         if (std::this_thread::get_id() != mainId || !threaded || us <= 0) ++errors;
         std::this_thread::sleep_for(std::chrono::microseconds(us));
@@ -926,6 +936,16 @@ UNIT_TEST(ext_render_pipe_early_wait_gate) {
     CHECK(!e.On());
 }
 
+UNIT_TEST(ext_render_pipe_cap_lead_follows_the_longest_recent_frame) {
+    Ext::RenderPipe::CapLead lead;
+    for (int i = 0; i < 100; ++i) lead.Frame(i % 2 == 0 ? 2000 : 400);
+    CHECK(lead.Us() > 2400 && lead.Us() <= 2500);   // the step Frames', and the margin
+    lead.Frame(14000);                              // a hitch counts at once ...
+    CHECK_EQ(lead.Us(), 14500);
+    for (int i = 0; i < 800; ++i) lead.Frame(2000);  // ... and fades
+    CHECK(lead.Us() >= 2500 && lead.Us() < 2510);
+}
+
 // The driver's rules measure real time, and a preempted thread is milliseconds of "wait" to them. No
 // rule switches in its first Frames, though: a run shorter than every hold sees none, whatever the
 // scheduler does.
@@ -977,6 +997,7 @@ UNIT_TEST(ext_render_pipe_threaded_paced_frame_waits_before_the_next_one) {
     render.join();
     CHECK(host.errors.load() == 0);
     CHECK(host.emits.load() == total);
+    CHECK(host.caps == total);     // the cap, once per Frame
 }
 
 // ---- the overlap governor (overlap_governor.h) -----------------------------

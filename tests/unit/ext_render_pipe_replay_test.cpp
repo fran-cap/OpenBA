@@ -216,6 +216,8 @@ struct ReplayHost {
     void AfterJoin(const Ext::RenderPipe::Packet&) {}
     void BeforePublish(const Ext::RenderPipe::Packet&) {}
     void OverlapSwitch(const Ext::RenderPipe::OverlapGovernor&) {}
+    int64_t FrameCap() { return 0; }
+    int64_t FrameRest(int64_t) { return 0; }
     int64_t Rest(int64_t) { return 0; }
     void FaithfulTail() {}
 };

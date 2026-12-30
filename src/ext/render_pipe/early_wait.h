@@ -95,5 +95,25 @@ private:
     double  _slackUs  = 0.0;   // the lowest slack of the last Frames
 };
 
+// THE CAP'S LEAD. The in-game frame cap is the pace the game sets itself: its deadline is known, so
+// the Frame can start later than the last present. How long before the deadline it must start for its
+// packet to be published on time, us: the longest steps + main half of the last Frames, fading, and
+// a margin for the timer. The peak, not the mean: a lead that misses a long step shows it in the
+// spacing of the presents.
+class CapLead {
+public:
+    static constexpr double kMarginUs = 500.0;
+    static constexpr double kDecay    = 1.0 / 32.0;
+
+    void Frame(int64_t workUs) {
+        const double work = static_cast<double>(workUs);
+        _peakUs = work > _peakUs ? work : _peakUs + (work - _peakUs) * kDecay;
+    }
+    int64_t Us() const { return static_cast<int64_t>(_peakUs + kMarginUs); }
+
+private:
+    double _peakUs = 0.0;
+};
+
 }  // namespace RenderPipe
 }  // namespace Ext

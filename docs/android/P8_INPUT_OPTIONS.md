@@ -56,7 +56,9 @@ ON", like `phone_menu`: on a desktop the game stays uncapped as retail); the And
 
 **The in-game cap** (`src/app/frame_limiter.{h,cpp}`, `frame_limiter_ceiling.h`): `FrameLimiter::Tick`
 paced the menu only. Now `TickInGame` is called at the start of `GameUpdateLoop::Draw` and of
-`ext.render_pipe`'s main half (its copy of that Draw). Which ceiling a loop gets
+`ext.render_pipe`'s main half (its copy of that Draw); with its render thread up, between the main half and
+the publish, most of the wait being taken before the Frame starts (`RestBeforeTick`,
+`docs/extensions/handins/PACE_EARLYWAIT.md`). Which ceiling a loop gets
 (`ResolveCeiling`, unit-tested): `BANISHED_FPS_CAP` (off = nothing in either loop, a number = that in
 both) over the settings cap (both loops; the menu takes the lower of it and its spin guard) over the
 menu's refresh x 1.5 spin guard (menu only). With neither a flag nor a settings cap the game is not paced

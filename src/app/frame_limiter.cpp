@@ -253,6 +253,15 @@ void TickInGame() {
     Pace(false);
 }
 
+int64_t RestBeforeTick(int64_t leadUs) {
+    if (g_capFps <= 0.0 || !g_havePrev || !g_timer) return 0;
+    const int64_t before = QpcNow();
+    const int64_t rest = g_lastFrameTick + g_intervalTicks - before - leadUs * g_qpcFreq / 1000000;
+    const int64_t due100ns = rest > 0 ? (rest * 10000000) / g_qpcFreq : 0;
+    if (due100ns <= 0 || !Platform::WaitTimerSleep(g_timer, due100ns)) return 0;
+    return (QpcNow() - before) * 1000000 / g_qpcFreq;
+}
+
 void SetSettingsCap(double fps) {
     if (fps < 0.0) fps = 0.0;
     if (fps == g_settingsFps) return;
