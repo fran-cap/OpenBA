@@ -39,6 +39,7 @@
 #include "Component/ComponentDescription.h"   // X::TypeId() (ENDGAME B.3.9)
 #include "Component/ToolbarDescription.h"   // X::TypeId() (ENDGAME B.3.9)
 #include "ext/toolbar/toolbar.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/ROADUPGRADE.md): ToolTipOpened
+#include "ext/building_hints/building_hints.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/BUILDINGHINTS.md): Opened
 #include "Component/RawMaterialDescription.h"   // X::TypeId() (B.3.8 callers)
 #include "Entity/ComponentEntity.h"   // X::TypeId() (B.3.8 callers)
 #include "Dialog/BuildRequirementUI.h"
@@ -199,6 +200,9 @@ void BuildRequirementUI::OnCreated() {
     if (sourceElement != nullptr) {
         Ext::Toolbar::ToolTipOpened(sourceElement, dialogInst);
     }
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/BUILDINGHINTS.md): ext.building_hints, the building's numbers under
+    // its description and the work behind its costs.
+    Ext::BuildingHints::Opened(dialogInst, desc);
 
     // --- Find "labelBuildMulti" element, hide initially ---
     UI::Element* labelMulti = FindDialogElem(dialogInst, "labelBuildMulti");

@@ -289,6 +289,34 @@ StringTable resource
 		{ String _name = "FavoritesOpenPageTip";	String _text = "Open the Find Buildings page of the extensions window, where you search for buildings and press + to add them here."; }
 		{ String _name = "FinderPickTip";		String _text = "Start placing this building, as the toolbar's button does. A building whose limit is reached cannot be placed."; }
 		{ String _name = "FinderStarTip";		String _text = "+ adds the building to your favorites; - takes it out. The favorites window shows them; the list is kept in building_favorites.txt, beside settings.cfg."; }
+		// ext.building_hints' line in the hint of a building (@0 and @1 are numbers; Workers: @1 is the profession). A
+		// profession with a word of its own has it behind the key: its name for Workers, its resource for Places.
+		{ String _name = "BuildingHintWorker";				String _text = "@0 @1"; }
+		{ String _name = "BuildingHintWorkers";				String _text = "@0 @1s"; }
+		{ String _name = "BuildingHintWorkers_Fisherman";	String _text = "@0 fishermen"; }
+		{ String _name = "BuildingHintWorkersUpTo";			String _text = "up to @0"; }
+		{ String _name = "BuildingHintWorkersMax";			String _text = "@0, max @1"; }
+		{ String _name = "BuildingHintPlaces";				String _text = "@0 visitors"; }
+		{ String _name = "BuildingHintPlaces_teacher";		String _text = "@0 students"; }
+		{ String _name = "BuildingHintPlaces_doctor";		String _text = "@0 patients"; }
+		{ String _name = "BuildingHintPerson";				String _text = "@0 person"; }
+		{ String _name = "BuildingHintPeople";				String _text = "@0 people"; }
+		{ String _name = "BuildingHintFamilies";			String _text = "@0 families of @1"; }
+		{ String _name = "BuildingHintStorage";				String _text = "holds @0"; }
+		{ String _name = "BuildingHintStorageTile";			String _text = "holds @0 per tile"; }
+		{ String _name = "BuildingHintRadius";				String _text = "radius @0"; }
+		{ String _name = "BuildingHintHappiness";			String _text = "happiness radius @0"; }
+		{ String _name = "BuildingHintLoads";				String _text = "@0 loads in total"; }
+		{ String _name = "BuildingHintFuelLess";			String _text = "@0 less firewood"; }
+		{ String _name = "BuildingHintFuelMore";			String _text = "@0 more firewood"; }
+		{ String _name = "BuildingHintPart2";				String _text = "half"; }
+		{ String _name = "BuildingHintPart3";				String _text = "a third"; }
+		{ String _name = "BuildingHintPart4";				String _text = "a quarter"; }
+		{ String _name = "BuildingHintPart5";				String _text = "a fifth"; }
+		{ String _name = "BuildingHintPart6";				String _text = "a sixth"; }
+		{ String _name = "BuildingHintPart7";				String _text = "a seventh"; }
+		{ String _name = "BuildingHintPercent";				String _text = "@0%"; }
+		{ String _name = "BuildingHintWork";				String _text = "@0 work"; }
 		// ext.map_overlays: the tabs of the map window (MapOverlays.rsc)
 		{ String _name = "MapOverlaysTabMap";			String _text = "Map"; }
 		{ String _name = "MapOverlaysTabProduction";	String _text = "Made"; }

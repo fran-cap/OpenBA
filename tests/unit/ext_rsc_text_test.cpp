@@ -39,7 +39,7 @@ bool ParseEmbedded(const char* path, File& f) {
 }  // namespace
 
 UNIT_TEST(ext_rsc_text_embedded_files) {
-    CHECK(kEmbeddedCount == 35);   // + Dialog/CalendarNames.rsc (ext.calendar_names)
+    CHECK(kEmbeddedCount == 36);   // + Dialog/BuildingHint.rsc (ext.building_hints)
     CHECK(Embedded("Dialog/Extensions.rsc") != nullptr);
     CHECK(Embedded("Dialog/EnhancedOptions.rsc") != nullptr);
     CHECK(Embedded("Dialog/ExtensionsStringTable.rsc") != nullptr);
@@ -63,6 +63,7 @@ UNIT_TEST(ext_rsc_text_embedded_files) {
     CHECK(Embedded("Dialog/FpsCounterPage.rsc") != nullptr);
     CHECK(Embedded("Dialog/StorageMetricsTab.rsc") != nullptr);
     CHECK(Embedded("Dialog/BuildingFinderPage.rsc") != nullptr);
+    CHECK(Embedded("Dialog/BuildingHint.rsc") != nullptr);
     CHECK(Embedded("Dialog/FavoritesWindow.rsc") != nullptr);
     CHECK(Embedded("Dialog/MusicControlsPage.rsc") != nullptr);
     CHECK(Embedded("Dialog/MusicWindow.rsc") != nullptr);
@@ -247,8 +248,9 @@ UNIT_TEST(ext_rsc_text_parse_enhanced_and_strings) {
     // + 19 for ext.music_controls' page, its clock and its player window
     // + 1 for ext.minimap_resize's grip tip
     // + 9 for ext.large_pages' row (six state lines, three tool tips)
+    // + 26 for the words of ext.building_hints
     CHECK(strings && strings->blocks.size() ==
-          142 + 18 + 52 + 4 + 1 + 3 + 5 + 10 + 2 + 5 + 6 + 5 + 3 + 24 + 6 + 19 + 1 + 9);
+          142 + 18 + 52 + 4 + 1 + 3 + 5 + 10 + 2 + 5 + 6 + 5 + 3 + 24 + 6 + 19 + 1 + 9 + 26);
     if (strings) {
         // The Extensions dialog's three tab captions.
         int tabKeys = 0;
@@ -555,6 +557,17 @@ UNIT_TEST(ext_rsc_text_parse_building_finder_page) {
     CHECK(f.Find("buttonFinderKey") && f.Find("textFinderKey"));
     CHECK(f.Find("buttonFinderPick") && f.Find("buttonFinderStar") && f.Find("buttonFinderClear"));
     CheckKnownTypes(f, "BuildingFinderPage.rsc");
+}
+
+UNIT_TEST(ext_rsc_text_parse_building_hint) {
+    File f;
+    CHECK(ParseEmbedded("Dialog/BuildingHint.rsc", f));
+    const Object* part = f.Find("ribbonBuildingHintPart");
+    CHECK(part && part->body.Find("_elements") && part->body.Find("_elements")->tokens.size() == 2);
+    for (const char* name : { "ribbonBuildingHint", "ribbonBuildingHintRow", "imageBuildingHint", "textBuildingHint" }) {
+        CHECK(f.Find(name) != nullptr);
+    }
+    CheckKnownTypes(f, "BuildingHint.rsc");
 }
 
 UNIT_TEST(ext_rsc_text_parse_music_controls_page) {
