@@ -937,6 +937,13 @@ const Entry kEntries[] = {
       "X takes a removal tool in your hand. It removes what you start on: only buildings, only roads, or only trees, "
       "stone and iron. The key is in Options > Enhanced.",
       0, [](State& s) -> bool& { return s.ext.remove_tool; } },
+    // BUILDINGHINTS (docs/extensions/handins/BUILDINGHINTS.md): a line of icons, figures and words in a building's hint, and the
+    // work it takes behind its costs. Class A: only what the hint shows. OFF by default: the hint gets taller.
+    { "building_hints", Tier::Extension, Class::A, false,
+      "Numbers in building hints",
+      "The hint of a building shows how many jobs it has, how many people it takes, what it holds, how far it reaches "
+      "and how much work it is to build.",
+      0, [](State& s) -> bool& { return s.ext.building_hints; } },
     // MUSICCONTROLS (docs/extensions/handins/MUSICCONTROLS.md): a Music page in the extension window for the
     // game's own background music: the track playing, Previous and Next through the game's track list, Random
     // (the game picks the next one itself), Play / Pause, a time bar that seeks and a player window that a

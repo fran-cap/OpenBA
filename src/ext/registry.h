@@ -116,6 +116,8 @@ struct Extensions {
     bool site_highlight = false;
     // class A, live: src/ext/remove_tool/, one key for the removal tools (docs/extensions/handins/REMOVETOOL.md)
     bool remove_tool = false;
+    // class A, live: src/ext/building_hints/, a building's numbers in its hint (docs/extensions/handins/BUILDINGHINTS.md)
+    bool building_hints = false;
     // class A: src/ext/music_controls/, a Music tab (docs/extensions/handins/MUSICCONTROLS.md)
     bool music_controls = false;
     // class A: src/ext/storage_metrics/, a Storage tab in the Town Hall window (docs/extensions/handins/STORAGEMETRICS.md)

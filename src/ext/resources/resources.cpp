@@ -265,6 +265,7 @@ void InitText() {
     Register("Dialog/StorageMetricsTab", &ProvideText, nullptr);
     Register("Dialog/BuildingFinderPage", &ProvideText, nullptr);
     Register("Dialog/FavoritesWindow", &ProvideText, nullptr);
+    Register("Dialog/BuildingHint", &ProvideText, nullptr);   // ext.building_hints: the line in a hint
     Register("Dialog/MusicControlsPage", &ProvideText, nullptr);
     Register("Dialog/MusicWindow", &ProvideText, nullptr);
     Register("Dialog/ProfessionsWindow", &ProvideText, nullptr);

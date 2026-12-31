@@ -107,6 +107,7 @@ UNIT_TEST(ext_registry_table_shape) {
         // road_ring is class A but gives a click with the road tool on a building a meaning: OFF (ROADRING).
         // site_highlight is class A but always on the map while something is built: OFF (SITEHIGHLIGHT).
         // remove_tool is class A but takes a key of the camera views: OFF (REMOVETOOL).
+        // building_hints is class A but makes every hint taller: OFF (BUILDINGHINTS).
         // music_controls is class A but adds a tab to the extension window: OFF (MUSICCONTROLS).
         // storage_metrics is class A but adds a tab to the Town Hall window: OFF (STORAGEMETRICS).
         // dynamic_professions is class A but replaces the Professions window: OFF (DYNAMICPROFESSIONS).
@@ -135,6 +136,7 @@ UNIT_TEST(ext_registry_table_shape) {
                                   std::strcmp(e.id, "road_ring") != 0 &&
                                   std::strcmp(e.id, "site_highlight") != 0 &&
                                   std::strcmp(e.id, "remove_tool") != 0 &&
+                                  std::strcmp(e.id, "building_hints") != 0 &&
                                   std::strcmp(e.id, "music_controls") != 0 &&
                                   std::strcmp(e.id, "storage_metrics") != 0 &&
                                   std::strcmp(e.id, "dynamic_professions") != 0 &&
