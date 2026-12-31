@@ -101,6 +101,7 @@ SpriteSheet resource
 		{ String _name = "ExtensionsEntry_citizen_skins";	String _source = "Sprite/Extensions/Entry_citizen_skins.png"; }
 		{ String _name = "ExtensionsEntry_building_finder";	String _source = "Sprite/Extensions/Entry_building_finder.png"; }
 		{ String _name = "ExtensionsEntry_road_ring";	String _source = "Sprite/Extensions/Entry_road_ring.png"; }
+		{ String _name = "ExtensionsEntry_site_highlight";	String _source = "Sprite/Extensions/Entry_site_highlight.png"; }
 		{ String _name = "ExtensionsEntry_music_controls";	String _source = "Sprite/Extensions/Entry_music_controls.png"; }
 		{ String _name = "ExtensionsEntry_storage_metrics";	String _source = "Sprite/Extensions/Entry_storage_metrics.png"; }
 		{ String _name = "ExtensionsGlyph_storage_metrics_tab";	String _source = "Sprite/Extensions/Glyph_storage_metrics_tab.png"; }

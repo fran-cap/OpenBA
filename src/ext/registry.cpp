@@ -922,6 +922,13 @@ const Entry kEntries[] = {
       "Hold the road tool over a building: one click lays a road around it and every building that touches it. "
       "A road dragged from or to a building starts or ends beside it.",
       0, [](State& s) -> bool& { return s.ext.road_ring; } },
+    // SITEHIGHLIGHT (docs/extensions/handins/SITEHIGHLIGHT.md): a gold line and a faint gold ground on everything
+    // that is being built, seen through the trees. Class A: a picture only. OFF by default: it stays on the map.
+    { "site_highlight", Tier::Extension, Class::A, false,
+      "Highlight building sites",
+      "Everything that is being built has a gold edge you can see through trees, until it is finished: "
+      "buildings, fields, pastures, bridges and roads.",
+      0, [](State& s) -> bool& { return s.ext.site_highlight; } },
     // MUSICCONTROLS (docs/extensions/handins/MUSICCONTROLS.md): a Music page in the extension window for the
     // game's own background music: the track playing, Previous and Next through the game's track list, Random
     // (the game picks the next one itself), Play / Pause, a time bar that seeks and a player window that a

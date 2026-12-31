@@ -14,6 +14,7 @@
 #include "ext/show_grid/show_grid_math.h"
 #include "ext/kept_render_state.h"
 #include "ext/registry.h"
+#include "ext/tile_ground.h"
 
 #include "video/Context.h"
 #include "video/RenderState.h"
@@ -87,28 +88,6 @@ LineStyle g_style;
 bool g_built = false;
 uint64_t g_groundHash = 0;
 bool g_reportedFailure = false;
-
-// The ground height at vertex (vc, vr) of the tile grid: the heightmap's int16 / 256, as the overlay renderer
-// samples it (PlayerTileRender_TerrainCorners_b10e0).
-struct Ground {
-    int base;
-    int dim;
-    const int16_t* heights;
-
-    int16_t Raw(int vc, int vr) const {
-        int c = base + vc;
-        int r = base + vr;
-        if (c < 0) c = 0;
-        if (c >= dim) c = dim - 1;
-        if (r < 0) r = 0;
-        if (r >= dim) r = dim - 1;
-        return heights[static_cast<int64_t>(dim) * r + c];
-    }
-
-    float operator()(int vc, int vr) const {
-        return static_cast<float>(Raw(vc, vr)) * (1.0f / 256.0f);
-    }
-};
 
 // The tile overlay's render state lets its quads show through everything (the placement tiles are meant to be
 // seen under a building ghost): with it the grid's lines would lie over roofs and trees. The grid's own state
@@ -219,23 +198,17 @@ void Draw(Video::Context* context, const Graphics::Camera& camera) {
     style.width = Ext::Val().show_grid_width;
     style.hue = Ext::Val().show_grid_hue;
     style.saturation = Ext::Val().show_grid_saturation;
-    const int base = (terrain->_gridSize - terrain->_mapSize) >> 1;
-    Ground ground;
-    ground.base = base;
-    ground.dim = terrain->_heightRowStride;
-    ground.heights = terrain->_heights.data;
+    const TileGround ground(*terrain);
     // One read of each vertex under the box a frame (a few thousand at most): a loaded town or edited terrain
     // changes the hash, and the lines follow the new ground.
     const auto raw = [&ground](int vc, int vr) {
         return ground.Raw(vc, vr);
     };
-    const uint64_t groundHash = HeightHash(box, raw) ^ static_cast<uint64_t>(base);
+    const uint64_t groundHash = HeightHash(box, raw) ^ static_cast<uint64_t>(ground.base);
     const bool same = g_built && SameBox(box, g_box) && mapSize == g_mapSize && style == g_style &&
                       groundHash == g_groundHash;
     if (!same) {
-        const float center = static_cast<float>(terrain->_gridSize >> 1);
-        const float origin = static_cast<float>(base) - center;
-        Triangles() = BuildLines(box, origin, origin, style, ground);
+        Triangles() = BuildLines(box, ground.origin, ground.origin, style, ground);
         g_box = box;
         g_mapSize = mapSize;
         g_style = style;
