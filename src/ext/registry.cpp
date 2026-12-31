@@ -913,6 +913,14 @@ const Entry kEntries[] = {
       "Adds a Find Buildings page to the extension window: search every building by name, and keep a list of "
       "favorites you can start placing with one click.",
       0, [](State& s) -> bool& { return s.ext.building_finder; } },
+    // REMOVETOOL (docs/extensions/handins/REMOVETOOL.md): one key for the game's removal tools; the tile a drag starts
+    // on picks the one. Class A: what it removes is ordered by the game's own tool, as if the player had taken it
+    // from the toolbar. OFF by default: its key (X) is a camera view's key too.
+    { "remove_tool", Tier::Extension, Class::A, false,
+      "Removal tool on one key",
+      "X takes a removal tool in your hand. It removes what you start on: only buildings, only roads, or only trees, "
+      "stone and iron. The key is in Options > Enhanced.",
+      0, [](State& s) -> bool& { return s.ext.remove_tool; } },
     // MUSICCONTROLS (docs/extensions/handins/MUSICCONTROLS.md): a Music page in the extension window for the
     // game's own background music: the track playing, Previous and Next through the game's track list, Random
     // (the game picks the next one itself), Play / Pause, a time bar that seeks and a player window that a
@@ -1338,6 +1346,10 @@ const ValueKey kValueKeys[] = {
     // Kept while the row is off, so Off and back restores it.
     { "calendar_names_mode", "calendar_names", 1, 3, 1,
       [](State& s) -> int32_t& { return s.val.calendar_names_mode; }, nullptr, 0 },
+    // REMOVETOOL.md: the removal tool's key while the row remove_tool is on, a Win32 virtual key code (88 = X, 0 = none).
+    // A range key: ui/own_key.h Allowed has the ones the Enhanced tab's "Removal key" takes.
+    { "remove_tool_key", "remove_tool", 0, 123, 88,
+      [](State& s) -> int32_t& { return s.val.remove_tool_key; }, nullptr, 0 },
     // SHARP_SPRITES.md: Sharp UI's level, the Enhanced tab's "Sharp UI" Text / Text + icons (Off is the row).
     // 0 = the text only (scale-matched fonts, whole-pixel quads); 1 = also the magnified sprite sheets.
     { "sharp_ui_icons", "sharp_ui", 0, 1, 0,

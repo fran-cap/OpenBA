@@ -54,6 +54,8 @@
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
 #include "Game/PlayerToolManager.h"
 // EXT SEAM (NOT RETAIL, docs/extensions/handins/RESTRICTEDFOODS.md): the extension window's toolbar button
+#include "ext/remove_tool/remove_tool.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/REMOVETOOL.md): TakesEscape
+#include "ext/registry.h"
 #include "ext/toolbar/toolbar.h"
 #include "ext/dynamic_professions/dynamic_professions.h"
 #include "Game/PlayerController.h"
@@ -1412,6 +1414,9 @@ void ToolbarDialog::OnElementEvent(Object::InternalPtr<UI::Element>* element, UI
         case 3: {
             // Open the in-game pause menu (Resume / Save / Load / Options /
             // Quit to Menu / Quit Game), exactly what retail does at 0x1400b96ae.
+            // EXT SEAM (NOT RETAIL, docs/extensions/handins/REMOVETOOL.md): Esc puts ext.remove_tool's tool
+            // away and opens no menu.
+            if (Ext::Ext().remove_tool && Ext::RemoveTool::TakesEscape(*gameSys)) break;
             gameSys->OpenPauseMenu();   // 0x140101ce0
             break;
         }
