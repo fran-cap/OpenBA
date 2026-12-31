@@ -114,13 +114,13 @@ bool UiLayerTakeSaveLoad() {
 
 namespace {
 
-// ---- the tool's overlay (Video::Context::_extVertexTap, the render thread) ----
+// ---- the overlay of the tool and of ext.site_highlight (Video::Context::_extVertexTap, the render thread) ----
 const uint8_t*                    g_tapStart    = nullptr;   // the open stream's first vertex
 Graphics::MaterialInstance*       g_tapMaterial = nullptr;   // Terrain/Selection.rsc, looked up per tool draw
 bool                              g_tapLooked   = false;
 int32_t                           g_tapStreams  = 0;
 
-// The material every tool overlay is drawn with: the lookup PlayerTileRender_DrawOverlay_08c0 made
+// The material every tool overlay, and the site highlight, is drawn with: the lookup PlayerTileRender_DrawOverlay_08c0 made
 // a moment ago on this thread, so it is a cache hit.
 Graphics::MaterialInstance* SelectionMaterial() {
     if (g_tapLooked) return g_tapMaterial;

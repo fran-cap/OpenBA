@@ -164,7 +164,7 @@ struct ReplayCounters {
     std::atomic<uint64_t> noLayer{0};   // claims with no usable interface record (a tool or the save-load screen drew)
     std::atomic<uint64_t> stopped{0};   // claims whose replays ended on a lost device or a refused begin
     std::atomic<uint64_t> yielded{0};   // claims whose replays ended because a step waited for the device lock
-    std::atomic<uint64_t> tool{0};      // real frames whose record carries the tool's overlay
+    std::atomic<uint64_t> tool{0};      // real frames whose record carries the tool's or ext.site_highlight's overlay
 };
 ReplayCounters g_replay;
 std::atomic<int32_t> g_lockWaiters{0};   // Video::Device::_extLockWaiters while the render thread is up
@@ -410,7 +410,7 @@ struct EngineOps {
     float               shownAlpha = 0.0f;    // the alpha of the pass 2 drawn last
     int32_t             replayHr   = 0;       // a replayed frame's failed Present (the device is lost)
     bool                saveLoadDrew = false; // this frame's save-load screen drew (the record is not replayable)
-    bool                toolDrew     = false; // this frame's tool drew
+    bool                toolDrew     = false; // this frame's tool or ext.site_highlight drew
     bool                layerRecorded = false; // this frame's interface draw was recorded to its end
 
     void FrameTailTime(const Packet& p) {
@@ -612,7 +612,7 @@ struct EngineOps {
         return true;
     }
     // SMOOTHREPLAY: the save-load and interface draws are recorded on the render thread (ui_layer.h);
-    // so are the tool's overlay streams (ToolDraw). A frame whose save-load screen drew leaves no usable record.
+    // so are the overlay streams of the tool and of ext.site_highlight (ToolDraw). A frame whose save-load screen drew leaves no usable record.
     void SaveLoadDraw(const Packet& p) {
         if (handoff != nullptr && p.replay) UiLayerBegin();
         if (p.saveLoad != nullptr)
