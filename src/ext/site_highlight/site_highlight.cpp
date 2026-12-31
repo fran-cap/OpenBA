@@ -29,7 +29,6 @@
 #include "Entity/ComponentEntity.h"
 #include "Game/GameUpdateLoop.h"
 #include "Game/Map.h"
-#include "Game/PlayerController.h"
 #include "Game/WorldGeometry.h"
 
 #include <algorithm>
@@ -52,11 +51,20 @@ using ShowGrid::LineVertex;
 
 const void* g_open = nullptr;   // the drawing thread's
 
-// Kept for its memory only; one thread draws at a time. Leaked on purpose, as ext.show_grid's: the draw may still run
-// on the render thread while statics are destroyed at exit.
-std::vector<LineVertex>& Triangles() {
-    static std::vector<LineVertex>* triangles = new std::vector<LineVertex>();
-    return *triangles;
+// What one draw works with, kept for its memory only; one thread draws at a time. Leaked on purpose, as
+// ext.show_grid's: the draw may still run on the render thread while statics are destroyed at exit.
+struct Lists {
+    std::vector<const ComponentEntity*> sites;
+    std::vector<Area> areas;            // the sites' tiles that are in view
+    std::vector<int> roads;             // every ordered road tile
+    std::vector<int> seen;              // those in view
+    std::vector<char> blocks;           // CellsInView's
+    std::vector<Edge> edges;
+    std::vector<LineVertex> triangles;
+};
+Lists& Kept() {
+    static Lists* lists = new Lists();
+    return *lists;
 }
 
 void AddRoads(const AvlNode28* node, int cells, std::vector<int>& roads) {
@@ -184,46 +192,43 @@ void Submit(Video::Context& context, const std::vector<LineVertex>& triangles) {
 
 }  // namespace
 
-void Draw(Video::Context& context) {
+void Draw(Video::Context& context, const Graphics::Camera& camera) {
     if (!Ext().site_highlight) return;
     const GameUpdateLoop* game = GameUpdateLoop::_singleton;
-    if (game == nullptr || game->m_game == nullptr || game->m_citizenList == nullptr ||
-        game->m_playerController == nullptr) {
-        return;
-    }
+    if (game == nullptr || game->m_game == nullptr || game->m_citizenList == nullptr) return;
     const WorldGeometry* terrain = game->m_worldGeometry;
     if (terrain == nullptr || terrain->_heights.data == nullptr || terrain->_heightRowStride <= 0) return;
-    const std::vector<const ComponentEntity*> sites = TownSites(*game->m_citizenList, SiteWork::Building);
+    Lists& kept = Kept();
+    TownSites(*game->m_citizenList, kept.sites);
     const int size = game->m_game->size;
-    std::vector<int> roads;
-    AddRoads(game->m_game->pendingRoadCells.root, size * size, roads);   // in the order of their keys: sorted
-    if (sites.empty() && roads.empty()) return;
+    kept.roads.clear();
+    AddRoads(game->m_game->pendingRoadCells.root, size * size, kept.roads);   // in the order of their keys: sorted
+    if (kept.sites.empty() && kept.roads.empty()) return;
 
-    std::vector<Area> areas;
-    for (const ComponentEntity* site : sites) AddAreas(*site, areas);
     const TileGround ground(*terrain);
-    const ::Frustum frustum = WorldFrustum(game->m_playerController->camera);
-    areas.erase(std::remove_if(areas.begin(), areas.end(),
-                               [&](const Area& area) { return !InView(area, ground, frustum); }),
-                areas.end());
-    if (areas.empty() && roads.empty()) return;
-    std::vector<Edge> edges;
-    for (const Area& area : areas) AddEdges(area, edges);
-    AddEdges(roads, size, edges);
-    KeepOneOfEach(edges);
+    const ::Frustum frustum = WorldFrustum(camera);
+    const auto outside = [&](const Area& area) { return !InView(area, ground, frustum); };
+    kept.areas.clear();
+    for (const ComponentEntity* site : kept.sites) AddAreas(*site, kept.areas);
+    kept.areas.erase(std::remove_if(kept.areas.begin(), kept.areas.end(), outside), kept.areas.end());
+    CellsInView(kept.roads, size, [&](const Area& area) { return !outside(area); }, kept.blocks, kept.seen);
+    if (kept.areas.empty() && kept.seen.empty()) return;
+    kept.edges.clear();
+    for (const Area& area : kept.areas) AddEdges(area, kept.edges);
+    AddEdges(kept.seen, kept.roads, size, kept.edges);
+    KeepOneOfEach(kept.edges);
 
-    std::vector<LineVertex>& triangles = Triangles();
-    triangles.clear();
-    const View view = ViewOf(game->m_playerController->camera, context._viewport.height);
-    Picture picture(ground, view, triangles);
-    for (const Area& area : areas) {
+    kept.triangles.clear();
+    const View view = ViewOf(camera, context._viewport.height);
+    Picture picture(ground, view, kept.triangles);
+    for (const Area& area : kept.areas) {
         for (int row = area.row0; row <= area.row1; ++row) {
             for (int col = area.col0; col <= area.col1; ++col) picture.Fill(col, row);
         }
     }
-    for (const int cell : roads) picture.Fill(cell % size, cell / size);
-    for (const Edge& edge : edges) picture.Line(edge);
-    Submit(context, triangles);
+    for (const int cell : kept.seen) picture.Fill(cell % size, cell / size);
+    for (const Edge& edge : kept.edges) picture.Line(edge);
+    Submit(context, kept.triangles);
 }
 
 const void* OpenVertices() { return g_open; }

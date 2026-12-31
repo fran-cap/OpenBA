@@ -44,15 +44,41 @@ UNIT_TEST(ext_site_highlight_a_shared_side_is_drawn_once) {
 UNIT_TEST(ext_site_highlight_edges_of_a_road) {
     const int size = 10;
     std::vector<Edge> edges;
-    AddEdges(std::vector<int>{ 22, 23, 33 }, size, edges);   // (2,2) (3,2) (3,3): a corner
+    const std::vector<int> corner = { 22, 23, 33 };   // (2,2) (3,2) (3,3)
+    AddEdges(corner, corner, size, edges);
     CHECK_EQ(edges.size(), static_cast<size_t>(3 * 4 - 2 * 2));
     CHECK(!Has(edges, Edge{ 3, 2, 3, 3 }));   // between two road tiles
     CHECK(!Has(edges, Edge{ 3, 3, 4, 3 }));
     CHECK(Has(edges, Edge{ 2, 3, 3, 3 }));
     // a row's last tile is no neighbour of the next row's first
     edges.clear();
-    AddEdges(std::vector<int>{ 19, 20 }, size, edges);
+    const std::vector<int> apart = { 19, 20 };
+    AddEdges(apart, apart, size, edges);
     CHECK_EQ(edges.size(), static_cast<size_t>(8));
+}
+
+UNIT_TEST(ext_site_highlight_a_road_that_leaves_the_view) {
+    const int size = 20;   // blocks of 8 tiles: 0 to 7, 8 to 15, 16 to 19
+    std::vector<int> road;
+    for (int col = 0; col < size; ++col) road.push_back(size * 3 + col);
+    std::vector<char> blocks;
+    std::vector<int> seen;
+    int asked = 0;
+    const auto onlyTheMiddle = [&](const Area& area) {
+        ++asked;
+        CHECK(area.row0 == 0 && area.row1 == 7 && area.col1 < size);
+        return area.col0 == 8;
+    };
+    CellsInView(road, size, onlyTheMiddle, blocks, seen);
+    CHECK_EQ(asked, 3);   // once for each block
+    CHECK_EQ(seen.size(), static_cast<size_t>(8));
+    CHECK_EQ(seen.front(), size * 3 + 8);
+    std::vector<Edge> edges;
+    AddEdges(seen, road, size, edges);
+    CHECK_EQ(edges.size(), static_cast<size_t>(2 * 8));   // its two long sides: it goes on where the view ends
+    CHECK(!Has(edges, Edge{ 8, 3, 8, 4 }) && !Has(edges, Edge{ 16, 3, 16, 4 }));
+    CellsInView(road, size, [](const Area&) { return false; }, blocks, seen);
+    CHECK(seen.empty());
 }
 
 UNIT_TEST(ext_site_highlight_line_is_as_wide_on_the_screen_everywhere) {

@@ -4,7 +4,7 @@
 // ============================================================================
 // NOT RETAIL. docs/extensions/handins/SITEHIGHLIGHT.md. Standard C++, no engine. Reading the list looks at every
 // building of the town. A new site or one that is gone changes a count and shows in the same frame. What changes no
-// count (a finished building that is to be pulled down) shows a quarter of a second later at most.
+// count shows a quarter of a second later at most.
 // ============================================================================
 
 #include <cstdint>

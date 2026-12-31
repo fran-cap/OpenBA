@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <tuple>
 #include <vector>
 
@@ -38,11 +39,36 @@ inline void AddEdges(const Area& area, std::vector<Edge>& out) {
     }
 }
 
-// The sides of `cells` (map cell numbers, sorted) that no other of them shares, on a map `size` tiles wide.
-inline void AddEdges(const std::vector<int>& cells, int size, std::vector<Edge>& out) {
+constexpr int kBlock = 8;   // tiles
+
+// Those of `cells` (map cell numbers) whose block of kBlock x kBlock tiles is in view, on a map `size` tiles wide:
+// `inView(area)` is asked once for each block. `blocks` is kept by the caller for its memory only.
+template <class InView>
+void CellsInView(const std::vector<int>& cells, int size, InView inView, std::vector<char>& blocks,
+                 std::vector<int>& out) {
+    enum : char { kNotAsked, kIn, kOut };
+    const int across = (size + kBlock - 1) / kBlock;
+    blocks.assign(static_cast<size_t>(across) * static_cast<size_t>(across), kNotAsked);
+    out.clear();
+    for (const int cell : cells) {
+        const int col = cell % size / kBlock;
+        const int row = cell / size / kBlock;
+        char& block = blocks[static_cast<size_t>(across) * static_cast<size_t>(row) + static_cast<size_t>(col)];
+        if (block == kNotAsked) {
+            const Area area{ col * kBlock, row * kBlock, std::min((col + 1) * kBlock, size) - 1,
+                             std::min((row + 1) * kBlock, size) - 1 };
+            block = inView(area) ? kIn : kOut;
+        }
+        if (block == kIn) out.push_back(cell);
+    }
+}
+
+// The sides of `cells` that no cell of `road` shares, on a map `size` tiles wide. `road` is sorted, and has more than
+// `cells` when some of it is out of view.
+inline void AddEdges(const std::vector<int>& cells, const std::vector<int>& road, int size, std::vector<Edge>& out) {
     const auto has = [&](int col, int row) {
         return col >= 0 && col < size && row >= 0 && row < size &&
-               std::binary_search(cells.begin(), cells.end(), size * row + col);
+               std::binary_search(road.begin(), road.end(), size * row + col);
     };
     for (const int cell : cells) {
         const int c = cell % size;

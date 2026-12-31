@@ -641,13 +641,16 @@ struct EngineOps {
         if (hasInput && Ext::Ext().touch_pointer && Ext::TouchPointer::ToolAimHeld(tool))
             hasInput = false;
         const char toolFlag = (hasInput || pauseCheck) ? 1 : 0;
-        // SMOOTHREPLAY: the tool's overlay streams are recorded between the save-load screen's batches
-        // and the interface's (ui_layer.h). A draw it submitted that was not such a stream leaves the
+        // SMOOTHREPLAY: the overlay streams (ext.site_highlight's, the tool's) are recorded between the save-load
+        // screen's batches and the interface's (ui_layer.h). A draw submitted here that was not such a stream leaves the
         // frame's record unusable, as before the overlay was recorded.
         const bool record = handoff != nullptr && p.replay;
         const int32_t drawsBefore = ctx->_drawsSubmitted;
         if (record) UiLayerToolBegin(p.view, p.proj);
-        Ext::SiteHighlight::Draw(*ctx);   // SITEHIGHLIGHT.md: as GameUpdateLoop::Draw step 11
+        // SITEHIGHLIGHT.md: as GameUpdateLoop::Draw step 11, but seen through the camera pass 1 gathered this packet
+        // with (its first scene entry, the main view): after claimed steps the live one is a Frame ahead.
+        const Graphics::Camera& camera = p.renderer->_sceneGroups._data[0]._camera;
+        Ext::SiteHighlight::Draw(*ctx, camera);
         if (tool != nullptr) tool->Draw(ctx, toolFlag);
         const int32_t recorded = record ? UiLayerToolEnd() : 0;
         toolDrew = ctx->_drawsSubmitted - drawsBefore != recorded;

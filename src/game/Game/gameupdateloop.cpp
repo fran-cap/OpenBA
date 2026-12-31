@@ -1717,7 +1717,7 @@ void GameUpdateLoop::Draw(float alpha) {
         uint64_t drawFlag = (hasInput || pauseCheck) ? 1 : 0;
         // EXT SEAM (NOT RETAIL, docs/extensions/handins/SITEHIGHLIGHT.md): ext.site_highlight's gold round what is
         // being built, over the scene and under the tool. Row off: nothing.
-        Ext::SiteHighlight::Draw(*videoCtx);
+        Ext::SiteHighlight::Draw(*videoCtx, m_playerController->camera);
         if (tool) {
             // Caller batch CB6: slot 8 (vtable +0x40) `Tool::Draw(context, active)`.
             // The receiver is PROVED by retail's only writer, PlayerToolManager::SelectTool

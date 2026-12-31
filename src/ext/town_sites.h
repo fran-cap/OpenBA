@@ -1,4 +1,4 @@
-// src/ext/town_sites.h -- what is being built in the town, and what is being pulled down
+// src/ext/town_sites.h -- what is being built in the town
 //
 // NOT RETAIL. For what an extension draws over the sites. It asks in every frame, so the list is kept until the town
 // has changed (town_look.h). Nothing of it is saved.
@@ -11,12 +11,10 @@ class ComponentEntity;
 
 namespace Ext {
 
-enum class SiteWork { None, Building, Demolition };
+// Being cleared, supplied or built. A field, an orchard and a stockpile are only cleared.
+bool IsSite(const ComponentEntity& entity);
 
-// Building: being cleared, supplied or built. A field, an orchard and a stockpile are only cleared.
-SiteWork SiteWorkOf(const ComponentEntity& entity);
-
-// Every entity the player has built or placed that `work` is going on at, bridges too.
-std::vector<const ComponentEntity*> TownSites(const CitizenBehavior& town, SiteWork work);
+// `sites` becomes every entity the player has placed that is being built, bridges too.
+void TownSites(const CitizenBehavior& town, std::vector<const ComponentEntity*>& sites);
 
 }  // namespace Ext

@@ -40,7 +40,7 @@ void AddSites(const TemplateBucket* node, std::vector<const ComponentEntity*>& s
     if (node->element.key != nullptr && CanBeSite(*node->element.key)) {
         for (int i = 0; i < node->element.entities._size; ++i) {
             const ComponentEntity* entity = node->element.entities._data[i].Get();
-            if (entity != nullptr && SiteWorkOf(*entity) != SiteWork::None) sites.push_back(entity);
+            if (entity != nullptr && IsSite(*entity)) sites.push_back(entity);
         }
     }
     AddSites(node->right, sites);
@@ -88,7 +88,7 @@ void Read(const CitizenBehavior& town, std::vector<Site>& out) {
     for (int i = 0; i < town.buildComponents._size; ++i) {
         const BuildComponent* build = town.buildComponents._data[i].Get();
         const ComponentEntity* entity = build != nullptr ? build->_entity.Get() : nullptr;
-        if (entity != nullptr && SiteWorkOf(*entity) != SiteWork::None) sites.push_back(entity);
+        if (entity != nullptr && IsSite(*entity)) sites.push_back(entity);
     }
     std::sort(sites.begin(), sites.end());
     sites.erase(std::unique(sites.begin(), sites.end()), sites.end());
@@ -100,30 +100,27 @@ void Read(const CitizenBehavior& town, std::vector<Site>& out) {
 
 // A finished building keeps its components, so the state decides. (Reclear is the field's work of every autumn, no
 // site.)
-SiteWork SiteWorkOf(const ComponentEntity& entity) {
+bool IsSite(const ComponentEntity& entity) {
     if (entity.FindComponent<BuildComponent>() == nullptr && entity.FindComponent<ClearAreaComponent>() == nullptr) {
-        return SiteWork::None;
+        return false;
     }
     const StateMachineComponent* machine = entity.FindComponent<StateMachineComponent>();
-    if (machine == nullptr) return SiteWork::None;
+    if (machine == nullptr) return false;
     const StateMachine& state = machine->stateMachine;
     switch (AsBuildingState(state.pendingState < 0 ? state.currentInput : state.pendingState)) {
     case BuildingState::ClearSite:
     case BuildingState::GatherMaterials:
     case BuildingState::Construct:
-        return SiteWork::Building;
-    case BuildingState::HaulAway:
-    case BuildingState::Deconstruct:
-        return SiteWork::Demolition;
+        return true;
     default:
-        return SiteWork::None;
+        return false;
     }
 }
 
-std::vector<const ComponentEntity*> TownSites(const CitizenBehavior& town, SiteWork work) {
-    std::vector<const ComponentEntity*> sites;
+void TownSites(const CitizenBehavior& town, std::vector<const ComponentEntity*>& sites) {
+    sites.clear();
     const GameUpdateLoop* game = GameUpdateLoop::_singleton;
-    if (game == nullptr || game->m_entityList == nullptr) return sites;
+    if (game == nullptr || game->m_entityList == nullptr) return;
     Sites& kept = Kept();
     TownLook now;
     now.town = &town;
@@ -136,9 +133,8 @@ std::vector<const ComponentEntity*> TownSites(const CitizenBehavior& town, SiteW
         kept.look = now;
     }
     for (const Site& site : kept.all) {
-        if (SiteWorkOf(*site.entity) == work) sites.push_back(site.entity);
+        if (IsSite(*site.entity)) sites.push_back(site.entity);
     }
-    return sites;
 }
 
 }  // namespace Ext
