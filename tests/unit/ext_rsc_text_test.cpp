@@ -248,9 +248,9 @@ UNIT_TEST(ext_rsc_text_parse_enhanced_and_strings) {
     // + 19 for ext.music_controls' page, its clock and its player window
     // + 1 for ext.minimap_resize's grip tip
     // + 9 for ext.large_pages' row (six state lines, three tool tips)
-    // + 26 for the words of ext.building_hints
+    // + 23 for the words of ext.building_hints
     CHECK(strings && strings->blocks.size() ==
-          142 + 18 + 52 + 4 + 1 + 3 + 5 + 10 + 2 + 5 + 6 + 5 + 3 + 24 + 6 + 19 + 1 + 9 + 26);
+          142 + 18 + 52 + 4 + 1 + 3 + 5 + 10 + 2 + 5 + 6 + 5 + 3 + 24 + 6 + 19 + 1 + 9 + 23);
     if (strings) {
         // The Extensions dialog's three tab captions.
         int tabKeys = 0;

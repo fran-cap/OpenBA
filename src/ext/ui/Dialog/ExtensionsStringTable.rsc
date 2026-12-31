@@ -291,9 +291,6 @@ StringTable resource
 		{ String _name = "FinderStarTip";		String _text = "+ adds the building to your favorites; - takes it out. The favorites window shows them; the list is kept in building_favorites.txt, beside settings.cfg."; }
 		// ext.building_hints' line in the hint of a building (@0 and @1 are numbers; Workers: @1 is the profession). A
 		// profession with a word of its own has it behind the key: its name for Workers, its resource for Places.
-		{ String _name = "BuildingHintWorker";				String _text = "@0 @1"; }
-		{ String _name = "BuildingHintWorkers";				String _text = "@0 @1s"; }
-		{ String _name = "BuildingHintWorkers_Fisherman";	String _text = "@0 fishermen"; }
 		{ String _name = "BuildingHintWorkersUpTo";			String _text = "up to @0"; }
 		{ String _name = "BuildingHintWorkersMax";			String _text = "@0, max @1"; }
 		{ String _name = "BuildingHintPlaces";				String _text = "@0 visitors"; }
@@ -307,8 +304,8 @@ StringTable resource
 		{ String _name = "BuildingHintRadius";				String _text = "radius @0"; }
 		{ String _name = "BuildingHintHappiness";			String _text = "happiness radius @0"; }
 		{ String _name = "BuildingHintLoads";				String _text = "@0 loads in total"; }
-		{ String _name = "BuildingHintFuelLess";			String _text = "@0 less firewood"; }
-		{ String _name = "BuildingHintFuelMore";			String _text = "@0 more firewood"; }
+		{ String _name = "BuildingHintFuelLess";			String _text = "@0 less firewood than a wooden house"; }
+		{ String _name = "BuildingHintFuelMore";			String _text = "@0 more firewood than a wooden house"; }
 		{ String _name = "BuildingHintPart2";				String _text = "half"; }
 		{ String _name = "BuildingHintPart3";				String _text = "a third"; }
 		{ String _name = "BuildingHintPart4";				String _text = "a quarter"; }

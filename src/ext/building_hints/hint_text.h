@@ -15,8 +15,7 @@ namespace BuildingHints {
 
 // A building's numbers, as its template has them. 0 or empty: it has none.
 struct Facts {
-    std::string job;           // the profession's name in the game: "Teacher"
-    int workers = 0;           // the places when it is built
+    int workers = 0;           // the places when it is built, for a workplace
     int maxWorkers = 0;        // what the player can raise them to
     bool workersBySize = false;
     std::string teacher;       // the resource of the profession the places need: "teacher"
@@ -43,7 +42,7 @@ struct Part {
 // The text of a key of Dialog/ExtensionsStringTable.rsc, with @0 and @1 for the numbers. Empty: no such key.
 using Words = std::function<std::string(const std::string& key)>;
 
-// The line, in the order it is read: "1 teacher", "20 students".
+// The line, in the order it is read. The jobs are figures only, beside the job's icon: "12, max 25".
 std::vector<Part> PartsOf(const Facts& facts, const Words& words);
 
 // "80 work". Empty without any.

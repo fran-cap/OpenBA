@@ -100,7 +100,8 @@ bool WorksInCircle(const ComponentDescription& building) {
            Has<HerbalistDescription>(building) || Has<HuntDescription>(building) || Has<MarketDescription>(building);
 }
 
-// The homes in the radius are happier (HappinessComponent::UpdateInfluence). Kind 5 is the mines' and quarries': less.
+// The homes in the radius are happier: CitizenComponent::UpdateHappiness adds one for each of the kinds 0 to 4 that
+// reaches a home, and takes kind 5, the mines' and quarries', off.
 bool MakesHappy(const ComponentDescription& building) {
     const HappinessDescription* happiness = building.FindDescription<HappinessDescription>();
     return happiness != nullptr && happiness->_happinessType < 5;
@@ -112,9 +113,6 @@ Facts FactsOf(const ComponentDescription& building) {
     const Profession* job = JobOf(building);
     const WorkDescription* work = building.FindDescription<WorkDescription>();
     if (job != nullptr && work != nullptr) {
-        const UI::String name(::Object::ExternalPtr<UI::StringTable>(job->stringTable), job->stringName);
-        const System::String shown = name.operator System::String();
-        facts.job = TextOf(shown);
         facts.workers = work->_defaultWorkers;
         facts.maxWorkers = work->_allowCountChange ? work->_maxWorkerCount : work->_defaultWorkers;
         facts.workersBySize = work->_scaleWorkersWithSize;
@@ -129,9 +127,10 @@ Facts FactsOf(const ComponentDescription& building) {
     if (home != nullptr) {
         facts.families = home->_maxFamilies;
         facts.familySize = home->_maxResidentsPerFamily;
-        // a tent is heated on warmer days too, so its fuel does not compare
+        // a house burns for all its families at once, and a tent on warmer days too: neither compares
         const ResidenceDescription* wooden = WoodenHouse();
-        if (wooden != nullptr && home->_coldThreshold == wooden->_coldThreshold) {
+        if (wooden != nullptr && home->_maxFamilies == wooden->_maxFamilies &&
+            home->_coldThreshold == wooden->_coldThreshold) {
             facts.fuelTime = home->_heatInterval;
             facts.woodenFuelTime = wooden->_heatInterval;
         }
