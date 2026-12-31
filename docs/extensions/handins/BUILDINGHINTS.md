@@ -11,7 +11,7 @@
   * the product: "2000 loads in total" for a mine or a quarry. A load is `_lowCreateCount` or `_highCreateCount` pieces, by the worker's education: one or two of iron. A mine that gives two goods has the pile for them;
   * firewood: "a third less firewood than a wooden house". Only for a house of as many families as that one, since a building burns one fuel at a time for all of them (`ResidenceComponent::HeatTick`), and not for a tent: it is heated on warmer days too.
 
-Numbers are written as the costs in the same hint are, without a mark for the thousands.
+  Numbers are written as the costs in the same hint are, without a mark for the thousands.
 * **The work** to build it stands behind the costs. Where the costs are "per unit of length", the work is too.
 
 The hint opens from the toolbar and from the upgrade button of a house. The bar of a building in hand has no description and stays as it is.

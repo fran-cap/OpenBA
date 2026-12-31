@@ -289,8 +289,8 @@ StringTable resource
 		{ String _name = "FavoritesOpenPageTip";	String _text = "Open the Find Buildings page of the extensions window, where you search for buildings and press + to add them here."; }
 		{ String _name = "FinderPickTip";		String _text = "Start placing this building, as the toolbar's button does. A building whose limit is reached cannot be placed."; }
 		{ String _name = "FinderStarTip";		String _text = "+ adds the building to your favorites; - takes it out. The favorites window shows them; the list is kept in building_favorites.txt, beside settings.cfg."; }
-		// ext.building_hints' line in the hint of a building (@0 and @1 are numbers; Workers: @1 is the profession). A
-		// profession with a word of its own has it behind the key: its name for Workers, its resource for Places.
+		// ext.building_hints' line in the hint of a building (@0 and @1 are numbers; FuelLess / FuelMore: @0 is a
+		// Part or Percent text). A profession with a word of its own for its places has it behind the key, by its resource.
 		{ String _name = "BuildingHintWorkersUpTo";			String _text = "up to @0"; }
 		{ String _name = "BuildingHintWorkersMax";			String _text = "@0, max @1"; }
 		{ String _name = "BuildingHintPlaces";				String _text = "@0 visitors"; }
