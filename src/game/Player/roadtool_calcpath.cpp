@@ -54,6 +54,7 @@
 #include "Game/PlayerToolManager.h"
 #include "Game/WorkScheduler.h"   // WorkScheduler::Insert (0x1400f88a0)
 #include "Action/PathAvl.h"
+#include "ext/road_ring/road_ring.h"   // EXT SEAM (NOT RETAIL): ext.road_ring
 #include "Action/road_sidecar.h"   // RoadSidecar::NoteWrite after a roadType store
 #include "cell_trace.h"   // red square: BANISHED_CELL_TRACE (src/diag/cell_trace.h)
 
@@ -214,6 +215,7 @@ void Map::PlaceRoadCell(uint32_t cellIdx,
 // value whose low byte is 0, which DragTool_OnKey reads as false (error sound).
 // ============================================================================
 bool RoadTool::CalcPath(int startCell, int endCell) {
+    Ext::RoadRing::MoveOffBuildings(startCell, endCell);   // EXT SEAM (NOT RETAIL, docs/extensions/handins/ROADRING.md)
     if ((int)startCell < 0 || (int)endCell < 0) return false;
 
     // Sort so sc <= ec.

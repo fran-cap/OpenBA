@@ -110,6 +110,8 @@ struct Extensions {
     bool fps_counter = false;  // class A: src/ext/fps_counter/, FrameLimiter::g_extGameFrame (docs/extensions/handins/FPSCOUNTER.md)
     // class A: src/ext/building_finder/ (docs/extensions/handins/BUILDINGFINDER.md)
     bool building_finder = false;
+    // class A, live: src/ext/road_ring/, the road tool over a building (docs/extensions/handins/ROADRING.md)
+    bool road_ring = false;
     // class A: src/ext/music_controls/, a Music tab (docs/extensions/handins/MUSICCONTROLS.md)
     bool music_controls = false;
     // class A: src/ext/storage_metrics/, a Storage tab in the Town Hall window (docs/extensions/handins/STORAGEMETRICS.md)

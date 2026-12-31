@@ -104,6 +104,7 @@ UNIT_TEST(ext_registry_table_shape) {
         // show_grid is class A but changes how the map looks: the player's call, OFF (no_fog was too; ON since 1.0.3 at retail's fog).
         // fps_counter is class A but adds the toolbar's extension button: the player's call, OFF (FPSCOUNTER).
         // building_finder is class A but adds a tab to the extension window: OFF (BUILDINGFINDER).
+        // road_ring is class A but gives a click with the road tool on a building a meaning: OFF (ROADRING).
         // music_controls is class A but adds a tab to the extension window: OFF (MUSICCONTROLS).
         // storage_metrics is class A but adds a tab to the Town Hall window: OFF (STORAGEMETRICS).
         // dynamic_professions is class A but replaces the Professions window: OFF (DYNAMICPROFESSIONS).
@@ -129,6 +130,7 @@ UNIT_TEST(ext_registry_table_shape) {
                                   std::strcmp(e.id, "fps_counter") != 0 &&
                                   std::strcmp(e.id, "citizen_skins") != 0 &&
                                   std::strcmp(e.id, "building_finder") != 0 &&
+                                  std::strcmp(e.id, "road_ring") != 0 &&
                                   std::strcmp(e.id, "music_controls") != 0 &&
                                   std::strcmp(e.id, "storage_metrics") != 0 &&
                                   std::strcmp(e.id, "dynamic_professions") != 0 &&
