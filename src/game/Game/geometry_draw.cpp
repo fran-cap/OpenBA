@@ -345,6 +345,7 @@ void WorldGeometry::AddDrawItems(const Graphics::Scene& /*scene*/,
         // work circle sorts after the water ranges, so the water is not drawn over it.
         if (b.alternateKey && Ext::RadiusOnWater::Lifted(b)) {
             key1 = Ext::RadiusOnWater::kSortKey;
+            Ext::RadiusOnWater::NoteWater(_contourVertices.data, _contourVertices.size);
         }
         uint16_t key2 = static_cast<uint16_t>(idx | DrawKey::kModeDecal);
         renderer.AddDrawItem(this, b.material,

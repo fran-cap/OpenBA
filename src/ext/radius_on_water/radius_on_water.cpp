@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <cstring>
+#include <mutex>
 
 namespace Ext {
 namespace RadiusOnWater {
@@ -27,6 +28,15 @@ namespace {
 constexpr int kMaxMaterials = 16;
 std::atomic<const Graphics::MaterialInstance*> g_materials[kMaxMaterials];
 
+// The surface this map's circles are lifted to (SurfaceFor of the water mesh's highest plane). Written by
+// the main thread (NoteWater, from AddDrawItems), read by the thread that draws.
+std::atomic<int16_t> g_surface{kSurfaceRaw};
+// The water mesh NoteWater last read: its vertex block and count. Under g_waterLock: AddDrawItems runs once
+// per draw group, and ext.gather_threads runs the groups on threads of their own.
+std::mutex g_waterLock;
+const TerrainVertex* g_waterData = nullptr;
+int32_t g_waterCount = -1;
+
 bool Known(const Graphics::MaterialInstance* material) {
     for (const auto& slot : g_materials) {
         const Graphics::MaterialInstance* const m = slot.load(std::memory_order_relaxed);
@@ -38,7 +48,7 @@ bool Known(const Graphics::MaterialInstance* material) {
 
 // The circle's own state without the depth test, for the triangles over water: the water's ranges write
 // depth on planes of their own (one per river body and per lake, a few 1/256 apart), and a circle at the
-// surface would be cut wherever a plane lies above it. Made once per source state on the drawing thread
+// surface would be cut wherever it meets one. Made once per source state on the drawing thread
 // and made again after a video restart (kept_render_state.h).
 const Video::RenderState* OverWaterState(const Video::RenderState* source) {
     static KeptRenderState s_state;
@@ -53,13 +63,13 @@ const Video::RenderState* OverWaterState(const Video::RenderState* source) {
 
 // The batch's vertices, each submerged one at the water's surface with a level normal, to the dynamic
 // vertex buffer (written, never read).
-void FillVertices(uint8_t* out, const GeometryBatch& batch) {
+void FillVertices(uint8_t* out, const GeometryBatch& batch, int16_t surface) {
     const GeometryBatchVertex* const in = batch.vertices._data;
     const int32_t count = batch.vertices._size;
     for (int32_t i = 0; i < count; ++i) {
         GeometryBatchVertex v = in[i];
-        if (Submerged(v.position[2])) {
-            v.position[2] = DrawnHeight(v.position[2]);
+        if (Submerged(v.position[2], surface)) {
+            v.position[2] = DrawnHeight(v.position[2], surface);
             v.normal[0] = kUpNormal[0];
             v.normal[1] = kUpNormal[1];
             v.normal[2] = kUpNormal[2];
@@ -68,27 +78,28 @@ void FillVertices(uint8_t* out, const GeometryBatch& batch) {
     }
 }
 
-// A triangle with a corner under water is drawn over the water.
-bool OverWater(const GeometryBatch& batch, const uint16_t* tri) {
+// A triangle with a corner under the surface is drawn over the water.
+bool OverWater(const GeometryBatch& batch, const uint16_t* tri, int16_t surface) {
     const GeometryBatchVertex* const v = batch.vertices._data;
-    return Submerged(v[tri[0]].position[2]) || Submerged(v[tri[1]].position[2]) ||
-           Submerged(v[tri[2]].position[2]);
+    return Submerged(v[tri[0]].position[2], surface) || Submerged(v[tri[1]].position[2], surface) ||
+           Submerged(v[tri[2]].position[2], surface);
 }
 
 // One indexed draw of the batch's lifted vertices and the triangles of one side (`overWater`).
-void DrawSide(Video::Context& context, const GeometryBatch& batch, bool overWater, int32_t indexCount) {
+void DrawSide(Video::Context& context, const GeometryBatch& batch, int16_t surface, bool overWater,
+              int32_t indexCount) {
     if (indexCount <= 0) return;
     const int32_t vertCount = batch.vertices._size;
     if (!context.BeginIndexedVertices(vertCount, static_cast<int32_t>(sizeof(GeometryBatchVertex)), indexCount)) {
         return;
     }
-    FillVertices(context._dynamicVertexCursor, batch);
+    FillVertices(context._dynamicVertexCursor, batch, surface);
     context._dynamicVertexCursor += static_cast<size_t>(vertCount) * static_cast<size_t>(context._dynamicVertexStride);
     const uint16_t* const indices = batch.indices._data;
     const int32_t total = batch.indices._size;
     uint16_t* out = context._dynamicIndexCursor;
     for (int32_t i = 0; i + 2 < total; i += 3) {
-        if (OverWater(batch, indices + i) != overWater) continue;
+        if (OverWater(batch, indices + i, surface) != overWater) continue;
         out[0] = indices[i];
         out[1] = indices[i + 1];
         out[2] = indices[i + 2];
@@ -112,6 +123,18 @@ void NoteMaterial(const Graphics::MaterialInstance* material) {
     }
 }
 
+void NoteWater(const TerrainVertex* vertices, int32_t count) {
+    const std::lock_guard<std::mutex> lock(g_waterLock);
+    if (vertices == g_waterData && count == g_waterCount) return;
+    g_waterData = vertices;
+    g_waterCount = count;
+    int16_t highest = kWaterRaw;
+    for (int32_t i = 0; i < count; ++i) {
+        if (vertices[i].position[2] > highest) highest = vertices[i].position[2];
+    }
+    g_surface.store(SurfaceFor(highest), std::memory_order_relaxed);
+}
+
 bool Lifted(const GeometryBatch& batch) {
     if (!Ext().radius_on_water) return false;
     if (!batch.alternateKey) return false;   // AddHighlight's circles carry it (retail: sort term 3)
@@ -122,10 +145,11 @@ void Draw(Video::Context& context, const GeometryBatch& batch) {
     const uint16_t* const indices = batch.indices._data;
     const int32_t total = batch.indices._size;
     if (indices == nullptr || batch.vertices._data == nullptr) return;
+    const int16_t surface = g_surface.load(std::memory_order_relaxed);
     int32_t waterCount = 0;
     int32_t landCount = 0;
     for (int32_t i = 0; i + 2 < total; i += 3) {
-        if (OverWater(batch, indices + i)) {
+        if (OverWater(batch, indices + i, surface)) {
             waterCount += 3;
         } else {
             landCount += 3;
@@ -133,7 +157,7 @@ void Draw(Video::Context& context, const GeometryBatch& batch) {
     }
 
     // On land: the circle's own state, retail's draw of those triangles.
-    DrawSide(context, batch, false, landCount);
+    DrawSide(context, batch, surface, false, landCount);
     if (waterCount <= 0) return;
 
     // Over water: without the depth test, then the circle's state back for the items after it.
@@ -143,7 +167,7 @@ void Draw(Video::Context& context, const GeometryBatch& batch) {
         context._dirty |= RtVideo::kDirtyRenderState;
         context._renderState = over;
     }
-    DrawSide(context, batch, true, waterCount);
+    DrawSide(context, batch, surface, true, waterCount);
     if (over != nullptr) {
         context._dirty |= RtVideo::kDirtyRenderState;
         context._renderState = source;

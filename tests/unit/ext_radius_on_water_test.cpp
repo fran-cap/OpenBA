@@ -49,25 +49,43 @@ UNIT_TEST(ext_radius_on_water_registry_row) {
 }
 
 UNIT_TEST(ext_radius_on_water_land_vertex_keeps_its_height) {
-    CHECK(DrawnHeight(0) == 0);
-    CHECK(DrawnHeight(512) == 512);
-    CHECK(DrawnHeight(-64) == -64);            // a shore cell above the waterline
-    CHECK(DrawnHeight(kSurfaceRaw) == kSurfaceRaw);
-    CHECK(!Submerged(kSurfaceRaw));
+    CHECK(DrawnHeight(0, kSurfaceRaw) == 0);
+    CHECK(DrawnHeight(512, kSurfaceRaw) == 512);
+    CHECK(DrawnHeight(-64, kSurfaceRaw) == -64);   // a shore cell above the waterline
+    CHECK(DrawnHeight(kSurfaceRaw, kSurfaceRaw) == kSurfaceRaw);
+    CHECK(!Submerged(kSurfaceRaw, kSurfaceRaw));
 }
 
 UNIT_TEST(ext_radius_on_water_submerged_vertex_goes_to_the_surface) {
-    CHECK(Submerged(kWaterRaw));
-    CHECK(DrawnHeight(kWaterRaw) == kSurfaceRaw);
-    CHECK(DrawnHeight(-576) == kSurfaceRaw);   // -2.25, where the underwater tint is full
-    CHECK(DrawnHeight(-32768) == kSurfaceRaw);
+    CHECK(Submerged(kWaterRaw, kSurfaceRaw));
+    CHECK(DrawnHeight(kWaterRaw, kSurfaceRaw) == kSurfaceRaw);
+    CHECK(DrawnHeight(-576, kSurfaceRaw) == kSurfaceRaw);   // -2.25, where the underwater tint is full
+    CHECK(DrawnHeight(-32768, kSurfaceRaw) == kSurfaceRaw);
 }
 
-UNIT_TEST(ext_radius_on_water_surface_is_above_the_tint_and_the_water) {
+UNIT_TEST(ext_radius_on_water_surface_is_above_the_tint) {
     // The decal programs tint from -0.75 (raw -192) down: the surface height takes none.
     CHECK(kSurfaceRaw > kWaterRaw);
     // Still within a hair of the water: under a sixteenth of a cell.
     CHECK(kSurfaceRaw - kWaterRaw < 16);
+}
+
+UNIT_TEST(ext_radius_on_water_surface_clears_the_highest_water_plane) {
+    // Rivers only (planes at -192 and below): the lowest surface.
+    CHECK(SurfaceFor(-192) == kSurfaceRaw);
+    CHECK(SurfaceFor(-230) == kSurfaceRaw);
+    CHECK(SurfaceFor(-32768) == kSurfaceRaw);
+    // A lake plane at or above it: the surface goes just over the plane.
+    CHECK(SurfaceFor(-186) == -184);
+    CHECK(SurfaceFor(-150) == -148);
+    // A bank under that plane (dry to the eye, behind the water's depth) counts as under the surface.
+    CHECK(Submerged(-160, SurfaceFor(-150)));
+    CHECK(DrawnHeight(-160, SurfaceFor(-150)) == -148);
+    CHECK(!Submerged(-100, SurfaceFor(-150)));
+    // Never above the ground level.
+    CHECK(SurfaceFor(-1) == 0);
+    CHECK(SurfaceFor(500) == 0);
+    CHECK(SurfaceFor(32767) == 0);
 }
 
 UNIT_TEST(ext_radius_on_water_sorts_after_every_water_item) {
