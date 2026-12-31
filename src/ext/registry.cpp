@@ -913,6 +913,15 @@ const Entry kEntries[] = {
       "Adds a Find Buildings page to the extension window: search every building by name, and keep a list of "
       "favorites you can start placing with one click.",
       0, [](State& s) -> bool& { return s.ext.building_finder; } },
+    // ROADRING (docs/extensions/handins/ROADRING.md): the road tool over a building shows a road round the block it
+    // stands in, and a click orders it; a road dragged from or to a building starts or ends beside it. Class A:
+    // the orders are the road tool's own, as if each cell had been drawn by hand. OFF by default: a click on a
+    // building with the road tool did nothing before.
+    { "road_ring", Tier::Extension, Class::A, false,
+      "Roads around buildings",
+      "Hold the road tool over a building: one click lays a road around it and every building that touches it. "
+      "A road dragged from or to a building starts or ends beside it.",
+      0, [](State& s) -> bool& { return s.ext.road_ring; } },
     // MUSICCONTROLS (docs/extensions/handins/MUSICCONTROLS.md): a Music page in the extension window for the
     // game's own background music: the track playing, Previous and Next through the game's track list, Random
     // (the game picks the next one itself), Play / Pause, a time bar that seeks and a player window that a
