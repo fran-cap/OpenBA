@@ -193,7 +193,8 @@ UNIT_TEST(ext_rsc_text_parse_enhanced_and_strings) {
     CHECK(page && page->body.Find("_content") &&
           page->body.Find("_content")->tokens[0].text == "enhancedOptionsTable");
     const Object* table = e.Find("enhancedOptionsTable");
-    // twenty-nine labels, twenty-eight controls (CALENDARNAMES: calendar; DOF.md: depth blur; FANCYTERRAIN:
+    // thirty labels, twenty-nine controls (REMOVETOOL: the removal key;
+    //   CALENDARNAMES: calendar; DOF.md: depth blur; FANCYTERRAIN:
     //   fancy terrain; BETTERCAM: wider zoom; CAMERAANGLE: camera angle; NOFOG: fog distance; SHADOWZOOM:
     //   adaptive shadow map; BETTERWATER: better water; WINTERICE: better ice; BETTERCLOUDS: better clouds;
     //   SHARP_SPRITES: Sharp UI; NATURAL_GROWTH.md: natural tree growth; COMPRESSAO: the cache size and,
@@ -201,7 +202,7 @@ UNIT_TEST(ext_rsc_text_parse_enhanced_and_strings) {
     //   touch controls; P11b: touch pointer; issue #96: the "Touch screen" and "General" headers, camera
     //   pad, placement bar, screen edge margin; the reporter's follow-up: corner camera buttons)
     CHECK(table && table->body.Find("_items") &&
-          table->body.Find("_items")->blocks.size() == 59);
+          table->body.Find("_items")->blocks.size() == 61);
     // Issue #96: one combo item per choice of its value key (registry.cpp), in the key's order.
     const char* const keyCombos[][2] = {{"touchPadItems", "touch_mode_pad_scale"},
                                         {"touchCameraButtonItems", "touch_mode_camera_buttons"},
@@ -248,9 +249,11 @@ UNIT_TEST(ext_rsc_text_parse_enhanced_and_strings) {
     // + 19 for ext.music_controls' page, its clock and its player window
     // + 1 for ext.minimap_resize's grip tip
     // + 9 for ext.large_pages' row (six state lines, three tool tips)
+    // + 1 for ext.remove_tool's key
+    // + 4 for the key rows of the Enhanced tab (key_row.h)
     // + 23 for the words of ext.building_hints
     CHECK(strings && strings->blocks.size() ==
-          142 + 18 + 52 + 4 + 1 + 3 + 5 + 10 + 2 + 5 + 6 + 5 + 3 + 24 + 6 + 19 + 1 + 9 + 23);
+          142 + 18 + 52 + 4 + 1 + 3 + 5 + 10 + 2 + 5 + 6 + 5 + 3 + 24 + 6 + 19 + 1 + 9 + 1 + 4 + 23);
     if (strings) {
         // The Extensions dialog's three tab captions.
         int tabKeys = 0;

@@ -34,6 +34,7 @@
 // contributions split by page and the last-tab restore taught a fifth index, and the phone's Options dialog
 // already fills its width with five tab buttons; the one page already scrolls (ext.phone_menu's touch_scroll).
 //   derived_cache/enhanced_entry.cpp       the cache's size + button "Clear cache" (COMPRESSAO)
+//   remove_tool/enhanced_entry.cpp         button "Removal key" (REMOVETOOL; ext.remove_tool_key; key_row.h)
 // A contribution keeps its own element pointers (found by name in the new page); this file holds
 // only the dialog key, never OptionsDialog fields (its sizeof 0x1C0 is retail's, asserted). One
 // Options dialog is open at a time (it is modal), so the side state is one slot.
@@ -94,6 +95,7 @@ const Contribution& TouchModeEntry();     // src/ext/touch_mode/enhanced_entry.c
 const Contribution& TouchPointerEntry();  // src/ext/touch_pointer/enhanced_entry.cpp: ext.touch_pointer (P11b)
 const Contribution& PhoneMenuEntry();     // src/ext/phone_menu/enhanced_entry.cpp: ext.phone_menu_safe_margin (issue #96)
 const Contribution& DerivedCacheEntry();   // src/ext/derived_cache/enhanced_entry.cpp: size + "Clear cache"
+const Contribution& RemoveToolEntry();    // src/ext/remove_tool/enhanced_entry.cpp: ext.remove_tool_key (REMOVETOOL)
 
 // A combo whose item i is the discrete value key `keyId`'s i-th choice (registry.cpp, `ValueKey::choices`):
 // Open selects the live value's item; Apply records the chosen item's value when it changed (the caller

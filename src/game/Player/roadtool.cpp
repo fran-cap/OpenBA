@@ -34,6 +34,7 @@
 #include <cstdint>
 #include <cstdio>
 #include "Entity/ComponentEntity.h"   // B4 S4 RT2: InternalPtr<ComponentEntity>::Get() needs the class complete
+#include "ext/road_ring/road_ring.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/ROADRING.md): ext.road_ring
 
 // ============================================================
 // RoadTool::Startup (vtable +0x20, Slot4) — Find description component
@@ -73,6 +74,10 @@ void RoadTool::Startup() {
     roadDesc = result;
 }
 
+// RoadTool::Shutdown (vtable +0x28, Slot5): retail's is a `RET` (0x1401056d0).
+// EXT SEAM (NOT RETAIL, docs/extensions/handins/ROADRING.md): ext.road_ring puts its cost bar away.
+void RoadTool::Shutdown() { Ext::RoadRing::OnShutdown(*this); }
+
 // RoadTool::OnKey (vtable +0x30, Slot6)
 // Calls DragTool::OnKey, then reads KeyMap::GetValue(0, 0x16) to set
 // the modifierFlag at +0x40 (the "upgrade road" key).
@@ -82,7 +87,9 @@ char RoadTool::OnKey(char key) {
     // rel32 call to the base, NOT a virtual dispatch (dispatching through vtable[6]
     // would re-enter RoadTool::OnKey and recurse forever). This call IS the drag
     // state machine.
-    DragTool::OnKey(key);
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/ROADRING.md): with the mouse on a building ext.road_ring
+    // reads the keys instead. Row off: retail's call.
+    if (!Ext::RoadRing::OnKey(*this, key)) DragTool::OnKey(key);
 
     // Read KeyMap::GetValue(0, 0x16) for the modifier flag
     const Input::KeyMap* keyMap = Input::Configuration::_singleton->_keyMap;
@@ -110,6 +117,7 @@ char RoadTool::OnKey(char key) {
 //   8. On failure: return 3
 int RoadTool::CalcCost(int startCell, int endCell, uint32_t* outValid,
                        int* outCostB, int* outCostA, int* outLength) {
+    Ext::RoadRing::MoveOffBuildings(startCell, endCell);   // EXT SEAM (NOT RETAIL, ROADRING.md)
     // Sort cells: ensure start <= end
     uint32_t sc = startCell;
     uint32_t ec = endCell;
@@ -244,7 +252,9 @@ void RoadTool::Draw(Video::Context* context, char param3) {
     }
 
     // ---- Phase 2: Drag selection with pathfinding ----
-    if (param3 == '\0') {
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/ROADRING.md): ext.road_ring's ring round the building under the
+    // mouse in place of the cell or the drag; an end of the drag on a building moves beside it.
+    if (param3 == '\0' && !Ext::RoadRing::Draw(*this, context)) {
         uint32_t startCell, endCell;
 
         if (dragState == DragState::Idle) {
@@ -254,6 +264,7 @@ void RoadTool::Draw(Video::Context* context, char param3) {
         } else {
             startCell = (uint32_t)this->startCell;
             endCell   = (uint32_t)this->endCell;
+            Ext::RoadRing::MoveOffBuildings(startCell, endCell);   // EXT SEAM (NOT RETAIL, ROADRING.md)
         }
 
         if ((int)startCell < 0) return;

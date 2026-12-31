@@ -42,6 +42,7 @@ StringTable aoStrings
 		{ String _name = "DerivedCache";	String _text = "Data cache on disk"; }
 		{ String _name = "DerivedCacheSize";	String _text = "@0"; }
 		{ String _name = "DerivedCacheClear";	String _text = "Clear cache"; }
+		{ String _name = "RemoveToolKey";	String _text = "Removal key"; }
 	]
 }
 
@@ -378,7 +379,7 @@ TableDescription enhancedOptionsTable
 	Alignment _alignment = TopLeft;
 
 	int _width = 2;
-	int _height = 31;
+	int _height = 32;
 
 	TableItem _items
 	[
@@ -440,8 +441,10 @@ TableDescription enhancedOptionsTable
 		{ int _x = 1; int _y = 27; ElementDescription _element = "comboFpsCap"; }
 		{ int _x = 1; int _y = 28; ElementDescription _element = "textDerivedCacheSize"; }
 		{ int _x = 1; int _y = 29; ElementDescription _element = "buttonDerivedCacheClear"; }
-		{ int _x = 0; int _y = 30; ElementDescription _element = "textCalendarNames"; }
-		{ int _x = 1; int _y = 30; ElementDescription _element = "comboCalendarNames"; }
+		{ int _x = 0; int _y = 30; ElementDescription _element = "textRemoveToolKey"; }
+		{ int _x = 1; int _y = 30; ElementDescription _element = "buttonRemoveToolKey"; }
+		{ int _x = 0; int _y = 31; ElementDescription _element = "textCalendarNames"; }
+		{ int _x = 1; int _y = 31; ElementDescription _element = "comboCalendarNames"; }
 	]
 }
 
@@ -502,6 +505,21 @@ TextDescription textDerivedCacheClear : "SharedElements.rsc:buttonApplyText"
 {
 	StringTable _stringTable = "EnhancedOptions.rsc:aoStrings";
 	String _text = "DerivedCacheClear";
+}
+
+// ext.remove_tool's key, shown while the extension is on: a click asks for another one.
+TextDescription textRemoveToolKey : "textAoOption" { String _text = "RemoveToolKey"; }
+
+ButtonDescription buttonRemoveToolKey : "SharedElements.rsc:buttonApply"
+{
+	ElementDescription _content = "textRemoveToolKeyName";
+	int _bottomPad = 3;
+}
+
+TextDescription textRemoveToolKeyName : "SharedElements.rsc:buttonApplyText"
+{
+	StringTable _stringTable = "ExtensionsStringTable.rsc";
+	String _text = "OwnKey";
 }
 
 ComboDescription comboAoQuality : "Options.rsc:comboAutosave"

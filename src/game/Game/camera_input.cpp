@@ -52,6 +52,7 @@
 #include "Player/Tool.h"            // UpdateHotkeys: the current tool's OnKey / OnCancel
 #include "ext/registry.h"             // EXT SEAM (NOT RETAIL, docs/extensions/handins/EYECAM.md, BETTERCAM.md): Ext::Ext()
 #include "ext/edge_scroll_focus/edge_scroll_focus.h"   // EXT SEAM (NOT RETAIL, docs/retail_bugs.md §37): fix.edge_scroll_focus
+#include "ext/remove_tool/remove_tool.h" // EXT SEAM (NOT RETAIL, docs/extensions/handins/REMOVETOOL.md): ext.remove_tool's key
 #include "ext/eye_camera/eye_camera.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/EYECAM.md): ext.eye_camera's zoom
 #include "ext/camera_angle/camera_angle.h"     // EXT SEAM (NOT RETAIL, docs/extensions/handins/CAMERAANGLE.md): ext.camera_angle's far pitch pair
 #include "ext/better_camera/better_camera.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/BETTERCAM.md): ext.better_camera's zoom range + steady tilt
@@ -490,9 +491,13 @@ void PlayerToolManager::UpdateHotkeys(bool inputFlag) {
     if (keyMap->Pressed(0, ToUnderlying(GameKey::TogglePause))
         && ((GameUpdateLoop::_singleton->m_gameFlags >> 10) & 1) == 0)
         paused = !paused;
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/REMOVETOOL.md): ext.remove_tool reads its key (it may
+    // change the current tool), and one it takes moves no camera. Row off: it only lets go of a tool of its own.
+    Ext::RemoveTool::ReadHotkeys(*this, inputFlag);
     if (currentTool.Get()->OnKey(inputFlag)) {
         for (int i = 0; i < 5; ++i) {
-            if (keyMap->Pressed(0, i + ToUnderlying(GameKey::Camera0)))
+            if (keyMap->Pressed(0, i + ToUnderlying(GameKey::Camera0)) &&
+                !Ext::RemoveTool::OwnsCameraKey(i))
                 ApplyCameraView(i);
         }
         if (inputFlag && keyMap->Pressed(0, ToUnderlying(GameKey::MouseRight)) && !tutorialRestricted) {

@@ -913,6 +913,30 @@ const Entry kEntries[] = {
       "Adds a Find Buildings page to the extension window: search every building by name, and keep a list of "
       "favorites you can start placing with one click.",
       0, [](State& s) -> bool& { return s.ext.building_finder; } },
+    // ROADRING (docs/extensions/handins/ROADRING.md): the road tool over a building shows a road round the block it
+    // stands in, and a click orders it; a road dragged from or to a building starts or ends beside it. Class A:
+    // the orders are the road tool's own, as if each cell had been drawn by hand. OFF by default: a click on a
+    // building with the road tool did nothing before.
+    { "road_ring", Tier::Extension, Class::A, false,
+      "Roads around buildings",
+      "Hold the road tool over a building: one click lays a road around it and every building that touches it. "
+      "A road dragged from or to a building starts or ends beside it.",
+      0, [](State& s) -> bool& { return s.ext.road_ring; } },
+    // SITEHIGHLIGHT (docs/extensions/handins/SITEHIGHLIGHT.md): a gold line and a faint gold ground on everything
+    // that is being built, seen through the trees. Class A: a picture only. OFF by default: it stays on the map.
+    { "site_highlight", Tier::Extension, Class::A, false,
+      "Highlight building sites",
+      "Everything that is being built has a gold edge you can see through trees, until it is finished: "
+      "buildings, fields, pastures, bridges and roads.",
+      0, [](State& s) -> bool& { return s.ext.site_highlight; } },
+    // REMOVETOOL (docs/extensions/handins/REMOVETOOL.md): one key for the game's removal tools; the tile a drag starts
+    // on picks the one. Class A: what it removes is ordered by the game's own tool, as if the player had taken it
+    // from the toolbar. OFF by default: its key (X) is a camera view's key too.
+    { "remove_tool", Tier::Extension, Class::A, false,
+      "Removal tool on one key",
+      "X takes a removal tool in your hand. It removes what you start on: only buildings, only roads, or only trees, "
+      "stone and iron. The key is in Options > Enhanced.",
+      0, [](State& s) -> bool& { return s.ext.remove_tool; } },
     // BUILDINGHINTS (docs/extensions/handins/BUILDINGHINTS.md): a line of icons, figures and words in a building's hint, and the
     // work it takes behind its costs. Class A: only what the hint shows. OFF by default: the hint gets taller.
     { "building_hints", Tier::Extension, Class::A, false,
@@ -1345,6 +1369,10 @@ const ValueKey kValueKeys[] = {
     // Kept while the row is off, so Off and back restores it.
     { "calendar_names_mode", "calendar_names", 1, 3, 1,
       [](State& s) -> int32_t& { return s.val.calendar_names_mode; }, nullptr, 0 },
+    // REMOVETOOL.md: the removal tool's key while the row remove_tool is on, a Win32 virtual key code (88 = X, 0 = none).
+    // A range key: ui/own_key.h Allowed has the ones the Enhanced tab's "Removal key" takes.
+    { "remove_tool_key", "remove_tool", 0, 123, 88,
+      [](State& s) -> int32_t& { return s.val.remove_tool_key; }, nullptr, 0 },
     // SHARP_SPRITES.md: Sharp UI's level, the Enhanced tab's "Sharp UI" Text / Text + icons (Off is the row).
     // 0 = the text only (scale-matched fonts, whole-pixel quads); 1 = also the magnified sprite sheets.
     { "sharp_ui_icons", "sharp_ui", 0, 1, 0,

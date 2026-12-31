@@ -110,6 +110,12 @@ struct Extensions {
     bool fps_counter = false;  // class A: src/ext/fps_counter/, FrameLimiter::g_extGameFrame (docs/extensions/handins/FPSCOUNTER.md)
     // class A: src/ext/building_finder/ (docs/extensions/handins/BUILDINGFINDER.md)
     bool building_finder = false;
+    // class A, live: src/ext/road_ring/, the road tool over a building (docs/extensions/handins/ROADRING.md)
+    bool road_ring = false;
+    // class A, live: src/ext/site_highlight/, gold round what is being built (docs/extensions/handins/SITEHIGHLIGHT.md)
+    bool site_highlight = false;
+    // class A, live: src/ext/remove_tool/, one key for the removal tools (docs/extensions/handins/REMOVETOOL.md)
+    bool remove_tool = false;
     // class A, live: src/ext/building_hints/, a building's numbers in its hint (docs/extensions/handins/BUILDINGHINTS.md)
     bool building_hints = false;
     // class A: src/ext/music_controls/, a Music tab (docs/extensions/handins/MUSICCONTROLS.md)
@@ -289,6 +295,7 @@ struct Values {
     // the calendar of calendar_names: 1 seasons, 2 months (northern), 3 months (southern);
     // the Enhanced tab's "Calendar" (CALENDARNAMES.md)
     int32_t calendar_names_mode = 1;
+    int32_t remove_tool_key = 88; // ext.remove_tool_key 0..123 (owner remove_tool): the removal tool's key, a Win32 virtual key code (88 = X; 0 = none); the Enhanced tab's "Removal key" (REMOVETOOL.md)
     int32_t sharp_ui_icons = 0; // ext.sharp_ui_icons 0..1 (owner sharp_ui): 1 = the dialog and Extensions sheets drawn from their magnified copies with our art (SHARP_SPRITES.md); 0 = the text only (the default, the user 2026-11-04)
     int32_t depth_blur = 0;         // ext.depth_blur 0..1 (owner depth_of_field): the Enhanced tab's "Depth blur", 0 Off (the default), 1 On (docs/extensions/DOF.md)
     int32_t better_clouds_mode = 1; // ext.better_clouds_mode 1..2 (owner better_clouds): 1 On (the drifting clouds in the sky), 2 Fancy (+ their shadows on the ground) (BETTERCLOUDS.md)

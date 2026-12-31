@@ -55,6 +55,8 @@
 #include "Game/PlayerToolManager.h"
 // EXT SEAM (NOT RETAIL, docs/extensions/handins/RESTRICTEDFOODS.md): the extension window's toolbar button
 #include "ext/toolbar/toolbar.h"
+#include "ext/remove_tool/remove_tool.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/REMOVETOOL.md)
+#include "ext/registry.h"
 #include "ext/dynamic_professions/dynamic_professions.h"
 #include "Game/PlayerController.h"
 #include "Game/Map.h"
@@ -295,6 +297,9 @@ void ToolbarDialog::UpdateButtons() {
 // The tool registry node: Dialog/ToolRegistryNode.h.
 
 void PlayerToolManager::SelectTool(ComponentDescription* group) {
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/REMOVETOOL.md): a tool picked in the toolbar, or on another
+    // extension's page, is no longer ext.remove_tool's, also when step 2 keeps the one that is there.
+    if (Ext::Ext().remove_tool) Ext::RemoveTool::LetGo();
     // Step 1: If the lock is set and the group is non-zero, override with the
     // locked group (the tutorial's TutorialSetupRestrictPlayer restriction —
     // +0x80/+0x88 are written by TutorialSetupRestrictPlayer::Begin (slot 8). A step whose
@@ -1412,6 +1417,9 @@ void ToolbarDialog::OnElementEvent(Object::InternalPtr<UI::Element>* element, UI
         case 3: {
             // Open the in-game pause menu (Resume / Save / Load / Options /
             // Quit to Menu / Quit Game), exactly what retail does at 0x1400b96ae.
+            // EXT SEAM (NOT RETAIL, docs/extensions/handins/REMOVETOOL.md): the game's Cancel key puts
+            // ext.remove_tool's tool away and opens no menu.
+            if (Ext::Ext().remove_tool && Ext::RemoveTool::TakesEscape(*gameSys)) break;
             gameSys->OpenPauseMenu();   // 0x140101ce0
             break;
         }

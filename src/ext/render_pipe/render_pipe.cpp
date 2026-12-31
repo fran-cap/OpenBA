@@ -129,6 +129,7 @@
 #include "ext/ground_draw.h"   // the ground draw (ext.map_overlays, ext.show_grid), carried to pass 2 in the packet
 #include "ext/scene_draw.h"    // the scene draw (ext.depth_of_field), carried to pass 2 in the packet
 #include "ext/sharp_ui/sharp_ui.h"
+#include "ext/site_highlight/site_highlight.h"
 #include "ext/ambient_occlusion/ambient_occlusion.h"   // AOCORE: the AO arm, recorded into the packet
 #include "options.h"
 #include "clamped_atoi.h"     // review F-087: atoi on BANISHED_* text
@@ -163,7 +164,7 @@ struct ReplayCounters {
     std::atomic<uint64_t> noLayer{0};   // claims with no usable interface record (a tool or the save-load screen drew)
     std::atomic<uint64_t> stopped{0};   // claims whose replays ended on a lost device or a refused begin
     std::atomic<uint64_t> yielded{0};   // claims whose replays ended because a step waited for the device lock
-    std::atomic<uint64_t> tool{0};      // real frames whose record carries the tool's overlay
+    std::atomic<uint64_t> tool{0};      // real frames whose record carries the tool's or ext.site_highlight's overlay
 };
 ReplayCounters g_replay;
 std::atomic<int32_t> g_lockWaiters{0};   // Video::Device::_extLockWaiters while the render thread is up
@@ -409,7 +410,7 @@ struct EngineOps {
     float               shownAlpha = 0.0f;    // the alpha of the pass 2 drawn last
     int32_t             replayHr   = 0;       // a replayed frame's failed Present (the device is lost)
     bool                saveLoadDrew = false; // this frame's save-load screen drew (the record is not replayable)
-    bool                toolDrew     = false; // this frame's tool drew
+    bool                toolDrew     = false; // this frame's tool or ext.site_highlight drew
     bool                layerRecorded = false; // this frame's interface draw was recorded to its end
 
     void FrameTailTime(const Packet& p) {
@@ -611,7 +612,7 @@ struct EngineOps {
         return true;
     }
     // SMOOTHREPLAY: the save-load and interface draws are recorded on the render thread (ui_layer.h);
-    // so are the tool's overlay streams (ToolDraw). A frame whose save-load screen drew leaves no usable record.
+    // so are the overlay streams of the tool and of ext.site_highlight (ToolDraw). A frame whose save-load screen drew leaves no usable record.
     void SaveLoadDraw(const Packet& p) {
         if (handoff != nullptr && p.replay) UiLayerBegin();
         if (p.saveLoad != nullptr)
@@ -640,12 +641,16 @@ struct EngineOps {
         if (hasInput && Ext::Ext().touch_pointer && Ext::TouchPointer::ToolAimHeld(tool))
             hasInput = false;
         const char toolFlag = (hasInput || pauseCheck) ? 1 : 0;
-        // SMOOTHREPLAY: the tool's overlay streams are recorded between the save-load screen's batches
-        // and the interface's (ui_layer.h). A draw it submitted that was not such a stream leaves the
+        // SMOOTHREPLAY: the overlay streams (ext.site_highlight's, the tool's) are recorded between the save-load
+        // screen's batches and the interface's (ui_layer.h). A draw submitted here that was not such a stream leaves the
         // frame's record unusable, as before the overlay was recorded.
         const bool record = handoff != nullptr && p.replay;
         const int32_t drawsBefore = ctx->_drawsSubmitted;
         if (record) UiLayerToolBegin(p.view, p.proj);
+        // SITEHIGHLIGHT.md: as GameUpdateLoop::Draw step 11, but seen through the camera pass 1 gathered this packet
+        // with (its first scene entry, the main view): after claimed steps the live one is a Frame ahead.
+        const Graphics::Camera& camera = p.renderer->_sceneGroups._data[0]._camera;
+        Ext::SiteHighlight::Draw(*ctx, camera);
         if (tool != nullptr) tool->Draw(ctx, toolFlag);
         const int32_t recorded = record ? UiLayerToolEnd() : 0;
         toolDrew = ctx->_drawsSubmitted - drawsBefore != recorded;
