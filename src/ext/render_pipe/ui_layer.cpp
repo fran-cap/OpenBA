@@ -14,6 +14,7 @@
 // step runs beside it.
 // ============================================================================
 #include "ext/render_pipe/ui_layer.h"
+#include "ext/site_highlight/site_highlight.h"
 
 #include <cstring>
 #include <mutex>
@@ -113,13 +114,13 @@ bool UiLayerTakeSaveLoad() {
 
 namespace {
 
-// ---- the tool's overlay (Video::Context::_extVertexTap, the render thread) ----
+// ---- the overlay of the tool and of ext.site_highlight (Video::Context::_extVertexTap, the render thread) ----
 const uint8_t*                    g_tapStart    = nullptr;   // the open stream's first vertex
 Graphics::MaterialInstance*       g_tapMaterial = nullptr;   // Terrain/Selection.rsc, looked up per tool draw
 bool                              g_tapLooked   = false;
 int32_t                           g_tapStreams  = 0;
 
-// The material every tool overlay is drawn with: the lookup PlayerTileRender_DrawOverlay_08c0 made
+// The material every tool overlay, and the site highlight, is drawn with: the lookup PlayerTileRender_DrawOverlay_08c0 made
 // a moment ago on this thread, so it is a cache hit.
 Graphics::MaterialInstance* SelectionMaterial() {
     if (g_tapLooked) return g_tapMaterial;
@@ -156,9 +157,11 @@ void TapEnd(Video::Context& ctx, int32_t primitiveType) {
     b.color[3]  = ctx._color.w;
     b.primitive = primitiveType;
     b.stride    = ctx._dynamicVertexStride;
-    // The one read of the stream the tool just wrote (a few hundred vertices at most).
+    // The one read of the stream the tool just wrote (a few hundred vertices at most). That memory is slow to
+    // read, so the thousands of ext.site_highlight come from where it made them (SITEHIGHLIGHT.md).
+    const void* const sites = SiteHighlight::OpenVertices();
     uint8_t* const to = g_record.BeginChunk(bytes);
-    std::memcpy(to, start, bytes);
+    std::memcpy(to, sites != nullptr ? sites : start, bytes);
     g_record.EndChunk(to + bytes, b);
     ++g_tapStreams;
 }

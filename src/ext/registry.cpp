@@ -913,6 +913,22 @@ const Entry kEntries[] = {
       "Adds a Find Buildings page to the extension window: search every building by name, and keep a list of "
       "favorites you can start placing with one click.",
       0, [](State& s) -> bool& { return s.ext.building_finder; } },
+    // ROADRING (docs/extensions/handins/ROADRING.md): the road tool over a building shows a road round the block it
+    // stands in, and a click orders it; a road dragged from or to a building starts or ends beside it. Class A:
+    // the orders are the road tool's own, as if each cell had been drawn by hand. OFF by default: a click on a
+    // building with the road tool did nothing before.
+    { "road_ring", Tier::Extension, Class::A, false,
+      "Roads around buildings",
+      "Hold the road tool over a building: one click lays a road around it and every building that touches it. "
+      "A road dragged from or to a building starts or ends beside it.",
+      0, [](State& s) -> bool& { return s.ext.road_ring; } },
+    // SITEHIGHLIGHT (docs/extensions/handins/SITEHIGHLIGHT.md): a gold line and a faint gold ground on everything
+    // that is being built, seen through the trees. Class A: a picture only. OFF by default: it stays on the map.
+    { "site_highlight", Tier::Extension, Class::A, false,
+      "Highlight building sites",
+      "Everything that is being built has a gold edge you can see through trees, until it is finished: "
+      "buildings, fields, pastures, bridges and roads.",
+      0, [](State& s) -> bool& { return s.ext.site_highlight; } },
     // REMOVETOOL (docs/extensions/handins/REMOVETOOL.md): one key for the game's removal tools; the tile a drag starts
     // on picks the one. Class A: what it removes is ordered by the game's own tool, as if the player had taken it
     // from the toolbar. OFF by default: its key (X) is a camera view's key too.
