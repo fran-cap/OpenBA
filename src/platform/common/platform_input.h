@@ -89,6 +89,10 @@ int32_t ReadMouse(void* device, MouseState* out);
 bool IsForeground(void* window);
 // GetAsyncKeyState(vk) for a keyboard key (bit 15 = down now).
 int16_t AsyncKeyState(int32_t vk);
+// NOT RETAIL (src/ext/ui/key_state.h). The character the key at `vk`'s place on a US keyboard types in the
+// player's own keyboard layout, without Shift (Unicode): 'y' for the US Z key on a Hungarian keyboard. 0
+// when the system does not say or the key types none (Enter, an arrow, the number pad).
+uint32_t LayoutCharacter(int32_t vk);
 // GetAsyncKeyState(vk) for a mouse button (VK_LBUTTON 1, VK_RBUTTON 2, VK_MBUTTON 4).
 int16_t AsyncMouseButtonState(int32_t vk);
 // GetCursorPos: the cursor in screen coordinates.

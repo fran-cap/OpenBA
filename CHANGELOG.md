@@ -21,6 +21,7 @@ Headings are `## vX.Y.Z (YYYY-MM-DD)`; the version is the CMake `VERSION` in `CM
 12. Work circle on water: a building's work circle is drawn on top of the water where it crosses a lake or a river, so a fishing dock placed over open water shows its circle; the original game hides it under the water (`ext.radius_on_water`).
 13. Roads around buildings: hold the road tool over a building and one click lays a road round it and every building that touches it; what cannot take a road is red and is left out. A road dragged from or to a building starts or ends beside it (`ext.road_ring`, off by default).
 14. Highlight building sites: everything that is being built has a thin gold line round it that shows through the trees, until it is finished: buildings, fields, pastures, bridges, paused sites and ordered roads (`ext.site_highlight`, off by default).
+15. Removal tool on one key: X takes a removal tool in your hand that removes what you start on: a drag from a building takes only buildings, from a road only roads, from anywhere else only trees, stone and iron. The key is on the Enhanced tab (`ext.remove_tool`, off by default).
 
 **Fixes:**
 1. Request a trader: a trading post no longer forgets its request during play. The request was filed under a number the game reassigns when other things on the map are removed; it is now filed under the post's place on the map. Saves from v1.0.4 load as before; saves made with this version do not load in v1.0.4 (`ext.trader_request`).
