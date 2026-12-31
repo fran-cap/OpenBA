@@ -26,20 +26,35 @@ over water. Faithful, zoomed out to 220: a dark ring across the river; the setti
 ## 2. What the extension does
 With the row on, a work circle
 
-* sorts after the water: its first sort term is `kSortKey` 0x6000 instead of 3
-  (`WorldGeometry::AddDrawItems`), above the water ranges and ext.better_water's shore strip (0x5fff);
-* is drawn with each submerged vertex at the water's surface (`kSurfaceRaw`, 6 / 256 above the -0.75
-  waterline) and a level normal: `WorldGeometry::Draw` hands the batch to `RadiusOnWater::Draw`, which
-  fills the dynamic vertex buffer with the lifted copy instead of the batch's bytes. At that height the
-  decal program applies no tint, so the circle keeps its colour;
-* is drawn in two parts. The triangles wholly on land take the circle's own render state (retail's draw
-  of them). The triangles with a corner under water take a copy of that state without the depth test
-  (`KeptRenderState`): the water ranges write depth, each river body and lake on a plane of its own
-  (`water_contour_mesh.cpp`: -192 - body, feature - 191, in 1/256), and the first version, which kept the
-  test, lost the circle along a bank whose shore ring lay above the lifted height.
+* sorts after the water: its first sort term is `kSortKey` 0x5ffe instead of 3
+  (`WorldGeometry::AddDrawItems`), above the water ranges and below ext.better_water's shore strip (0x5fff);
+* is drawn with each vertex under the surface lifted to it and given a level normal: `WorldGeometry::Draw`
+  hands the batch to `RadiusOnWater::Draw`, which fills the dynamic vertex buffer with the lifted copy
+  instead of the batch's bytes. The render state is the circle's own, depth test included, so a tree or a
+  building in front of the circle hides it as in retail.
+
+**The surface.** The water is not one plane: each river body and each lake has its own
+(`water_contour_mesh.cpp`: -192 - body, feature - 191, in 1/256), and the ranges write depth. The surface
+is `SurfaceFor(highest plane of the map's water mesh)`: 2 / 256 above it, never below `kSurfaceRaw` (6 / 256
+above the -0.75 waterline, where the decal program's underwater tint is 0, so the circle keeps its
+colour) and never above the ground level 0. `NoteWater` reads the mesh when `AddDrawItems` emits a lifted
+circle and the mesh's block or count has changed.
 
 The batch is not changed: the decal list a save writes is retail's (class A). ext.draw_batch leaves a
 lifted circle out of its merged decal runs, so the one draw path makes the lift.
+
+**What was tried first** (the user's looks at a build, 2026-12-30):
+
+1. Sort term 0x6000 (after the shore strip), depth test on: the circle was cut along the banks, on ground
+   that looks dry.
+2. The same with the triangles under the surface drawn without the depth test: the gaps on the banks
+   stayed, and the circle showed through the trees standing in front of the water.
+3. Retail's place in the order, lifted, plus a second draw writing `frame alpha * (1 - circle)` so the
+   water's `lerp(frame, lighting, frame.w)` keeps the circle: complete and hidden by trees, but seen
+   through the water's refraction, faint and rippled. Dropped: the task was a circle on top of the water.
+4. This one. With the circle sorted below the shore strip the banks are whole. The strip draws along the
+   banks with the water's state; that it was what cut the circle is inferred from the order change, not
+   proven with a capture.
 
 **Which decals.** `GeometryBatch::alternateKey` alone does not say "work circle": a building's ground decal
 can carry it too (`DecalDescription::_flagB`). A circle is known by its material, the one a
@@ -49,18 +64,18 @@ that came out of a save is lifted from the first time any circle with its materi
 ## 3. Files
 | File | What |
 |---|---|
-| `src/ext/radius_on_water/radius_on_water_math.h` | the heights and the sort term (pure) |
-| `src/ext/radius_on_water/radius_on_water.{h,cpp}` | the material table, `Lifted`, `FillVertices` |
-| `src/game/Game/geometry_draw.cpp` | two seams: the sort term, the lifted fill |
+| `src/ext/radius_on_water/radius_on_water_math.h` | the surface, the lift and the sort term (pure) |
+| `src/ext/radius_on_water/radius_on_water.{h,cpp}` | the material table, `NoteWater`, `Lifted`, `Draw` |
+| `src/game/Game/geometry_draw.cpp` | two seams: the sort term (with `NoteWater`), the lifted draw |
 | `src/game/Player/tool_base_highlight.cpp` | one seam: `NoteMaterial` in `AddHighlight` |
 | `src/ext/draw_batch/draw_batch.cpp` | a lifted circle is not a run's item |
 | `tests/unit/ext_radius_on_water_test.cpp` | the row and the rules |
 
 ## 4. Limits
-* The circle over water is drawn after the water and the Blended items sorted below 0x6000, on the water's
-  plane: it does not follow waves, and ext.winter_ice's ice is under it.
-* The part over water has no depth test, so it also shows through whatever stands in front of that water
-  on screen (a tree on the near bank, the dock itself, a boat). The part on land is hidden by them as in
-  retail.
-* Where the bank drops steeply the lifted part and the part on land meet at the waterline with a step of
-  the surface offset (6 / 256 of a cell).
+* The circle over water lies on one level surface: it does not follow waves, and ext.winter_ice's ice
+  (drawn with the water ranges) is under it.
+* On a map whose highest lake plane is well above the waterline, the circle over a lower river floats that
+  much above it (at most 0.75 of a cell, at ground level).
+* ext.better_water's shore strip is drawn over the circle where the two meet on a bank.
+* A terrain change that rewrites the water mesh in place (same block, same count) is not seen by
+  `NoteWater` until the block or count changes.

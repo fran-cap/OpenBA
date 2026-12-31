@@ -32,11 +32,12 @@ constexpr int16_t SurfaceFor(int16_t highestWaterPlane) {
 }
 
 // The circle's first sort term (RendererDrawItem::_flags; retail's is 3). Above every water range
-// (0x3900 | index rivers, 0x4000 | index lakes) and ext.better_water's shore strip (0x5fff), so the circle
-// is drawn after the water instead of into the frame the water covers.
-constexpr uint16_t kSortKey = 0x6000;
+// (0x3900 | index rivers, 0x4000 | index lakes), so the circle is drawn after the water instead of into the
+// frame the water covers; below ext.better_water's shore strip (0x5fff), which lies along the banks with
+// the water's depth-writing state and would cut a circle drawn after it.
+constexpr uint16_t kSortKey = 0x5ffe;
 
-// True for a vertex under the surface: lifted, and its triangles drawn without the depth test.
+// True for a vertex under the surface: it is lifted.
 constexpr bool Submerged(int16_t heightRaw, int16_t surfaceRaw) {
     return heightRaw < surfaceRaw;
 }

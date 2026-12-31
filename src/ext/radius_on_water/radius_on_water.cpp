@@ -6,12 +6,10 @@
 
 #include "ext/radius_on_water/radius_on_water.h"
 #include "ext/radius_on_water/radius_on_water_math.h"
-#include "ext/kept_render_state.h"
 #include "ext/registry.h"
 
 #include "Game/WorldGeometryElements.h"   // GeometryBatch, GeometryBatchVertex
 #include "video/Context.h"
-#include "video/RenderState.h"
 
 #include <atomic>
 #include <cstring>
@@ -29,7 +27,7 @@ constexpr int kMaxMaterials = 16;
 std::atomic<const Graphics::MaterialInstance*> g_materials[kMaxMaterials];
 
 // The surface this map's circles are lifted to (SurfaceFor of the water mesh's highest plane). Written by
-// the main thread (NoteWater, from AddDrawItems), read by the thread that draws.
+// the threads that gather (NoteWater, from AddDrawItems), read by the thread that draws.
 std::atomic<int16_t> g_surface{kSurfaceRaw};
 // The water mesh NoteWater last read: its vertex block and count. Under g_waterLock: AddDrawItems runs once
 // per draw group, and ext.gather_threads runs the groups on threads of their own.
@@ -44,21 +42,6 @@ bool Known(const Graphics::MaterialInstance* material) {
         if (m == material) return true;
     }
     return false;
-}
-
-// The circle's own state without the depth test, for the triangles over water: the water's ranges write
-// depth on planes of their own (one per river body and per lake, a few 1/256 apart), and a circle at the
-// surface would be cut wherever it meets one. Made once per source state on the drawing thread
-// and made again after a video restart (kept_render_state.h).
-const Video::RenderState* OverWaterState(const Video::RenderState* source) {
-    static KeptRenderState s_state;
-    return s_state.For(source, [](Video::RenderState& ours, const Video::RenderState& from) {
-        Video::RenderState::Depth depth = from._depth;
-        depth.test = false;
-        depth.write = false;
-        ours.Initialize(from._alphaBlend, depth, from._stencil, from._cullMode, from._fillMode,
-                        from._scissorEnable);
-    });
 }
 
 // The batch's vertices, each submerged one at the water's surface with a level normal, to the dynamic
@@ -76,37 +59,6 @@ void FillVertices(uint8_t* out, const GeometryBatch& batch, int16_t surface) {
         }
         std::memcpy(out + static_cast<size_t>(i) * sizeof(GeometryBatchVertex), &v, sizeof(GeometryBatchVertex));
     }
-}
-
-// A triangle with a corner under the surface is drawn over the water.
-bool OverWater(const GeometryBatch& batch, const uint16_t* tri, int16_t surface) {
-    const GeometryBatchVertex* const v = batch.vertices._data;
-    return Submerged(v[tri[0]].position[2], surface) || Submerged(v[tri[1]].position[2], surface) ||
-           Submerged(v[tri[2]].position[2], surface);
-}
-
-// One indexed draw of the batch's lifted vertices and the triangles of one side (`overWater`).
-void DrawSide(Video::Context& context, const GeometryBatch& batch, int16_t surface, bool overWater,
-              int32_t indexCount) {
-    if (indexCount <= 0) return;
-    const int32_t vertCount = batch.vertices._size;
-    if (!context.BeginIndexedVertices(vertCount, static_cast<int32_t>(sizeof(GeometryBatchVertex)), indexCount)) {
-        return;
-    }
-    FillVertices(context._dynamicVertexCursor, batch, surface);
-    context._dynamicVertexCursor += static_cast<size_t>(vertCount) * static_cast<size_t>(context._dynamicVertexStride);
-    const uint16_t* const indices = batch.indices._data;
-    const int32_t total = batch.indices._size;
-    uint16_t* out = context._dynamicIndexCursor;
-    for (int32_t i = 0; i + 2 < total; i += 3) {
-        if (OverWater(batch, indices + i, surface) != overWater) continue;
-        out[0] = indices[i];
-        out[1] = indices[i + 1];
-        out[2] = indices[i + 2];
-        out += 3;
-    }
-    context._dynamicIndexCursor = out;
-    context.EndIndexedVertices(0);
 }
 
 }  // namespace
@@ -142,36 +94,17 @@ bool Lifted(const GeometryBatch& batch) {
 }
 
 void Draw(Video::Context& context, const GeometryBatch& batch) {
-    const uint16_t* const indices = batch.indices._data;
-    const int32_t total = batch.indices._size;
-    if (indices == nullptr || batch.vertices._data == nullptr) return;
-    const int16_t surface = g_surface.load(std::memory_order_relaxed);
-    int32_t waterCount = 0;
-    int32_t landCount = 0;
-    for (int32_t i = 0; i + 2 < total; i += 3) {
-        if (OverWater(batch, indices + i, surface)) {
-            waterCount += 3;
-        } else {
-            landCount += 3;
-        }
+    const int32_t vertCount = batch.vertices._size;
+    const int32_t indexCount = batch.indices._size;
+    if (batch.indices._data == nullptr || batch.vertices._data == nullptr) return;
+    if (!context.BeginIndexedVertices(vertCount, static_cast<int32_t>(sizeof(GeometryBatchVertex)), indexCount)) {
+        return;
     }
-
-    // On land: the circle's own state, retail's draw of those triangles.
-    DrawSide(context, batch, surface, false, landCount);
-    if (waterCount <= 0) return;
-
-    // Over water: without the depth test, then the circle's state back for the items after it.
-    const Video::RenderState* const source = context._renderState;
-    const Video::RenderState* const over = source != nullptr ? OverWaterState(source) : nullptr;
-    if (over != nullptr) {
-        context._dirty |= RtVideo::kDirtyRenderState;
-        context._renderState = over;
-    }
-    DrawSide(context, batch, surface, true, waterCount);
-    if (over != nullptr) {
-        context._dirty |= RtVideo::kDirtyRenderState;
-        context._renderState = source;
-    }
+    FillVertices(context._dynamicVertexCursor, batch, g_surface.load(std::memory_order_relaxed));
+    context._dynamicVertexCursor += static_cast<size_t>(vertCount) * static_cast<size_t>(context._dynamicVertexStride);
+    std::memcpy(context._dynamicIndexCursor, batch.indices._data, static_cast<size_t>(indexCount) * sizeof(uint16_t));
+    context._dynamicIndexCursor += static_cast<size_t>(indexCount);
+    context.EndIndexedVertices(0);
 }
 
 }  // namespace RadiusOnWater

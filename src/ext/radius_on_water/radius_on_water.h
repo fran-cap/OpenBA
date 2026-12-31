@@ -6,7 +6,7 @@
 // RadiusDescription::AddHighlight 0x140055430 makes) lies on the ground, and under water on the bed: the
 // water is drawn over it and hides it wherever the bed is deep, so a fishing dock placed over open water
 // shows no circle at all. With the row on, the circle is drawn after the water, and each of its vertices
-// that is under water is drawn at the water's surface.
+// that is under water is drawn just above the water's surface. Its render state is retail's.
 //
 // Nothing of the decal is changed: the lift is made on the copy that goes to the dynamic vertex buffer
 // (WorldGeometry::Draw), so the decal list a save writes is retail's. A circle is known by its material: the
@@ -36,10 +36,9 @@ void NoteWater(const TerrainVertex* vertices, int32_t count);
 // term), WorldGeometry::Draw (the lifted copy) and ext.draw_batch (a circle is not merged into a run).
 bool Lifted(const GeometryBatch& batch);
 
-// WorldGeometry::Draw (EXT SEAM), in place of its indexed draw of a lifted circle: the batch's vertices
-// with each one under the surface lifted to it, in two draws. The triangles above the surface with the state
-// bound (retail's draw of them); the triangles with a corner under it without the depth test, so the
-// water's own depth planes do not cut the circle. The bound state is put back.
+// WorldGeometry::Draw (EXT SEAM), in place of its indexed draw of a lifted circle: retail's draw (the
+// state bound, the depth test with it, so a tree or a building in front still hides the circle) of the
+// batch's vertices with each one under the surface lifted to it.
 void Draw(Video::Context& context, const GeometryBatch& batch);
 
 }  // namespace RadiusOnWater

@@ -88,9 +88,9 @@ UNIT_TEST(ext_radius_on_water_surface_clears_the_highest_water_plane) {
     CHECK(SurfaceFor(32767) == 0);
 }
 
-UNIT_TEST(ext_radius_on_water_sorts_after_every_water_item) {
+UNIT_TEST(ext_radius_on_water_sorts_after_the_water_and_before_the_shore_strip) {
     CHECK(kSortKey > (0x3900 | 0x00ff));   // the river ranges
-    CHECK(kSortKey > (0x4000 | 0x1fff));   // the lake ranges
-    CHECK(kSortKey > 0x5fff);              // ext.better_water's shore strip
+    CHECK(kSortKey > (0x4000 | 0x1ffd));   // the lake ranges (the strip's own term is the one above them)
+    CHECK(kSortKey < 0x5fff);              // ext.better_water's shore strip: it writes depth along the banks
     CHECK(kSortKey > 3);                   // retail's term for the circle
 }
