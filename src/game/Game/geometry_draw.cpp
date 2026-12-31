@@ -46,6 +46,8 @@
 #include "ext/better_water/better_water.h"     // ext.better_water: the shore pass after a water range
 #include "ext/winter_ice/winter_ice.h"         // ext.winter_ice: the ice pass after a water range
 #include "ext/terrain_late/terrain_late.h"     // ext.terrain_late: the late terrain's less-test state
+#include "ext/radius_on_water/radius_on_water.h"        // ext.radius_on_water: a work circle drawn on the water
+#include "ext/radius_on_water/radius_on_water_math.h"   // its sort term
 #include "ext/registry.h"                      // Ext::Fix().reflection_hills
 #include "ext/reflection_hills/reflection_hills.h"   // fix.reflection_hills: the reflection group's chunk box
 #include "object/Internal.h"   // Object::detail::InternalMemFree
@@ -339,6 +341,12 @@ void WorldGeometry::AddDrawItems(const Graphics::Scene& /*scene*/,
 
         // key1 = 1 normally; 3 if +0x5D is set.
         uint16_t key1 = b.alternateKey ? 3 : 1;
+        // EXT SEAM (NOT RETAIL, docs/extensions/handins/RADIUSONWATER.md): with ext.radius_on_water on, a
+        // work circle sorts after the water ranges, so the water is not drawn over it.
+        if (b.alternateKey && Ext::RadiusOnWater::Lifted(b)) {
+            key1 = Ext::RadiusOnWater::kSortKey;
+            Ext::RadiusOnWater::NoteWater(_contourVertices.data, _contourVertices.size);
+        }
         uint16_t key2 = static_cast<uint16_t>(idx | DrawKey::kModeDecal);
         renderer.AddDrawItem(this, b.material,
                              key1, key2, 0.0f, uvScale, 1, nullptr, 0);
@@ -433,7 +441,15 @@ void WorldGeometry::Draw(Video::Context& context, const Graphics::Camera& /*came
     if (mode == DrawKey::kModeDecal) {
         GeometryBatch* base = _decals._data;
         if (!base) return;
-        IndexedDrawFromBatch(base[static_cast<int>(key)]);
+        // EXT SEAM (NOT RETAIL, docs/extensions/handins/RADIUSONWATER.md): with ext.radius_on_water on, a
+        // work circle's vertices that are under water go to the dynamic buffer at the water's surface, and
+        // its triangles over water draw without the depth test. The batch itself is not changed.
+        const GeometryBatch& decal = base[static_cast<int>(key)];
+        if (decal.alternateKey && Ext::RadiusOnWater::Lifted(decal)) {
+            Ext::RadiusOnWater::Draw(context, decal);
+            return;
+        }
+        IndexedDrawFromBatch(decal);
         return;
     }
     if (mode == DrawKey::kModeRoad) {

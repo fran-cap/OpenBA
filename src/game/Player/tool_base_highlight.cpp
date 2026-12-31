@@ -34,6 +34,7 @@
 #include "Game/Map.h"
 #include "Game/WorldGeometry.h"
 #include "Game/WorldGeometryElements.h"   // GeometryBatch (the decal element)
+#include "ext/radius_on_water/radius_on_water.h"   // ext.radius_on_water: the circles' materials
 
 // The radius tessellation 0x1400ace40 (TradeWork_impl_ace40, tool_base_highlight_tess.cpp)
 // and the tile-entry array grow 0x14001fa80 (GeometryBatchArray::SetSize, the fill form)
@@ -286,6 +287,9 @@ haveSlot:
 int RadiusDescription::AddHighlight(int param_2) const {
     Graphics::MaterialInstance* target = _material;
     if (target == nullptr) return -1;
+    // EXT SEAM (NOT RETAIL, docs/extensions/handins/RADIUSONWATER.md): the material is a work circle's;
+    // ext.radius_on_water knows the circles among the decals by it.
+    Ext::RadiusOnWater::NoteMaterial(target);
 
     GameUpdateLoop* gameWorld = GameUpdateLoop::_singleton;
     int mapSize = gameWorld->m_game->size;
