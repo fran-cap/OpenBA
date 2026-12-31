@@ -963,6 +963,14 @@ const Entry kEntries[] = {
       "of every building of its kind while you select or place others; Shift+click one again to hide them. "
       "On a touch screen: a long press.",
       0, [](State& s) -> bool& { return s.ext.radius_all; } },
+    // RADIUSONWATER (docs/extensions/handins/RADIUSONWATER.md): a work circle is drawn on top of the water
+    // instead of on the bed under it, where retail's water hides it. Class A: the lift is made on the
+    // vertices on their way to the GPU, the decal a save writes is retail's; live.
+    { "radius_on_water", Tier::Extension, Class::A, true,
+      "Work circle on water",
+      "The work circle of a building (a fishing dock, a gatherer by a lake...) is drawn on top of the water "
+      "instead of under it, so it can be seen where it crosses a lake or a river.",
+      0, [](State& s) -> bool& { return s.ext.radius_on_water; } },
     // TOOLNAMES (docs/extensions/handins/TOOLNAMES.md): the citizen panel names the tool the citizen carries
     // (the item's own name) instead of retail's "default tool / other tool" words. Class C: which tool each
     // citizen carries is the town's own state, recorded in the save's tail so a tool keeps its name across a

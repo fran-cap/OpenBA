@@ -120,6 +120,8 @@ struct Extensions {
     bool road_upgrade = false;
     // class A, live: src/ext/radius_all/, a Shift+click in EditTool::OnKey (docs/extensions/handins/RADIUSALL.md)
     bool radius_all = false;
+    // class A, live: src/ext/radius_on_water/, seams WorldGeometry::AddDrawItems / Draw (docs/extensions/handins/RADIUSONWATER.md)
+    bool radius_on_water = false;
     bool tool_names = false;   // class C: src/ext/tool_names/ (docs/extensions/handins/TOOLNAMES.md)
     bool load_towns = false;   // class A: src/ext/load_towns/ (docs/extensions/handins/LOADTOWNS.md)
     bool farming_info = false; // class A: src/ext/farming_info/ (docs/extensions/handins/FARMINGINFO.md)

@@ -58,6 +58,7 @@
 #include "stress_harness.h"                // g_verifyOn / StressHarness_Verify (COMPPROF=4 DrawBatchWide)
 
 #include "ext/draw_batch/draw_batch.h"
+#include "ext/radius_on_water/radius_on_water.h"   // a lifted work circle stays out of a decal run
 #include "ext/draw_batch/batch_fill.h"
 #include "ext/registry.h"
 
@@ -164,8 +165,14 @@ const GeometryBatch* DecalBatch(const RendererDrawItem& item, uint32_t* mode) {
     const GeometryBatch* const base =
         (m == WorldGeometry::DrawKey::kModeDecal) ? world->_decals._data : world->_roadBatches._data;
     if (base == nullptr) return nullptr;
+    const GeometryBatch* const batch = &base[static_cast<int>(key & WorldGeometry::DrawKey::kIndexMask)];
+    // ext.radius_on_water draws a work circle from a lifted copy of its vertices (WorldGeometry::Draw):
+    // not a run's item.
+    if (m == WorldGeometry::DrawKey::kModeDecal && batch->alternateKey && RadiusOnWater::Lifted(*batch)) {
+        return nullptr;
+    }
     *mode = m;
-    return &base[static_cast<int>(key & WorldGeometry::DrawKey::kIndexMask)];
+    return batch;
 }
 
 Span g_spans[kMaxRunItems];

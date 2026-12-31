@@ -135,6 +135,7 @@ SpriteSheet resource
 		{ String _name = "ToolbarRoadUpgrade";	String _source = "Sprite/Extensions/Toolbar_road_upgrade.png"; }	// ext.road_upgrade's tool button in the roads group (src/ext/road_upgrade)
 		{ String _name = "ExtensionsEntry_road_upgrade";	String _source = "Sprite/Extensions/Entry_road_upgrade.png"; }
 		{ String _name = "ExtensionsEntry_radius_all";	String _source = "Sprite/Extensions/Entry_radius_all.png"; }
+		{ String _name = "ExtensionsEntry_radius_on_water";	String _source = "Sprite/Extensions/Entry_radius_on_water.png"; }
 		{ String _name = "ExtensionsEntry_terrain_batch";	String _source = "Sprite/Extensions/Entry_terrain_batch.png"; }
 		{ String _name = "ExtensionsEntry_terrain_late";	String _source = "Sprite/Extensions/Entry_terrain_late.png"; }
 		{ String _name = "ExtensionsEntry_render_pipe_replay";	String _source = "Sprite/Extensions/Entry_render_pipe_replay.png"; }
