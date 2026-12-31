@@ -361,11 +361,10 @@ int16_t AsyncKeyState(int32_t vk) {
     return 0;
 }
 
-uint32_t LayoutCharacter(int32_t vk, bool shift) {
+uint32_t LayoutCharacter(int32_t vk) {
     const uint16_t s = kVirtualKeyToSdlScancode[static_cast<uint8_t>(vk)][0];
     if (s == 0) return 0;
-    const SDL_Keycode key =
-        SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(s), shift ? SDL_KMOD_SHIFT : SDL_KMOD_NONE, false);
+    const SDL_Keycode key = SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(s), SDL_KMOD_NONE, false);
     if (key < 0x20 || key == SDLK_DELETE || (key & (SDLK_SCANCODE_MASK | SDLK_EXTENDED_MASK)) != 0) return 0;
     return key;
 }

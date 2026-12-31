@@ -493,7 +493,7 @@ void PlayerToolManager::UpdateHotkeys(bool inputFlag) {
         paused = !paused;
     // EXT SEAM (NOT RETAIL, docs/extensions/handins/REMOVETOOL.md): ext.remove_tool reads its key (it may
     // change the current tool), and one it takes moves no camera. Row off: it only lets go of a tool of its own.
-    Ext::RemoveTool::ReadHotkeys(*this);
+    Ext::RemoveTool::ReadHotkeys(*this, inputFlag);
     if (currentTool.Get()->OnKey(inputFlag)) {
         for (int i = 0; i < 5; ++i) {
             if (keyMap->Pressed(0, i + ToUnderlying(GameKey::Camera0)) &&

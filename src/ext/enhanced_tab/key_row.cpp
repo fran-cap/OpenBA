@@ -35,9 +35,6 @@ constexpr int32_t kBound = 1;     // MessageDialog's results, as OptionsDialog::
 constexpr int32_t kCleared = 2;
 constexpr int32_t kKeyboard = 1;
 
-// The keys the rows are for: two of them never share one, also while an extension is off.
-constexpr const char* kOwnKeys[] = { "remove_tool_key" };
-
 // The keys other extensions keep on their own pages, and what they are until the player changes them.
 struct PageKey {
     const char* setting;
@@ -54,7 +51,7 @@ int ValueOf(const char* valueKey) {
 
 bool TakenByAnother(const char* valueKey, int vk) {
     if (vk == 0) return false;
-    for (const char* other : kOwnKeys) {
+    for (const char* other : OwnKey::kValueKeys) {   // two rows never share a key, also while an extension is off
         if (std::strcmp(other, valueKey) != 0 && ValueOf(other) == vk) return true;
     }
     const ::IO::Persistence* settings = ::IO::Persistence::_singleton;

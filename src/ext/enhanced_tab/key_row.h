@@ -1,9 +1,10 @@
 // src/ext/enhanced_tab/key_row.h -- a row of the Enhanced tab for an extension's own key (ui/own_key.h)
 //
 // NOT RETAIL. A button with the key's name; a click opens the game's own "press a key" window (the Input tab's,
-// OptionInputBindDialog) and the key pressed there is the extension's at once. The window's Clear leaves it without
-// a key. A key the game uses for something else is refused, but for the saved camera views', and so is a key
-// of another row like this, or one that the Find Buildings page or the Music page has while its extension is on.
+// OptionInputBindDialog) and the key pressed there is the extension's at once. A key the game uses for something else
+// is refused, but for the saved camera views', and so is a key of another row like this, or one that the Find
+// Buildings page or the Music page has while its extension is on. None (0) comes only from settings.cfg: the
+// window takes a click on its Unbind for the key "Mouse 1", on the Input tab too, and that is no key here.
 // The row shows while its extension is on.
 #pragma once
 

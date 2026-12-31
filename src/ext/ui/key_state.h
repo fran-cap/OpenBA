@@ -48,12 +48,11 @@ inline bool Pressed(const Input::Device& device, int index) {
     return index >= 0 && device._keyboard[index].pressed;
 }
 
-// The small letter (or the digit) that a virtual key types in the player's layout, 0 when it types none.
+// The small letter that a letter's virtual key types in the player's layout, 0 when it types none.
 inline char Letter(int virtualKey) {
     char place = '\0';
     if (virtualKey >= 'A' && virtualKey <= 'Z') place = static_cast<char>(virtualKey - 'A' + 'a');
-    if (virtualKey >= '0' && virtualKey <= '9') place = static_cast<char>(virtualKey);
-    const char c = Character(Platform::Input::LayoutCharacter(virtualKey, false), place);
+    const char c = Character(Platform::Input::LayoutCharacter(virtualKey), place);
     return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
 }
 

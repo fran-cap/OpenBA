@@ -46,6 +46,7 @@
 #include "ext/registry.h"
 #include "ext/toolbar/toolbar.h"
 #include "ext/ui/find_element.h"
+#include "ext/ui/own_key.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -412,7 +413,8 @@ std::string BindingName(int inputId) {
 }
 
 // While capturing: the first allowed key held becomes the hotkey, unless the game binds it already (the
-// controls menu's own "already bound" check); Esc gives up. Returns true when it handled a key.
+// controls menu's own "already bound" check) or an extension has it on the Enhanced tab;
+// Esc gives up. Returns true when it handled a key.
 bool CaptureKey(const Input::Device* device, const Input::KeyMap* keyMap) {
     if (g_rejectedIndex >= 0 && device->_keyboard[g_rejectedIndex].value == 0) g_rejectedIndex = -1;
     for (int i = 0; i < Input::Device::kKeyboardInputCount; ++i) {
@@ -430,6 +432,11 @@ bool CaptureKey(const Input::Device* device, const Input::KeyMap* keyMap) {
             const std::string by = BindingName(taken);
             g_message = HotkeyName(vk) + " is taken" + (by.empty() ? std::string() : " by " + by) +
                         ". Try another.";
+            return true;
+        }
+        if (const char* extension = OwnKey::ExtensionWith(vk)) {
+            g_rejectedIndex = i;
+            g_message = HotkeyName(vk) + " is taken by " + extension + ".";   // the page has no room for more
             return true;
         }
         const bool saved = SetHotkey(vk);

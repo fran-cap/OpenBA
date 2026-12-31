@@ -37,6 +37,8 @@ Templates g_templates = {};                        // the game's tool for each k
 const Tool* g_tool = nullptr;                      // the one this extension put in the hand
 const ComponentDescription* g_toolOf = nullptr;
 int g_ownedKey = -1;                               // the keyboard index of the key read in this frame
+// The game's Cancel key went down in this frame. The toolbar hears of its buttons' keys a frame later.
+bool g_cancel = false;
 
 bool InHand(const PlayerToolManager& tools) {
     const Tool* tool = tools.currentTool.Get();
@@ -112,10 +114,10 @@ void PutAway(PlayerToolManager& tools) {
     tools.SelectTool(nullptr);
 }
 
-// The tool for the tile under the mouse. A drag keeps the one it started with.
-void Follow(PlayerToolManager& tools) {
+// The tool for the tile under the mouse. A drag keeps the one it started with, and so does the mouse over a dialog.
+void Follow(PlayerToolManager& tools, bool onMap) {
     if (InHand(tools) && static_cast<const RemovalTool*>(g_tool)->dragState != DragState::Idle) return;
-    const int cell = PlayerRay_ScreenToCell_101270(nullptr);
+    const int cell = onMap ? PlayerRay_ScreenToCell_101270(nullptr) : -1;
     if (cell >= 0) {
         Take(tools, KindOf(TileAt(*GameUpdateLoop::_singleton->m_game, cell)));
     } else if (!InHand(tools)) {
@@ -125,8 +127,9 @@ void Follow(PlayerToolManager& tools) {
 
 }  // namespace
 
-void ReadHotkeys(PlayerToolManager& tools) {
+void ReadHotkeys(PlayerToolManager& tools, bool onMap) {
     g_ownedKey = -1;
+    g_cancel = OwnKey::CancelPressed();
     const bool held = InHand(tools);
     if (!held) g_tool = nullptr;
     if (!::Ext::Ext().remove_tool) {
@@ -141,13 +144,15 @@ void ReadHotkeys(PlayerToolManager& tools) {
         tools.CloseToolDialog();   // the cost bar of a field or a bridge between its two clicks
         g_templates = FindTemplates();
     }
-    if (g_ownedKey >= 0 || held) Follow(tools);
+    if (g_ownedKey >= 0 || held) Follow(tools, onMap);
 }
 
 bool OwnsCameraKey(int view) { return OwnKey::IsCameraView(g_ownedKey, view); }
 
+void LetGo() { g_tool = nullptr; }
+
 bool TakesEscape(PlayerToolManager& tools) {
-    if (!OwnKey::EscapeDown() || !InHand(tools)) return false;
+    if (!g_cancel || !InHand(tools)) return false;
     PutAway(tools);
     return true;
 }
