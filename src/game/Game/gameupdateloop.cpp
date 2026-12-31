@@ -152,6 +152,7 @@ extern "C" void BuildingGoal_Probe(const char* templateName);  // src/game/Goal/
 #include "ext/better_camera/better_camera.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/BETTERCAM.md): ext.better_camera, Draw step 4 (the far plane)
 #include "ext/eye_camera/eye_camera.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/EYECAM.md): ext.eye_camera, Update step 6 / Draw steps 4 and 7
 #include "ext/sharp_ui/sharp_ui.h"       // EXT SEAM (NOT RETAIL, docs/extensions/handins/SHARPUI.md): ext.sharp_ui, Draw step 12
+#include "ext/site_highlight/site_highlight.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/SITEHIGHLIGHT.md): ext.site_highlight, Draw step 11
 #include "ext/ambient_occlusion/ambient_occlusion.h"     // EXT SEAM (NOT RETAIL, docs/extensions/AO.md): ext.ambient_occlusion, Draw step 7
 #include "ext/touch_pointer/touch_pointer.h"   // EXT SEAM (NOT RETAIL, docs/android/P11B_POINTER.md): ext.touch_pointer, Draw step 11 (ToolAimHeld)
 #include "ext/ground_draw.h"   // EXT SEAM (NOT RETAIL, MAPOVERLAYS.md): the ground draw, Draw step 7
@@ -1714,6 +1715,9 @@ void GameUpdateLoop::Draw(float alpha) {
         if (hasInput && Ext::Ext().touch_pointer && Ext::TouchPointer::ToolAimHeld(tool))
             hasInput = false;
         uint64_t drawFlag = (hasInput || pauseCheck) ? 1 : 0;
+        // EXT SEAM (NOT RETAIL, docs/extensions/handins/SITEHIGHLIGHT.md): ext.site_highlight's gold round what is
+        // being built, over the scene and under the tool. Row off: nothing.
+        Ext::SiteHighlight::Draw(*videoCtx);
         if (tool) {
             // Caller batch CB6: slot 8 (vtable +0x40) `Tool::Draw(context, active)`.
             // The receiver is PROVED by retail's only writer, PlayerToolManager::SelectTool

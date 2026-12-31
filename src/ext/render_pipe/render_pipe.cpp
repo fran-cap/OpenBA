@@ -129,6 +129,7 @@
 #include "ext/ground_draw.h"   // the ground draw (ext.map_overlays, ext.show_grid), carried to pass 2 in the packet
 #include "ext/scene_draw.h"    // the scene draw (ext.depth_of_field), carried to pass 2 in the packet
 #include "ext/sharp_ui/sharp_ui.h"
+#include "ext/site_highlight/site_highlight.h"
 #include "ext/ambient_occlusion/ambient_occlusion.h"   // AOCORE: the AO arm, recorded into the packet
 #include "options.h"
 #include "clamped_atoi.h"     // review F-087: atoi on BANISHED_* text
@@ -646,6 +647,7 @@ struct EngineOps {
         const bool record = handoff != nullptr && p.replay;
         const int32_t drawsBefore = ctx->_drawsSubmitted;
         if (record) UiLayerToolBegin(p.view, p.proj);
+        Ext::SiteHighlight::Draw(*ctx);   // SITEHIGHLIGHT.md: as GameUpdateLoop::Draw step 11
         if (tool != nullptr) tool->Draw(ctx, toolFlag);
         const int32_t recorded = record ? UiLayerToolEnd() : 0;
         toolDrew = ctx->_drawsSubmitted - drawsBefore != recorded;
