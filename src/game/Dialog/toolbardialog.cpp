@@ -1417,8 +1417,8 @@ void ToolbarDialog::OnElementEvent(Object::InternalPtr<UI::Element>* element, UI
         case 3: {
             // Open the in-game pause menu (Resume / Save / Load / Options /
             // Quit to Menu / Quit Game), exactly what retail does at 0x1400b96ae.
-            // EXT SEAM (NOT RETAIL, docs/extensions/handins/REMOVETOOL.md): Esc puts ext.remove_tool's tool
-            // away and opens no menu.
+            // EXT SEAM (NOT RETAIL, docs/extensions/handins/REMOVETOOL.md): the game's Cancel key puts
+            // ext.remove_tool's tool away and opens no menu.
             if (Ext::Ext().remove_tool && Ext::RemoveTool::TakesEscape(*gameSys)) break;
             gameSys->OpenPauseMenu();   // 0x140101ce0
             break;

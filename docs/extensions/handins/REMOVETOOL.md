@@ -12,7 +12,7 @@
 The templates are looked up in the toolbar when the key is pressed (`PickOffer`): the tool that takes that kind and nothing else, for resources the one for every resource. A kind the toolbar has no tool for keeps the tool that is in the hand.
 
 ## 2. The key
-On the Options dialog's Enhanced tab ("Removal key", `ext.remove_tool_key`, 88 = X). A click opens the game's own "press a key" window. It takes a letter, a digit or F1 to F12 that the game does not use, a saved camera view's key, or none. The keys of the Find Buildings and the Music page are refused while those are on, and those two pages refuse this one. A key the game got on its Input tab later is the game's: the extension does not answer to it. The row shows while the extension is on.
+On the Options dialog's Enhanced tab ("Removal key", `ext.remove_tool_key`, 88 = X). A click opens the game's own "press a key" window. It takes a letter, a digit or F1 to F12 that the game does not use, or a saved camera view's key. It cannot be set to none there (the window's Unbind click is read as a mouse button and ignored); 0 in `settings.cfg` does that, and so does turning the extension off. The keys of the Find Buildings and the Music page are refused while those are on, and those two pages refuse this one. A key the game got on its Input tab later is the game's: the extension does not answer to it. The row shows while the extension is on.
 
 **The key is the only way to the tool.** On a phone or a tablet without a keyboard the row does nothing; the toolbar's own removal tools are there as before.
 
