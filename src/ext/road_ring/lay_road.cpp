@@ -1,5 +1,5 @@
-// src/ext/lay_road.cpp -- lay_road.h
-#include "ext/lay_road.h"
+// src/ext/road_ring/lay_road.cpp -- lay_road.h
+#include "ext/road_ring/lay_road.h"
 
 #include "Component/ComponentDescription.h"
 #include "Component/CreateRoadDescription.h"

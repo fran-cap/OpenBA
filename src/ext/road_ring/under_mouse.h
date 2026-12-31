@@ -1,6 +1,6 @@
 #pragma once
 // ============================================================================
-// src/ext/under_mouse.h -- what the game would select under the mouse (NOT RETAIL)
+// src/ext/road_ring/under_mouse.h -- what the game would select under the mouse (NOT RETAIL)
 // ============================================================================
 
 class ComponentEntity;

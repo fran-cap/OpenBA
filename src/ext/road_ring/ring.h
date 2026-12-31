@@ -89,6 +89,18 @@ inline std::vector<int> RingOf(const std::vector<int>& block, int size) {
     return ring;
 }
 
+// The one of `cells` (not empty) that is nearest to `cell`: `cell` itself when it is one of them, the first when
+// `cell` is off the map.
+inline int NearestOf(const std::vector<int>& cells, int cell, int size) {
+    if (cell < 0) return cells.front();
+    const auto away = [&](int other) {
+        const int cols = other % size - cell % size;
+        const int rows = other / size - cell / size;
+        return cols * cols + rows * rows;
+    };
+    return *std::min_element(cells.begin(), cells.end(), [&](int a, int b) { return away(a) < away(b); });
+}
+
 // The nearest cell beside the building on `cell` that `fits` a road, going over taken cells only; `cell` itself
 // when nothing stands on it, or when there is no such cell.
 template <class Taken, class Fits>

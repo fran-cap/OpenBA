@@ -1,6 +1,6 @@
 #pragma once
 // ============================================================================
-// src/ext/lay_road.h -- ordering a road tile by tile, as the game's road tool does (NOT RETAIL)
+// src/ext/road_ring/lay_road.h -- ordering a road tile by tile, as the game's road tool does (NOT RETAIL)
 // ============================================================================
 
 class ComponentDescription;

@@ -5,10 +5,10 @@
 
 #include "ext/road_ring/road_ring.h"
 
-#include "ext/lay_road.h"
 #include "ext/registry.h"
+#include "ext/road_ring/lay_road.h"
 #include "ext/road_ring/ring.h"
-#include "ext/under_mouse.h"
+#include "ext/road_ring/under_mouse.h"
 
 #include "Component/ComponentDescription.h"
 #include "Component/CreateRoadDescription.h"
@@ -39,6 +39,8 @@ constexpr int kLookAgainFrames = 15;       // the town may change under a mouse 
 constexpr size_t kTilesPerDraw = 1000;     // the overlay's vertices go through a buffer of a fixed size
 constexpr uint32_t kFits = 0xff00ff00u;    // ARGB, the road tool's green and red
 constexpr uint32_t kBlocked = 0xffff0000u;
+constexpr int kTextFits = 0;               // the road tool's texts by what RoadTool::CalcCost gives
+constexpr int kTextBlocked = 3;
 
 // What the road tool shows and does while the mouse is on a building.
 struct Ring {
@@ -51,6 +53,8 @@ struct Ring {
     int barFrom = 0;                           // the building's first and last cell, where the cost bar goes
     int barTo = 0;
     int age = 0;                               // frames since it was worked out
+
+    bool AllBlocked() const { return fits.empty() && !blocked.empty(); }
 };
 // Never destroyed: Draw may still run on the render thread while statics are destroyed at exit.
 Ring& g_ring = *new Ring;
@@ -125,10 +129,12 @@ void Forget() {
     g_ring.blocked.clear();
 }
 
-// The road tool's own cost bar, beside the building; none when its ring is there already.
+// The road tool's own bar, beside the building: the cost, or that no road fits. None when the ring is there already,
+// nor for a block too large to have one.
 void ShowBar(const RoadTool& tool) {
     PlayerToolManager& tools = *tool.dialogPtr;
-    if (g_ring.laid == 0) {
+    const bool blocked = g_ring.AllBlocked();
+    if (g_ring.laid == 0 && !blocked) {
         tools.CloseToolDialog();
         return;
     }
@@ -138,11 +144,12 @@ void ShowBar(const RoadTool& tool) {
     }
     const ToolbarDescription* texts = tool.descriptionPtr->FindDescription<ToolbarDescription>();
     System::String status;
-    if (texts != nullptr && texts->_entries._size > 0) status = texts->_entries._data[0];   // a road that fits
+    const int text = blocked ? kTextBlocked : kTextFits;
+    if (texts != nullptr && texts->_entries._size > text) status = texts->_entries._data[text];
     const ::Box box;
     const Math::Transform still;
-    tools.UpdateCreateBar(g_ring.laid, g_ring.laid, &status, 1, 0, 1, g_ring.laid, g_ring.barFrom, g_ring.barTo, &box,
-                          &still);
+    tools.UpdateCreateBar(g_ring.laid, g_ring.laid, &status, !blocked, blocked, !blocked, g_ring.laid, g_ring.barFrom,
+                          g_ring.barTo, &box, &still);
 }
 
 void Lay(const RoadTool& tool) {
@@ -183,9 +190,10 @@ bool OnKey(RoadTool& tool, char key) {
     const Input::KeyMap* keys = Input::Configuration::_singleton->_keyMap;
     if (idle) {
         if (keys->Pressed(0, ToUnderlying(GameKey::MouseLeft))) {
-            const int ground = PlayerRay_ScreenToCell_101270(nullptr);
-            tool.startCell = tool.endCell = tool.lastEndCell = ground >= 0 ? ground : cells.front();
-            tool.dragState = DragState::Dragging;   // to pull a road out of the building
+            // to pull a road out of the building; on a roof the ground under the mouse can be behind it
+            tool.startCell = tool.endCell = tool.lastEndCell =
+                NearestOf(cells, PlayerRay_ScreenToCell_101270(nullptr), TownMap().size);
+            tool.dragState = DragState::Dragging;
             g_ring.pressed = building;
         }
         return true;
@@ -203,7 +211,8 @@ bool OnKey(RoadTool& tool, char key) {
 
 bool Draw(const RoadTool& tool, Video::Context* context) {
     if (g_ring.tool != &tool || g_ring.round == nullptr) return false;
-    if (g_ring.laid == 0) return true;   // it is there already
+    if (g_ring.fits.empty() && g_ring.blocked.empty()) return false;   // no ring: the road tool's own red cell
+    if (g_ring.laid == 0 && !g_ring.AllBlocked()) return true;         // it is there already
     const int size = TownMap().size;
     Collection::Array<ToolTileRecord> tiles;
     const Collection::Array<ToolSegmentRecord> none;

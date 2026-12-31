@@ -85,3 +85,13 @@ UNIT_TEST(ext_road_ring_way_out_of_a_building) {
     CHECK_EQ(full.WayOut(1, 1), full.Cell(1, 1));   // no way out
     CHECK_EQ(Beside(-1, 2, [](int) { return true; }, [](int) { return true; }), -1);
 }
+
+UNIT_TEST(ext_road_ring_pulls_from_the_building) {
+    const int size = 10;
+    const std::vector<int> house = { 33, 34, 43, 44 };   // columns 3 and 4, rows 3 and 4
+    CHECK_EQ(NearestOf(house, 44, size), 44);            // on it
+    CHECK_EQ(NearestOf(house, 14, size), 34);            // the ground behind its roof
+    CHECK_EQ(NearestOf(house, 68, size), 44);
+    CHECK_EQ(NearestOf(house, 40, size), 43);
+    CHECK_EQ(NearestOf(house, -1, size), 33);            // no ground under the mouse
+}
