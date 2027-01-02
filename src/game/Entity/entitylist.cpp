@@ -235,6 +235,13 @@ static EntityTreeNode* TreeSuccessor(EntityTreeNode* node) {
 // PERFXEXT.md): on in every flavour, no toggle; the kill-switch is kTreeSnapshot (was
 // BANISHED_PERF_TREE_SNAPSHOT=0, default-on only in the perf build). WALKCACHE rides it.
 static constexpr bool kTreeSnapshot = true;
+// [PerfX TICKLIST2] the walk's entries carry the component pointers (Entity/tick_list.h PtrEntry,
+// docs/extensions/handins/TICKLIST2.md): a cached visit does not read the entity. false = the
+// 16-byte WALKCACHE entry and its visit.
+static constexpr bool kTickEntryPointers = true;
+using WalkEntry = std::conditional_t<kTickEntryPointers, TickList::PtrEntry<Object::InternalPtr<Component>>,
+                                     TickList::Entry>;
+static_assert(!kTickEntryPointers || sizeof(WalkEntry) == 32, "two TICKLIST2 entries a cache line");
 static std::vector<ComponentEntity*> s_walkSnap;
 static bool    s_walkDirty = true;
 static int64_t s_walkCountAtBuild = -1;
@@ -251,7 +258,9 @@ extern "C" void EntityList_MarkUpdateTreeDirty() { s_walkDirty = true; }
 // tree is keyed by the entity pointer (compared unsigned), so the lookup is a
 // binary search; s_tickSorted re-proves the order at each rebuild and, if it
 // ever fails, every entity takes the retail loop.
-static std::vector<TickList::Entry> s_tickList;
+// TICKLIST2: MarkForRemoval stales its entity's entry too, and the EntityList ctor marks
+// the snapshot dirty (the entries hold component pointers).
+static std::vector<WalkEntry> s_tickList;
 static bool s_tickSorted = false;
 
 // The EntityList whose post-update tree s_postList copies (CACHE_SCHED.md section 4, below); null: the copy is stale.
@@ -296,7 +305,8 @@ template <bool kReserve>
         s_walkSnap.push_back(entity);
         node = TreeSuccessor(node);
     }
-    s_tickList.assign(s_walkSnap.size(), TickList::Entry{nullptr, 0, TickList::kStale, 0, {0, 0, 0, 0}});
+    s_tickList.assign(s_walkSnap.size(), WalkEntry{});
+    static_assert(TickList::kStale == 0, "a zeroed entry is stale");
     s_tickSorted = TickList::StrictlyAscending(s_walkSnap.data(), s_walkSnap.size());
     // [PerfX PERFXTBL] the per-entity PerfX side table (ext/render_culling/side_table.h) follows the
     // snapshot: live per-frame state moves with its entity, the rest goes back to
@@ -382,9 +392,16 @@ struct WalkVptrs { const void* character; const void* model; };
 // shipped code.
 struct WalkCovVptrs { const void* particle; };
 
-template <class Fn>
-[[gnu::always_inline]] static inline void ForEachWalkCandidate(const ComponentEntity* e, const TickList::Entry& en,
+template <class En, class Fn>   // En is WalkEntry
+[[gnu::always_inline]] static inline void ForEachWalkCandidate(const ComponentEntity* e, const En& en,
                                         bool cached, Fn&& fn) {
+    if constexpr (kTickEntryPointers) {   // TICKLIST2: the slots are in the entry, the entity is not read
+        if (cached && en.state == TickList::kCached) {
+            for (int k = 0; k < en.count; ++k) fn(en.comp, k);
+            return;
+        }
+        cached = false;   // stale or wide: the live slots, below
+    }
     const Object::InternalPtr<Component>* comps = e->_components._data;
     int cc = e->_components._size;
     if (!comps || cc <= 0) return;
@@ -430,13 +447,18 @@ template <class Fn>
 // fix.stable_order permutation with that row on (the stages then run ahead in the visit
 // order, not the snapshot's).
 template <class AtFn>
-[[gnu::always_inline]] static inline void WalkPrefetchStaged(ComponentEntity* const* arr, const TickList::Entry* tl,
+[[gnu::always_inline]] static inline void WalkPrefetchStaged(ComponentEntity* const* arr, const WalkEntry* tl,
                                       size_t n, size_t i, bool cached, const WalkVptrs& vt,
                                       const WalkCovVptrs& cv, AtFn&& at) {
     if (i + 5 * kWalkPrefetchStride < n) {
         const ComponentEntity* e = arr[at(i + 5 * kWalkPrefetchStride)];
-        __builtin_prefetch(&e->_components);
-        __builtin_prefetch(&e->_entityFlags);
+        // TICKLIST2: a cached visit does not read the header. With one candidate (a model, a particle
+        // or a state machine) its tick rarely does either; a character's ticks (two) find siblings.
+        const WalkEntry& ahead = tl[at(i + 5 * kWalkPrefetchStride)];
+        if (!kTickEntryPointers || !cached || ahead.state != TickList::kCached || ahead.count > 1) {
+            __builtin_prefetch(&e->_components);
+            __builtin_prefetch(&e->_entityFlags);
+        }
     }
     if (kPrefetchSlots && i + 4 * kWalkPrefetchStride < n) {
         ForEachWalkCandidate(arr[at(i + 4 * kWalkPrefetchStride)], tl[at(i + 4 * kWalkPrefetchStride)], cached,
@@ -595,7 +617,7 @@ static bool WalkUpdateTreeSnapshot(EntityList* self, const System::Time* time, b
     }
     const size_t n = s_walkSnap.size();
     ComponentEntity* const* arr = s_walkSnap.data();
-    TickList::Entry* tl = s_tickList.data();
+    WalkEntry* tl = s_tickList.data();
     const uint32_t* ord = nullptr;
     if constexpr (kIdOrder) {
         if (!s_walkOrderValid || s_walkOrder.size() != n) {
@@ -647,7 +669,7 @@ static bool WalkUpdateTreeSnapshot(EntityList* self, const System::Time* time, b
             int cc = pe1->_components._size;
             if (comps && cc > 0) {
                 if (cached && tl[i + 1].state == TickList::kCached) {
-                    const TickList::Entry& e1 = tl[i + 1];
+                    const WalkEntry& e1 = tl[i + 1];
                     for (int k = 0; k < e1.count; ++k) {
                         if (e1.idx[k] >= cc) break;   // a stale key; the visit rebuilds it
                         const Component* c = comps[e1.idx[k]].Get();
@@ -666,7 +688,8 @@ static bool WalkUpdateTreeSnapshot(EntityList* self, const System::Time* time, b
         const size_t si = at(i);   // the snapshot index of visit i (i itself in retail's order)
         ComponentEntity* entity = arr[si];
         Ext::RenderCulling::g_walkIndex = static_cast<int64_t>(si);   // [PerfX PERFXTBL] the ticks' side-table slot
-        if (!(entity->_entityFlags & Bits(ComponentFlags::MarkedForRemoval))) {
+        // TICKLIST2: a cached entry answers the deleted test; TickComponents and a stale entry's visit make it.
+        if (kTickEntryPointers || !(entity->_entityFlags & Bits(ComponentFlags::MarkedForRemoval))) {
             if (!cached)      entity->TickComponents(time);
             else if (verify)  TickList::Cached<true>(entity, tl[si], tick, report);
             else              TickList::Cached<false>(entity, tl[si], tick, report);
@@ -699,6 +722,7 @@ template <int kWalk>
 // +0xB8 store is retail's qword of 2, H7: two stores) and the cursors.
 EntityList::EntityList() {
     s_postOwner = nullptr;                 // NOT RETAIL (CACHE_SCHED.md section 4): the flat copy is another list's
+    s_walkDirty = true;                    // NOT RETAIL (TICKLIST2): so is the walk snapshot, whose entries point at components
     accumulatedTime._ticks = 0;            // +0x00 (retail: before the Arrays)
     shuttingDown = false;                  // +0xE0
     processCount[0] = 0x32;                // +0xA8 50
