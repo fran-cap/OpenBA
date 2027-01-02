@@ -41,6 +41,8 @@
 #include "system/Value.h"   // ENDGAME B.3.4b System caller batch
 #include "Component/exe_bodies.h"
 #include "Component/CharacterGrid.h"   // [GRIDPOS] CharacterGrid::PositionsLoaded
+#include "graphics/steady_tick.h"      // [NON-RETAIL fast path, IDENTICAL results] the steady model's tick
+#include "stress_harness.h"            // g_verifyOn / StressHarness_Verify (the SteadyTick shadow)
 // graphics/*.h are included at the TOP of this file because they pull
 // src/engine/volume/Volume.h, whose global-scope `struct Rectangle`
 // is hidden by <wingdi.h>'s `Rectangle()` once <windows.h> has been seen.
@@ -299,6 +301,80 @@ void ModelComponent::OnRemove() {
     }
 }
 // ============================================================
+// The SteadyTick shadow (COMPPROF=4, g_verifyOn): NOT RETAIL
+// ============================================================
+// The full tick always runs while the shadow is on. For a model the fast path would have taken,
+// every byte of the MeshInstance and of its layer must come out of it unchanged, except `_time`,
+// which must be the value the fast path computes; and IsAnimating must be true. The summary's
+// [VERIFY] lines are the census too: `SteadyTick` checks = the ticks on the fast path, and
+// `SteadyTick: <term>` checks = the ticks that missed it, by the first term that failed
+// (always "ok": a miss is not a mismatch). Model ticks run on the main thread only.
+namespace {
+
+using SteadyTerm = Graphics::SteadyTick::Term;
+
+struct SteadyShadow {
+    alignas(Graphics::MeshInstance) unsigned char mesh[sizeof(Graphics::MeshInstance)];
+    Graphics::AnimationState::Layer layer;   // `_time` already advanced
+};
+SteadyShadow s_steadyShadow;
+
+// By SteadyTerm. Index 0 is the fast path itself.
+const char* const kSteadyNames[] = {
+    "SteadyTick",
+    "SteadyTick: zero time",
+    "SteadyTick: attached",
+    "SteadyTick: layers",
+    "SteadyTick: not pooled",
+    "SteadyTick: not instanced",
+    "SteadyTick: root offset",
+    "SteadyTick: speed",
+    "SteadyTick: fade",
+    "SteadyTick: first tick",
+    "SteadyTick: not looping",
+    "SteadyTick: loop frame",
+    "SteadyTick: events",
+    "SteadyTick: duration",
+};
+static_assert(sizeof(kSteadyNames) / sizeof(kSteadyNames[0]) == static_cast<size_t>(SteadyTerm::Count));
+
+[[gnu::noinline]] void SteadyShadowBefore(const Graphics::MeshInstance& mesh, SteadyTerm term,
+                                          int64_t deltaTicks) {
+    if (term != SteadyTerm::Steady) return;
+    const Graphics::AnimationState::Layer& layer = mesh._animation._layers._data[0];
+    const int64_t duration = layer._group->GetAnimation(layer._clipIndex)._duration;
+    std::memcpy(s_steadyShadow.mesh, static_cast<const void*>(&mesh), sizeof(mesh));
+    std::memcpy(&s_steadyShadow.layer, &layer, sizeof(layer));
+    s_steadyShadow.layer._time._ticks =
+        Graphics::SteadyTick::NextTime(layer._time._ticks, deltaTicks, duration);
+}
+
+// Detail bits of a mismatch: 1 the MeshInstance, 2 the layer's clock, 4 the rest of the layer,
+// 8 IsAnimating.
+[[gnu::noinline]] void SteadyShadowAfter(const Graphics::MeshInstance& mesh, SteadyTerm term,
+                                         bool animating) {
+    const char* const name = kSteadyNames[static_cast<int32_t>(term)];
+    if (term != SteadyTerm::Steady) {
+        StressHarness_Verify(name, true, 0);
+        return;
+    }
+    int detail = 0;
+    if (std::memcmp(s_steadyShadow.mesh, static_cast<const void*>(&mesh), sizeof(mesh)) != 0) {
+        detail = 1;   // the layer array may have moved: it is not read
+    } else {
+        Graphics::AnimationState::Layer layer;
+        std::memcpy(&layer, &mesh._animation._layers._data[0], sizeof(layer));
+        if (layer._time._ticks != s_steadyShadow.layer._time._ticks) detail |= 2;
+        layer._time = s_steadyShadow.layer._time;
+        if (std::memcmp(&layer, &s_steadyShadow.layer, sizeof(layer)) != 0) detail |= 4;
+    }
+    if (!animating) detail |= 8;
+    StressHarness_Verify(name, detail == 0, detail);
+}
+
+}  // namespace
+
+// ============================================================
 // ModelComponent::Tick (vtable slot [8], 0x140124960)
 // ============================================================
 // Calls MeshInstance Update (Geometry slot 1), checks IsAnimating.
@@ -309,8 +385,9 @@ void ModelComponent::Tick(const System::Time* time) {
     // The embedded MeshInstance (+0x28) is always constructed (the ctor builds it), so
     // the old null-slot test of its table is gone with the by-name call.
     Graphics::MeshInstance* mesh = &meshInstance;
+    SteadyTerm steadyTerm = SteadyTerm::Count;
     {
-        // EXT SEAM (NOT RETAIL, docs/extensions/handins/PERFXEXT.md): ext.render_culling (class A, src/ext/render_culling/render_culling.h): on the
+        // EXT SEAM (NOT RETAIL, docs/extensions/handins/PERFXEXT.md): ext.render_culling (class A,src/ext/render_culling/render_culling.h): on the
         // last speed-iteration retail poses every animated mesh (AnimationState::
         // UpdateNodes). A mesh outside the camera frustum is never drawn, so its pose is
         // left root-only (the animation clock and the root-motion offset still advance
@@ -328,7 +405,22 @@ void ModelComponent::Tick(const System::Time* time) {
         int64_t batchedTime = time->_ticks;
         if (Ext::AnimBatch::On() && Ext::AnimBatch::Decide(this, time, &batchedTime)) return;
         const System::Time t{batchedTime};
-        if (Ext::RenderCulling::AnimCullSkip(this)) {
+        const bool rootOnlyPose = Ext::RenderCulling::AnimCullSkip(this);
+        // [NON-RETAIL fast path, IDENTICAL results] One pooled looping clip and nothing else: the rest of
+        // this function would only advance the layer's clock (graphics/steady_tick.h has the proof, store
+        // by store, and `kSteadyTick`, its switch). It sits AFTER both extension seams and takes the Time
+        // they settled on, so their bookkeeping (the skip count, the list FlushCulled replays) is
+        // untouched, and the root-only flag below is not read on this arm of AnimationState::Update.
+        if constexpr (Graphics::SteadyTick::kSteadyTick) {
+            steadyTerm = Graphics::SteadyTick::Classify(*mesh, t._ticks);
+            if (g_verifyOn) {
+                SteadyShadowBefore(*mesh, steadyTerm, t._ticks);
+            } else if (steadyTerm == SteadyTerm::Steady) {
+                Graphics::SteadyTick::Advance(mesh->_animation, t._ticks);
+                return;
+            }
+        }
+        if (rootOnlyPose) {
             bool* flag = Ext::RenderCulling::RootOnlyFlag();
             *flag = 1;
             mesh->Update(t);
@@ -341,6 +433,9 @@ void ModelComponent::Tick(const System::Time* time) {
     // Check if still animating
     {
         bool animating = mesh->IsAnimating();
+        if constexpr (Graphics::SteadyTick::kSteadyTick) {
+            if (g_verifyOn) SteadyShadowAfter(*mesh, steadyTerm, animating);
+        }
         if (!animating) {
             // Clear flag bit 2 (0x04)
             uint32_t oldFlags = _flags;

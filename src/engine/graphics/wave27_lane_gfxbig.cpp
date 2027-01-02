@@ -740,6 +740,10 @@ void MaterialInstance::BuildParameters() {
 // though those were alternatives. They are the same thing: see the proof at the
 // call site below.
 // ---------------------------------------------------------------------------
+// The steady tick (graphics/steady_tick.h) is proved from this body, and tests/unit/steady_tick_test.cpp
+// carries a literal copy of it between the same two markers and compares the texts: a change here is
+// made there too, after re-reading that header's proof.
+// [STEADY-PINNED begin]
 bool AnimationState::Update(const System::Time& timeRef,
                             const GraphicsMesh::NodeArray& nodes,
                             const Math::Transform& root,
@@ -924,6 +928,7 @@ bool AnimationState::Update(const System::Time& timeRef,
 
     return true;                                   // MOV AL,0x1
 }
+// [STEADY-PINNED end]
 
 // ---------------------------------------------------------------------------
 // ?Draw@Renderer@Graphics@@QEAAXAEAVContext@Video@@MAEBVScene@2@AEBVCamera@2@@Z
