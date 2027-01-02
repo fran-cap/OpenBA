@@ -332,6 +332,7 @@ void DestroyComponent::RunStateMachine() {
         if (-1 < iVar8) {
             sm->transitionState = static_cast<int8_t>(iVar8);
             sm->pendingState = static_cast<int8_t>(outState);
+            NoteSmRequest(sm);   // NOT RETAIL: SMPARK (Component/sm_park.h)
         }
     }
     RtSystem_Time_Ctor(&timeOutSlot, 0.0f);

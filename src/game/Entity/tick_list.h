@@ -174,6 +174,214 @@ inline void Cached(Ent* e, Entry& en, TickFn& tick, ReportFn& report) {
     if (V) { checkSkipped(next, compCount); report(ok, bad); }
 }
 
+// ============================================================================
+// [PerfX TICKLIST2 -- NON-RETAIL side table, IDENTICAL ticks] the entry with the component
+// pointers in it (docs/extensions/handins/TICKLIST2.md).
+//
+// `Entry` above saves the reads of the components that do not tick; a cached visit still reads the
+// entity's header (_entityFlags, _components) and the component slots to get to the ones that do.
+// `PtrEntry` mirrors those too, so a cached visit reads the entry and the ticking components only:
+//   comp[k]   the slot _components[idx[k]], for each component that had bit 2 at build;
+//   size      _components._size, retail's count read at entry (0x1400c2de0);
+//   kCached   = the entity's word had Tick set and MarkedForRemoval clear at build.
+// A component's own _flags is still read live: its line is the tick's.
+//
+// SYNC. There is no key. The mirrored fields have these writers, each of which either stales the
+// entry (EntityList_TickListInvalidate) or cannot run on an entity of the snapshot:
+//   _entityFlags   ComponentEntity::RefreshEntityFlags (0x1400c3470) and MarkForRemoval
+//                  (0x1400c2ea0): both call EntityList_TickListInvalidate. The ctors and Persist
+//                  (load): the entity is not in the update tree yet.
+//   _components    both ctors, Persist (load), the dtor: before the entity enters the tree
+//                  (stagingUpdate -> PreUpdate) or after RemoveEntity took it out. Persist on a save
+//                  stores each slot's own pointer back (InternalFactory::PersistObject returns it).
+// Every insert and removal of the tree marks the snapshot dirty, and a rebuilt snapshot starts with
+// every entry stale; the EntityList ctor marks it dirty too. A stale or wide entry takes retail's
+// loop with live reads. The snapshot walk re-reads only the entry's state after a tick: whatever the
+// tick did to this entity (arm, disarm, mark, un-mark) staled it, and then the entity itself is read
+// and RetailFrom takes the rest, as `Cached` above does.
+// SHADOW (BANISHED_STRESS_COMPPROF=4): Cached<true> compares the pointers, the count and both flag
+// bits with the live entity before the visit and after every tick, and reports under "TickList".
+// ============================================================================
+
+constexpr int kMaxPtr = 3;   // candidates a PtrEntry holds; more -> kWide (always retail)
+
+template <class Slot>
+struct PtrEntry {
+    Slot     comp[kMaxPtr];   // the slots _components[idx[k]]
+    uint16_t size;            // _components._size at build (<= 255 when kCached)
+    uint8_t  state;
+    uint8_t  count;
+    uint8_t  idx[kMaxPtr];    // ascending
+    uint8_t  pad;
+};
+
+// Record which components carry bit 2 now, and where they are. An entity whose word does not ask for
+// the slot-8 walk (or is marked) stays stale: kCached answers both of retail's entity tests.
+template <class Ent, class Slot>
+inline void Build(PtrEntry<Slot>& en, const Ent* e) {
+    en.state = kStale;
+    const uint32_t entityFlags = e->_entityFlags;
+    if ((entityFlags & Bits(ComponentFlags::Tick)) == 0) return;
+    if (entityFlags & Bits(ComponentFlags::MarkedForRemoval)) return;
+    const int32_t n = e->_components._size;
+    if (n <= 0) return;
+    en.size  = static_cast<uint16_t>(n);
+    en.count = 0;
+    if (n > 255) {
+        en.state = kWide;
+        return;
+    }
+    for (int32_t i = 0; i < n; ++i) {
+        const auto* c = e->_components[i].Get();
+        if (c == nullptr) {   // not a guard: Build adds no deref retail lacks
+            en.state = kWide;
+            return;
+        }
+        if (c->_flags & Bits(ComponentFlags::Tick)) {
+            if (en.count == kMaxPtr) {
+                en.state = kWide;
+                return;
+            }
+            en.comp[en.count] = e->_components[i];
+            en.idx[en.count]  = static_cast<uint8_t>(i);
+            ++en.count;
+        }
+    }
+    en.state = kCached;
+}
+
+// The shadow's compare of a kCached entry with its entity: -1 when every mirrored field is live, else
+// the component index of the first wrong pointer, or kDiffFlags / kDiffSize.
+constexpr int64_t kDiffFlags = -2;
+constexpr int64_t kDiffSize  = -3;
+constexpr int64_t kDiffParked = -4;   // SMPARK (the walk's own report): a parked entity that would tick
+template <class Ent, class Slot>
+inline int64_t EntryDiff(const PtrEntry<Slot>& en, const Ent* e) {
+    const uint32_t mask = Bits(ComponentFlags::Tick) | Bits(ComponentFlags::MarkedForRemoval);
+    if ((e->_entityFlags & mask) != Bits(ComponentFlags::Tick)) return kDiffFlags;
+    if (e->_components._size != static_cast<int32_t>(en.size)) return kDiffSize;
+    for (int k = 0; k < en.count; ++k) {
+        if (e->_components[en.idx[k]].Get() != en.comp[k].Get()) return en.idx[k];
+    }
+    return -1;
+}
+
+// TickComponents through a PtrEntry. V = the COMPPROF=4 shadow: as above, plus EntryDiff.
+template <bool V, class Ent, class Slot, class TickFn, class ReportFn>
+inline void Cached(Ent* e, PtrEntry<Slot>& en, TickFn& tick, ReportFn& report) {
+    if (en.state != kCached) {
+        Retail(e, tick);
+        if (en.state != kWide) Build(en, e);
+        return;
+    }
+    const int32_t compCount = en.size;
+
+    bool ok = true;
+    int64_t bad = -1;
+    int32_t next = 0;   // V: the first component not yet accounted for
+    auto checkEntry = [&] {
+        const int64_t diff = EntryDiff(en, e);
+        if (diff != -1) {
+            if (ok) bad = diff;
+            ok = false;
+        }
+    };
+    auto checkSkipped = [&](int32_t from, int32_t to) {   // [from, to) skipped
+        if (to > e->_components._size) to = e->_components._size;   // a wrong count is checkEntry's find
+        for (int32_t s = from; s < to; ++s) {
+            const auto* c = e->_components[s].Get();
+            if (c->_flags & Bits(ComponentFlags::Tick)) {
+                if (ok) bad = s;
+                ok = false;
+            }
+        }
+    };
+
+    if (V) checkEntry();
+    for (int k = 0; k < en.count; ++k) {
+        const int32_t ci = en.idx[k];
+        if (V) checkSkipped(next, ci);
+        auto* c = en.comp[k].Get();
+        if (c->_flags & Bits(ComponentFlags::Tick)) {
+            tick(c);
+            if (en.state != kCached) {
+                // A Refresh or a MarkForRemoval on this entity inside the tick: read it, and retail's
+                // loop takes over (0x1400c2de0's break on the deleted bit first).
+                if ((e->_entityFlags & Bits(ComponentFlags::MarkedForRemoval)) == 0) {
+                    RetailFrom(e, ci + 1, compCount, tick);
+                    Build(en, e);
+                }
+                if (V) report(ok, bad);
+                return;
+            }
+            if (V) checkEntry();
+        }
+        next = ci + 1;
+    }
+    if (V) {
+        checkSkipped(next, compCount);
+        report(ok, bad);
+    }
+}
+
+// ============================================================================
+// [PerfX SMPARK -- NON-RETAIL side table, IDENTICAL ticks] the awake bitset: one bit per snapshot
+// entity, clear = the visit would do nothing (Component/sm_park.h says when, and who sets it again).
+// The walk takes the set bits in ascending order, which is retail's order, and reads the live words
+// for each next visit: an entity woken by a tick and later in the order is visited in this pass, one
+// already passed in the next, as retail's walk would have it.
+// ============================================================================
+
+inline size_t AwakeWords(size_t n) { return (n + 63) / 64; }
+inline void AwakeSet(uint64_t* w, size_t i) { w[i / 64] |= uint64_t{1} << (i % 64); }
+inline void AwakeClear(uint64_t* w, size_t i) { w[i / 64] &= ~(uint64_t{1} << (i % 64)); }
+inline bool AwakeTest(const uint64_t* w, size_t i) { return (w[i / 64] >> (i % 64)) & 1; }
+
+// The first set bit at or after `from`, or n. No bit at or past n is ever set.
+inline size_t AwakeNext(const uint64_t* w, size_t n, size_t from) {
+    if (from >= n) return n;
+    size_t k = from / 64;
+    uint64_t bits = w[k] & (~uint64_t{0} << (from % 64));
+    const size_t words = AwakeWords(n);
+    while (bits == 0) {
+        if (++k == words) return n;
+        bits = w[k];
+    }
+    return k * 64 + static_cast<size_t>(__builtin_ctzll(bits));
+}
+
+// The visit in hand (at[0]) and the next ones, for the walk's prefetch stages. Only at[1..] is a look
+// ahead: Advance takes the next visit from the live words and re-seats the rest when a wake changed it.
+struct AwakeCursor {
+    static constexpr size_t kAhead = 6;
+    size_t at[kAhead];
+    size_t count;   // entries below n; 0 = the walk is over
+
+    void Seat(const uint64_t* w, size_t n, size_t from) {
+        count = 0;
+        while (count < kAhead) {
+            const size_t i = AwakeNext(w, n, from);
+            if (i >= n) break;
+            at[count++] = i;
+            from = i + 1;
+        }
+    }
+    void Advance(const uint64_t* w, size_t n) {
+        const size_t next = AwakeNext(w, n, at[0] + 1);
+        if (count < 2 || next != at[1]) {
+            Seat(w, n, next);
+            return;
+        }
+        const bool full = count == kAhead;
+        for (size_t k = 1; k < count; ++k) at[k - 1] = at[k];
+        --count;
+        if (full) {
+            const size_t last = AwakeNext(w, n, at[count - 1] + 1);
+            if (last < n) at[count++] = last;
+        }
+    }
+};
+
 // Index of `e` in a strictly ascending pointer array (the update tree's in-order
 // walk is ordered by its key, the entity pointer), or -1. std::less is the total
 // pointer order.

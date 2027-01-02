@@ -71,6 +71,8 @@ void ComponentEntity::MarkForRemoval() {
         }
     }
     _entityFlags |= Bits(ComponentFlags::MarkedForRemoval);
+    // [PerfX TICKLIST2 -- NON-RETAIL] the update walk's entry mirrors this bit (Entity/tick_list.h).
+    EntityList_TickListInvalidate(this);
 }
 
 // (0x1400c3470 is ComponentEntity::RefreshEntityFlags, Entity/componententity.cpp: B6 COMP row 46 made

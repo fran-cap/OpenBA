@@ -130,6 +130,7 @@ void OrchardRequestState(StateMachine* machine, int wantId) {
     if (idx >= 0) {
         machine->transitionState = static_cast<int8_t>(idx);
         machine->pendingState    = static_cast<int8_t>(want);
+        NoteSmRequest(machine);   // NOT RETAIL: SMPARK (Component/sm_park.h)
     }
 }
 

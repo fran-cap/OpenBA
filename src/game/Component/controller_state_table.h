@@ -51,6 +51,7 @@
 #include "Component/ControllerComponent.h"   // ControllerComponent::Controller (the node)
 #include "Component/StateMachineComponent.h" // StateMachine (the machine the handlers receive)
 #include "Component/sm_memo.h"               // SMMEMO: the trans30 handler count
+#include "Component/sm_park.h"               // SMPARK: NoteSmRequest
 #include "Component/BuildingState.h"         // BuildingState / BuildingEvent (the table ids)
 #include <type_traits>
 
@@ -379,6 +380,7 @@ inline void RequestStateTransition(::StateMachine* m, int desiredStateId) {
     if (idx >= 0) {
         m->transitionState = static_cast<int8_t>(idx);
         m->pendingState = static_cast<int8_t>(desired);
+        NoteSmRequest(m);   // NOT RETAIL: SMPARK
     }
 }
 
