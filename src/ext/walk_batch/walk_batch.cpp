@@ -16,6 +16,7 @@
 #include "object/class_vptr.h"   // Object::ClassVptr (the vptr hint)
 #include "Action/Action.h"
 #include "Action/MoveTo.h"
+#include "Action/walk_hot.h"                   // WALKHOT: the walker's record (the batched step without the node)
 #include "Component/CharacterComponent.h"
 #include "Component/CharacterDescription.h"
 #include "Component/CharacterGrid.h"
@@ -108,6 +109,7 @@ void Write(CharacterComponent* self, ModelComponent* model, MoveTo* mv, const Fi
     self->moveDirection = f.dir;
     self->targetHeading = f.targetHeading;
     mv->pathIndex = f.pathIndex;
+    WalkHot::Drop(self);   // [WALKHOT] the undo may take a waypoint back
 }
 
 inline uint32_t Bits(float v) { uint32_t b; std::memcpy(&b, &v, sizeof b); return b; }
@@ -226,19 +228,24 @@ void CensusTick(CharacterComponent* self) {
 // root-only flag set, minus the trig / rotation store and the Geometry push. kPlace
 // (ext.walk_batch) ends with the faithful tail's Place; without it (ext.walk_batch_grid) the
 // grid keeps the walker's cell of its last real tick.
-template <bool kPlace>
-void Step(CharacterComponent* self, MoveTo* mv, int curCell) {
+// kHot ([WALKHOT], Action/walk_hot.h): `hot` is the character's live record; the MoveTo's
+// values come from it and the MoveTo is touched at a waypoint only. Without it the step reads
+// the MoveTo and builds the record for the next tick.
+template <bool kPlace, bool kHot>
+void Step(CharacterComponent* self, MoveTo* mv, int curCell, WalkHot::Record* hot) {
     Map* map = GameUpdateLoop::_singleton->m_game;
     // ---- MoveTo::Execute 0x1400c8570, case 2, not in the destination cell -------------
     const uint8_t terrainType = TerrainSidecar::Get(map->cells.GetData(), map->cells.GetSize(), curCell);
-    const CharacterDescription* mdesc = mv->description;   // MoveTo +0x30
+    const CharacterDescription* mdesc = kHot ? hot->description : mv->description;   // MoveTo +0x30
     const float cellSpeed = TerrainSpeed(terrainType, mdesc->_fastSpeed, mdesc->_fastestSpeed);
-    self->moveSpeedScale = cellSpeed * mv->speedMultiplier;    // character->+0x38 (character == self)
-    const int32_t pathIndex = mv->pathIndex;
-    if (curCell == mv->path[pathIndex]) {
-        mv->pathIndex = pathIndex + 1;
+    // character->+0x38 (character == self)
+    self->moveSpeedScale = cellSpeed * (kHot ? hot->speedMultiplier : mv->speedMultiplier);
+    if (curCell == (kHot ? hot->waypoint : mv->path[mv->pathIndex])) {
+        mv->pathIndex = mv->pathIndex + 1;
+        if constexpr (kHot) WalkHot::g_table.Advance(hot);
         mv->UpdateFacing();                                // 0x1400c8d20, the real body
     }
+    if constexpr (WalkHot::kWalkHot && !kHot) WalkHot::g_table.Build(self, mv);
     // ---- the tail, rootOnly set (citizenai_executor.cpp:340-409, 470-577) -------------
     ModelComponent* model = self->modelComponent.Get();
     const float fx = model->transform.translation.x;
@@ -316,7 +323,14 @@ bool TickShadow(CharacterComponent* self, const System::Time* time) {
     GridMemo& memo = MemoFor(self);
     int32_t batchCell = memo.cell;
     const Fields before = Read(self, model, mv);
-    Step<kPlace>(self, mv, curCell);
+    // [WALKHOT] a live record is checked first (shadow WalkHot), then the step is the one the
+    // unshadowed tick takes: from the record when there is one. Write below drops it.
+    WalkHot::Record* hot = nullptr;
+    if constexpr (WalkHot::kWalkHot) {
+        if (WalkHot::Verify(self)) hot = WalkHot::g_table.Find(self);
+    }
+    if (hot != nullptr) Step<kPlace, true>(self, mv, curCell, hot);
+    else Step<kPlace, false>(self, mv, curCell, nullptr);
     // kPlace: Step placed the character itself; the real tick's Place below then sees the same
     // rect (memo hit) unless the positions differ (WalkBatchSim bit 1). Without it the batch
     // left the grid alone: batchCell stays the last real Place's cell.
@@ -359,10 +373,26 @@ template <bool kPlace>
 [[gnu::always_inline]] inline bool TickImpl(CharacterComponent* self, const System::Time* time) {
     if (g_verifyOn) return TickShadow<kPlace>(self, time);
     int curCell = -1, destCell = -1;
+    if constexpr (WalkHot::kWalkHot) {
+        // [WALKHOT] a live record answers every test of Eligible but two: the follow flag and
+        // the destination cell (a declined tick runs in full, as below).
+        WalkHot::Record* hot = WalkHot::g_table.Find(self);
+        if (hot != nullptr) {
+            if (hot->isFollowing) return false;
+            const int mapSize = GameUpdateLoop::_singleton->m_game->size;
+            const Math::Vector3& at = self->modelComponent->transform.translation;
+            destCell = WorldToCell(mapSize, hot->destX, hot->destY);
+            curCell = WorldToCell(mapSize, at.x, at.y);
+            if (curCell == destCell) return false;
+            ++g_batchedTicks;
+            Step<kPlace, true>(self, hot->node, curCell, hot);
+            return true;
+        }
+    }
     MoveTo* mv = Eligible(self, &curCell, &destCell);
     if (mv == nullptr) return false;
     ++g_batchedTicks;
-    Step<kPlace>(self, mv, curCell);
+    Step<kPlace, false>(self, mv, curCell, nullptr);
     return true;
 }
 

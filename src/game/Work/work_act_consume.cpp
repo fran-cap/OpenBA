@@ -30,6 +30,7 @@
 #include "Component/ComponentDescription.h"
 #include "Component/CitizenComponent.h"
 #include "Component/CharacterComponent.h"
+#include "Action/walk_hot.h"   // WALKHOT: the inlined push drops the walker's record
 #include "Component/StorageComponent.h"
 #include "Entity/ComponentEntity.h"
 #include "Action/SendComponentMessage.h"   // B4 P2 WORK-3: the action ctors by name
@@ -108,6 +109,7 @@ static ConsumeProduceDescription* WCP_FindComponentDerived(ComponentDescription*
 // (0x1400bf5be.. and 0x1400bf69c..). Functionally identical to TaskListAppend: the
 // Array's count (+0x50) is the stack's size and currentAction (+0x60) its top.
 static void WCP_AppendInline(CharacterComponent* character, Action* ibpVal) {
+    WalkHot::Drop(character);   // [WALKHOT] the top entry changes
     // FUN_1400032e0 == Collection::Array<InternalPtr>::SetSize (kSpec_PtrZero); it only
     // touches the array header at +0x48..+0x58.
     int cap = character->actionStack.actions._size;                  // [RSI+0x8]

@@ -23,6 +23,7 @@
 #include "Component/exe_bodies.h"
 #include "Work/exe_bodies.h"
 #include "Component/CharacterComponent.h"
+#include "Action/walk_hot.h"   // WALKHOT: Startup drops the walker's record
 #include "Component/CharacterDescription.h"
 #include "Component/CharacterGrid.h"
 #include "Component/ModelComponent.h"
@@ -194,6 +195,7 @@ void CharacterComponent::Startup() {
     // empty -1 it is 0 (not >0), so Phase 8 runs the state-selection path
     // (CheckEducation/CheckAge/TransitionState) to assign a state. The move-tick runs
     // the executor only while +0x60 >= 0, so -1 never drives it on an empty stack.
+    WalkHot::Drop(this);   // [WALKHOT] the stack is emptied (Action/walk_hot.h)
     characterIndex = -1;
     actionStack.current = -1;
 

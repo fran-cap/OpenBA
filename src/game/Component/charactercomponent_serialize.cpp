@@ -51,6 +51,7 @@
 #include "Component/PickingComponent.h"      // ENDGAME B.3.9 C1: 0x1401c7c10 cell class
 #include "Component/CharacterDescription.h"  // ENDGAME B.3.9 C1: 0x1401c70b0 cell class
 #include "Action/Action.h"                   // ENDGAME B.3.9 RF: 0x1401c5da8 cell class
+#include "Action/walk_hot.h"                 // WALKHOT: a load drops the walker's record
 
 
 // FUN_1400032e0 was Collection::Array<void*>::SetSize(n) monomorphised into
@@ -92,6 +93,7 @@ void CharacterComponent::Persist(IO::Stream& stream) {
     ser.Serialize(count, nullptr);
     // exe 0x1400032e0 IS Collection::Array<InternalPtr>::SetSize(n) (kSpec_PtrZero).
     const bool loading = static_cast<int>(ser.GetDirection()) == 0;   // the stream's +8 word
+    if (loading) WalkHot::Drop(this);   // [WALKHOT] before the entries and the index are replaced
     if (loading) actionStack.actions.SetSize(count);
 
     const uint32_t tidAction = Action::TypeId();   // cell 0x1401c5da8

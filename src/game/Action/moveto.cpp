@@ -28,6 +28,7 @@
 // Decompiled from Application-x64.exe using Ghidra.
 
 #include "MoveTo.h"
+#include "Action/walk_hot.h"   // WALKHOT: Enter and a load drop the walker's record
 #include "object/TypeInfo.h"
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
 #include "Game/terrain_sidecar.h"
@@ -195,6 +196,7 @@ void MoveTo::Persist(IO::Stream& stream) {
 
     ser.Serialize(isFollowing, nullptr);       // +0x474 bool
     ser.Serialize(speedMultiplier, nullptr);   // +0x478 float
+    if (static_cast<int>(ser.GetDirection()) == 0) WalkHot::DropAll();   // [WALKHOT] a load
 }
 
 // ============================================================
@@ -500,6 +502,7 @@ int  MoveTo::Execute(ActionStack* actionStack, const System::Time* time) {
 // at a higher address facing our way (dot > 0), sets +0x474.
 // ============================================================
 void MoveTo::Enter(ActionStack*, const System::Time*) {
+    WalkHot::Drop(character.Get());   // [WALKHOT] isFollowing is stored below
     // Read current position
     const Math::Vector3& cur = character->modelComponent->transform.translation;
     float position[3];

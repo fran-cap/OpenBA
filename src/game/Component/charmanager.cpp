@@ -57,6 +57,9 @@
 #include "math/Math.h"
 #include "system/MemoryAllocator.h"
 #include "Game/exe_constants.h"
+#include "Component/place_cell.h"      // PLACECELL: the pair a slot's cell was computed from
+#include "Action/walk_hot.h"           // WALKHOT: an index that changes hands drops its record
+#include "stress_harness.h"            // g_verifyOn / StressHarness_Verify (the PlaceCell shadow)
 
 namespace {
 
@@ -80,6 +83,9 @@ const CharacterGrid* CharacterGrid::s_nearGrid = nullptr;
 namespace {
 
 inline bool SameBits(float a, float b) { return std::memcmp(&a, &b, sizeof a) == 0; }
+
+// [PLACECELL] per character index, the (ux, uy, level) its slot's cell was computed from.
+PlaceCell::Keys s_cellKeys;
 
 }  // namespace
 
@@ -210,6 +216,8 @@ bool CharacterGrid::AllLinkedAtLeaves() const {
 
 CharacterGrid::~CharacterGrid() {
     NearForget(this);   // [NEARINDEX] port-side
+    s_cellKeys.ForgetGrid(this);   // [PLACECELL] port-side
+    WalkHot::DropAll();   // [WALKHOT] port-side: the world goes
     LeafTally* t = FindLeafTally(this);
     if (t == nullptr) return;
     if (t->nonLeaf != 0) --s_leafBusy;
@@ -403,6 +411,12 @@ void CharacterGrid::Place(int idx) {
     if (cellsPerSide <= static_cast<int>(ux)) ux = cellsPerSide - 1;
     if (cellsPerSide <= static_cast<int>(uy)) uy = cellsPerSide - 1;
 
+    // [PLACECELL -- faithful perf work, exact; place_cell.h] the pair and the level the slot's
+    // cell was computed from: the steps below would give that cell again.
+    const uint32_t cellKey = PlaceCell::kPlaceCell ? PlaceCell::Key(ux, uy, level) : PlaceCell::kNoKey;
+    const bool sameCell = PlaceCell::kPlaceCell && slot->cell >= 0 && s_cellKeys.Same(this, idx, cellKey);
+    if (sameCell && !g_verifyOn) return;
+
     // Morton interleave (transcribed bit-for-bit from the decompile).
     ux = (ux << 8 | ux) & 0xff00ff;
     ux = (ux << 4 | ux) & 0xf0f0f0f;
@@ -416,6 +430,9 @@ void CharacterGrid::Place(int idx) {
     uint32_t E = (ux & 0x22222222) * 2;
     uint32_t morton = ((((A ^ B) & 0x55555555) ^ A) | E);
     int globalCell = static_cast<int>(morton) + levelOffsets[level];
+    if (sameCell) {   // [PLACECELL] COMPPROF=4 only: the skip's claim against the full computation
+        StressHarness_Verify("PlaceCell", slot->cell == globalCell, slot->cell == globalCell ? 0 : idx);
+    }
 
     if (slot->cell != globalCell) {
         if (-1 < slot->cell)
@@ -423,6 +440,7 @@ void CharacterGrid::Place(int idx) {
         slot->cell = globalCell;
         Link(idx);
     }
+    if constexpr (PlaceCell::kPlaceCell) s_cellKeys.Put(this, idx, cellKey);
 }
 
 // ===========================================================================
@@ -517,6 +535,8 @@ int64_t CharacterGrid::Register(Object::InternalPtr<CharacterComponent>* ibp) {
         slot->cell = -1;
     }
 
+    s_cellKeys.Forget(static_cast<int>(index));   // [PLACECELL] port-side
+    WalkHot::DropIndex(static_cast<int32_t>(index));   // [WALKHOT] port-side: the index is another character's now
     Place(static_cast<int>(index));
     return static_cast<int64_t>(index & 0xffffffff);
 }
@@ -533,6 +553,8 @@ void CharacterGrid::Release(int idx) {
     slot->prev = 0;
     slot->next = 0;
     slot->cell = -1;
+    s_cellKeys.Forget(idx);   // [PLACECELL] port-side
+    WalkHot::DropIndex(idx);   // [WALKHOT] port-side
 
     // push idx onto the free-list (grow by 3x on first realloc)
     int fc = freeList._size;

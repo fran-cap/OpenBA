@@ -36,6 +36,7 @@
 #include "Component/CharacterComponent.h"            // B4 WORK-c: Work::ValidateTask
 #include "Component/MapComponent.h"                  // B4 WORK-c: Work::InitFromEntity
 #include "Action/Action.h"
+#include "Action/walk_hot.h"   // WALKHOT: ActionStack::Clear drops the walker's record
 #include "Game/Map.h"                                // B4 WORK-c: Map, MapCell
 #include "ext/winter_ice/walk_type.h"   // EXT SEAM (NOT RETAIL, WINTERICE.md 5.2): ext.walk_on_ice, a frozen lake cell reads as type 9
 
@@ -100,6 +101,7 @@ void Work::InitFromEntity(ComponentEntity* const* pEntityIBP) {
 // The receiver is the action stack embedded in CharacterComponent at +0x48
 // (CharacterComponent::actionStack, Action.h's ActionStack).
 void ActionStack::Clear() {
+    WalkHot::DropStack(this);   // [WALKHOT] the entries and `current` go (Action/walk_hot.h)
     // ⚠ Retail re-reads BOTH the array pointer (*param_1) and the count
     // ((int)param_1[1]) on EVERY iteration — the +0x40 Cancel vcalls below can
     // push onto this same list (FUN_1400c54e0) and grow/realloc it mid-loop.

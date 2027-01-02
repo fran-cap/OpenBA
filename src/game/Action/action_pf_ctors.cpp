@@ -27,6 +27,7 @@
 //   (??0Time@System@@QEAA@M@Z).
 
 #include "Action/Action.h"
+#include "Action/walk_hot.h"   // WALKHOT: a stack writer drops the walker's record
 #include "object/TypeInfo.h"
 #include "Game/GameUpdateLoop.h"   // B3R STORAGE: GameUpdateLoop::_singleton
 #include "system/Value.h"      // ENDGAME B.3.4b System callers
@@ -58,6 +59,7 @@
 // through Action::_next, writing each step back through the cursor.
 // ============================================================
 void ActionStackWalkClear(ActionStack* stack, ::Object::InternalPtr<Action>* cursor) {
+    WalkHot::DropStack(stack);   // [WALKHOT] _status
     while (cursor->Get() != nullptr) {
         Action* node = cursor->Get();
         if (node->_status) {
@@ -76,6 +78,7 @@ void ActionStackWalkClear(ActionStack* stack, ::Object::InternalPtr<Action>* cur
 // +0x00 = +0x08 = 0) is `actions`' ~Array, run after this body.
 // ============================================================
 ActionStack::~ActionStack() {
+    WalkHot::DropStack(this);   // [WALKHOT] the entries go
     for (int i = 0; i < actions._size; ++i) {
         if (actions[i] != nullptr)
             actions[i].DeletePtr();
@@ -90,6 +93,7 @@ ActionStack::~ActionStack() {
 // then store the new entry at ++current.
 // ============================================================
 void ActionStackPush(ActionStack* stack, const ::Object::InternalPtr<Action>* action) {
+    WalkHot::DropStack(stack);   // [WALKHOT] the top entry changes
     int newCount = stack->actions._size;
     if (newCount == 0) {
         newCount = 0x10;

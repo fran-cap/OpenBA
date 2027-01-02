@@ -27,6 +27,7 @@
 #include "Component/CitizenAIComponent.h"   // CitizenAIComponent::TypeId() (the message target)
 #include "Component/CitizenComponent.h"
 #include "Component/CharacterComponent.h"
+#include "Action/walk_hot.h"   // WALKHOT: the chain link drops the walker's record
 #include <cstdint>
 #include "object/Internal.h"   // ENDGAME B.3.3 step 6B
 #include "Action/SendComponentMessage.h"   // B4 P2 WORK-3: the action ctors by name
@@ -170,6 +171,7 @@ void WorkAct_HuntWorkCtor_bbbc0(CitizenComponent* const* citizenIBP, uint32_t wo
     // plVar8 = &actions[currentAction] ; CheckPtr(plVar8) ; (*plVar8)->+0x10 = ibpC
     Action* running = character->actionStack.actions[character->actionStack.current].Get();
     running->_next = ibpC;   // Action::_next (+0x10): the InternalBasePtr ctor over it (no DeletePtr)
+    WalkHot::Drop(character);   // [WALKHOT] the top is a chain now
     (void)ibpB;
 }
 

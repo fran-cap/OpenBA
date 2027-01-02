@@ -65,6 +65,7 @@
 #include "Game/exe_constants.h"
 #include "Game/Map.h"                          // Map::size / cells (GameUpdateLoop +0xF8)
 #include "Component/CharacterComponent.h"
+#include "Action/walk_hot.h"                   // WALKHOT: the walker's record (the executor drops it, the move tick reads it)
 #include "Component/CharacterGrid.h"           // GameUpdateLoop +0x88
 #include "Component/CharacterDescription.h"
 #include "Component/ModelComponent.h"
@@ -145,6 +146,7 @@ extern "C" void CitizenAI_ActionFlush_c4bb0(ActionStack* param_1) {
 // ===========================================================================
 void ActionStack::Execute(const System::Time* param_2) {
     ActionStack* stack = this;
+    WalkHot::DropStack(this);      // [WALKHOT] a full run writes the nodes, the stack and the MoveTo
     bool bVar2 = false;            // R14: "stay" sticky flag → break the outer loop
     do {
         int iVar1 = stack->current;                                     // top index (stack+0x18)
@@ -317,7 +319,9 @@ extern "C" void CharacterComponent_MoveTick_1094c0(CharacterComponent* self, con
     // ---- HEAD (exercised) -------------------------------------------------
     // if (-1 < *(int*)(self+0x60)) run the executor on the stack at self+0x48.
     if (-1 < self->actionStack.current) {
-        self->actionStack.Execute(time);
+        // [WALKHOT -- faithful perf work, exact; Action/walk_hot.h] actionStack.Execute(time), or
+        // for a lone walking MoveTo with a live record the one branch it would take.
+        WalkHot::RunStack(self, time);
     }
     // Char render-index < 0 (not registered) → skip the tail.
     if (self->characterIndex < 0) {

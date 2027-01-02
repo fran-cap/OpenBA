@@ -35,6 +35,7 @@
 #include "Component/CitizenComponent.h"
 #include "Component/ModelComponent.h"
 #include "Action/MoveTo.h"
+#include "Action/walk_hot.h"   // WALKHOT: PathSetup drops the walker's record
 #include "Entity/ComponentEntity.h"
 #include "Game/Profession.h"
 #include "Game/WorkScheduler.h"
@@ -397,6 +398,7 @@ bool MoveTo::PathSetup(const float* worldPos) {
     int cy = clamp(destination.y + center);   // +0x3C
     uint32_t srcCell = static_cast<uint32_t>(width * cy + cx);
 
+    WalkHot::Drop(character.Get());   // [WALKHOT] the path is replaced
     pathIndex = -1;
 
     if (destCell == srcCell) {
