@@ -42,6 +42,8 @@
 #include "Component/ParticleComponent.h"   // AuditDyingEntity's particle arm
 #include "Component/CharacterComponent.h"  // [PREFETCH] the staged walk prefetch (kWalkPrefetch == 2)
 #include "graphics/ParticleInstance.h"     // [PREFETCHCOV] the emitter instance lines (kPrefetchCovParticle)
+#include "Component/StateMachineComponent.h"   // [SMPARK] the park test
+#include "Component/sm_park.h"
 #include "Action/MoveTo.h"                 // [PREFETCHCOV] the MoveTo lines (kPrefetchCovMoveTo)
 #include "stress_harness.h"               // g_compProfOn / CompProf_AddVtbl (BANISHED_STRESS)
 #include "ext/walk_batch/walk_batch.h"    // EXT SEAM (NOT RETAIL, docs/extensions/handins/WALKBATCH.md, WALKGRID.md): ext.walk_batch (A) / ext.walk_batch_grid (B), the batched walk instantiations
@@ -242,6 +244,11 @@ static constexpr bool kTickEntryPointers = true;
 using WalkEntry = std::conditional_t<kTickEntryPointers, TickList::PtrEntry<Object::InternalPtr<Component>>,
                                      TickList::Entry>;
 static_assert(!kTickEntryPointers || sizeof(WalkEntry) == 32, "two TICKLIST2 entries a cache line");
+// [PerfX SMPARK] the walk passes over an entity whose only slot-8 component is a state machine at
+// rest (Component/sm_park.h, the awake bitset in Entity/tick_list.h). Needs the TICKLIST2 entry (a
+// parked entity is not read at all) and SMMEMO (the memo is the proof). false = every entity is
+// visited.
+static constexpr bool kParkMachines = true && kTickEntryPointers && SmMemo::kEnabled;
 static std::vector<ComponentEntity*> s_walkSnap;
 static bool    s_walkDirty = true;
 static int64_t s_walkCountAtBuild = -1;
@@ -262,6 +269,7 @@ extern "C" void EntityList_MarkUpdateTreeDirty() { s_walkDirty = true; }
 // the snapshot dirty (the entries hold component pointers).
 static std::vector<WalkEntry> s_tickList;
 static bool s_tickSorted = false;
+static std::vector<uint64_t> s_awake;   // [PerfX SMPARK] one bit per snapshot entity; empty when kParkMachines is off
 
 // The EntityList whose post-update tree s_postList copies (CACHE_SCHED.md section 4, below); null: the copy is stale.
 static const EntityList* s_postOwner = nullptr;
@@ -281,6 +289,25 @@ void EntityList_TickListInvalidate(const ComponentEntity* entity) {
     if (!s_tickSorted) return;
     const int64_t i = TickList::IndexOf(s_walkSnap.data(), s_walkSnap.size(), entity);
     if (i >= 0) s_tickList[(size_t)i].state = TickList::kStale;
+    if (kParkMachines && i >= 0) TickList::AwakeSet(s_awake.data(), (size_t)i);
+}
+
+void EntityList_TickListWake(const ComponentEntity* entity) {
+    if (!kParkMachines || !s_tickSorted) return;
+    const int64_t i = TickList::IndexOf(s_walkSnap.data(), s_walkSnap.size(), entity);
+    if (i >= 0) TickList::AwakeSet(s_awake.data(), (size_t)i);
+}
+
+// [PerfX SMPARK] the entry lists one component, a state machine whose next slot-8 tick is a skip.
+template <class En>   // En is WalkEntry
+[[gnu::always_inline]] static inline bool EntryAtRest(const En& en, const void* smVt) {
+    if constexpr (kParkMachines) {
+        if (en.state != TickList::kCached || en.count != 1) return false;
+        const Component* c = en.comp[0].Get();
+        if (*reinterpret_cast<const void* const*>(c) != smVt) return false;  // CAST-OK: vslot (the vptr names the class)
+        return SmTickWouldSkip(static_cast<const StateMachineComponent*>(c)->stateMachine);
+    }
+    return false;
 }
 
 // kReserve: the faithful walk's rebuild (EntityList::Update) as it always was; ext.walk_batch's
@@ -307,6 +334,11 @@ template <bool kReserve>
     }
     s_tickList.assign(s_walkSnap.size(), WalkEntry{});
     static_assert(TickList::kStale == 0, "a zeroed entry is stale");
+    if constexpr (kParkMachines) {   // every entity awake, no bit past the last one
+        const size_t n = s_walkSnap.size();
+        s_awake.assign(TickList::AwakeWords(n), ~uint64_t{0});
+        if (n % 64 != 0) s_awake.back() = (uint64_t{1} << (n % 64)) - 1;
+    }
     s_tickSorted = TickList::StrictlyAscending(s_walkSnap.data(), s_walkSnap.size());
     // [PerfX PERFXTBL] the per-entity PerfX side table (ext/render_culling/side_table.h) follows the
     // snapshot: live per-frame state moves with its entity, the rest goes back to
@@ -650,6 +682,41 @@ static bool WalkUpdateTreeSnapshot(EntityList* self, const System::Time* time, b
         vt = {Object::ClassVptr<CharacterComponent>::Get(), Object::ClassVptr<ModelComponent>::Get()};
     WalkCovVptrs cv{nullptr};   // [PREFETCHCOV] set only when the arm is on
     if constexpr (kWalkPrefetch == 2 && kPrefetchCovParticle) cv.particle = Object::ClassVptr<ParticleComponent>::Get();
+    // One entity's visit, by snapshot index.
+    auto visit = [&](size_t si) __attribute__((always_inline)) {
+        ComponentEntity* entity = arr[si];
+        Ext::RenderCulling::g_walkIndex = static_cast<int64_t>(si);   // [PerfX PERFXTBL] the ticks' side-table slot
+        // TICKLIST2: a cached entry answers the deleted test; TickComponents and a stale entry's visit make it.
+        if (kTickEntryPointers || !(entity->_entityFlags & Bits(ComponentFlags::MarkedForRemoval))) {
+            if (!cached)      entity->TickComponents(time);
+            else if (verify)  TickList::Cached<true>(entity, tl[si], tick, report);
+            else              TickList::Cached<false>(entity, tl[si], tick, report);
+        }
+        if (prof) ++g_elProfTreeNodes;
+    };
+    // [PerfX SMPARK] the awake entities only, in the same order (Component/sm_park.h). Under
+    // BANISHED_STRESS_COMPPROF=4 the full scan below visits the parked ones too and checks them, and
+    // with fix.stable_order on it visits every entity.
+    const bool parks = kParkMachines && !kIdOrder && cached;
+    const void* smVt = nullptr;
+    uint64_t* awake = nullptr;
+    if constexpr (kParkMachines) {
+        smVt = Object::ClassVptr<StateMachineComponent>::Get();
+        awake = s_awake.data();
+        static_assert(5 * kWalkPrefetchStride < TickList::AwakeCursor::kAhead, "the cursor looks ahead as far as the stages");
+        if (parks && !verify) {
+            TickList::AwakeCursor cur;
+            auto ahead = [&cur](size_t j) __attribute__((always_inline)) -> size_t { return cur.at[j]; };
+            for (cur.Seat(awake, n, 0); cur.count != 0; cur.Advance(awake, n)) {
+                if constexpr (kWalkPrefetch == 2) WalkPrefetchStaged(arr, tl, cur.count, 0, cached, vt, cv, ahead);
+                const size_t si = cur.at[0];
+                visit(si);
+                if (EntryAtRest(tl[si], smVt)) TickList::AwakeClear(awake, si);
+            }
+            Ext::RenderCulling::g_walkIndex = -1;   // [PerfX PERFXTBL] outside the walk: binary search
+            return true;
+        }
+    }
     for (size_t i = 0; i < n; ++i) {
         if constexpr (kWalkPrefetch == 2) WalkPrefetchStaged(arr, tl, n, i, cached, vt, cv, at);
         if constexpr (kWalkPrefetch == 1) {
@@ -686,15 +753,10 @@ static bool WalkUpdateTreeSnapshot(EntityList* self, const System::Time* time, b
         }
         }   // kWalkPrefetch == 1
         const size_t si = at(i);   // the snapshot index of visit i (i itself in retail's order)
-        ComponentEntity* entity = arr[si];
-        Ext::RenderCulling::g_walkIndex = static_cast<int64_t>(si);   // [PerfX PERFXTBL] the ticks' side-table slot
-        // TICKLIST2: a cached entry answers the deleted test; TickComponents and a stale entry's visit make it.
-        if (kTickEntryPointers || !(entity->_entityFlags & Bits(ComponentFlags::MarkedForRemoval))) {
-            if (!cached)      entity->TickComponents(time);
-            else if (verify)  TickList::Cached<true>(entity, tl[si], tick, report);
-            else              TickList::Cached<false>(entity, tl[si], tick, report);
-        }
-        if (prof) ++g_elProfTreeNodes;
+        // The SMPARK shadow: a parked entity's machine must be one that skips, now.
+        if (parks && !TickList::AwakeTest(awake, si) && !EntryAtRest(tl[si], smVt)) report(false, TickList::kDiffParked);
+        visit(si);   // at COMPPROF=4 the skip itself runs in full under SmTickNoop
+        if (parks && EntryAtRest(tl[si], smVt)) TickList::AwakeClear(awake, si);
     }
     Ext::RenderCulling::g_walkIndex = -1;   // [PerfX PERFXTBL] outside the walk: binary search
     return true;

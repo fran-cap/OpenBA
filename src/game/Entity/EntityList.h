@@ -175,6 +175,9 @@ static_assert(sizeof(EntityList) == 0xE8, "EntityList is 0xE8 bytes (MemAlloc(0x
 // post-ctor writer of a component's flag low word reaches, and by ComponentEntity::MarkForRemoval
 // (TICKLIST2: the entry mirrors the entity's word). No retail counterpart.
 void EntityList_TickListInvalidate(const ComponentEntity* entity);
+// [PerfX SMPARK] (Component/sm_park.h): the walk visits the entity again. NoteSmRequest calls it
+// after a state request; EntityList_TickListInvalidate does the same for everything else.
+void EntityList_TickListWake(const ComponentEntity* entity);
 // [PerfX TREE_SNAPSHOT] the walk snapshot is rebuilt at the next walk (the two mutation
 // sites in entitylist.cpp; Ext::RenderCulling::BeginFrame when the PERFXTBL side table gains a user).
 extern "C" void EntityList_MarkUpdateTreeDirty();

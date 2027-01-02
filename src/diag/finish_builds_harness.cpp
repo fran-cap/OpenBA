@@ -33,6 +33,7 @@
 #include "Object/factory_registration.h"
 #include "Component/BuildComponent.h"
 #include "Component/StateMachineComponent.h"
+#include "Component/sm_park.h"   // NoteSmRequest
 #include "Component/BuildingState.h"
 #include "Entity/ComponentEntity.h"   // B4: the component array by name
 #include "Entity/EntityList.h"        // B4: GameUpdateLoop::m_entityList
@@ -123,6 +124,7 @@ extern "C" void FinishBuildsHarness_Tick(int frameNum) {
             ++stamped;
         } else {
             sm->stateMachine.pendingState = StateByte(BuildingState::Construct);   // +0x52
+            NoteSmRequest(&sm->stateMachine);   // the update walk may have parked it (Component/sm_park.h)
             ++stamped;
         }
     }

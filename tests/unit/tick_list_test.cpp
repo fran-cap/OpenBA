@@ -21,6 +21,7 @@
 #include "unit.h"
 #include "Entity/tick_list.h"
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <tuple>
@@ -468,6 +469,88 @@ UNIT_TEST(tick_list_shadow_reports_a_write_without_refresh) {
     CHECK(reports > 0);
     CHECK(Run(c, kPointers, true, 4) > 0);
     CHECK(a.log != c.log);
+}
+
+UNIT_TEST(tick_list_awake_next_finds_the_set_bits) {
+    for (size_t n : {size_t{0}, size_t{1}, size_t{63}, size_t{64}, size_t{65}, size_t{200}}) {
+        std::vector<uint64_t> w(TickList::AwakeWords(n), 0);
+        CHECK_EQ(TickList::AwakeNext(w.data(), n, 0), n);
+        for (size_t i = 0; i < n; i += 7) TickList::AwakeSet(w.data(), i);
+        for (size_t from = 0; from <= n; ++from) {
+            size_t want = from;
+            while (want < n && want % 7 != 0) ++want;
+            CHECK_EQ(TickList::AwakeNext(w.data(), n, from), want);
+        }
+        for (size_t i = 0; i < n; ++i) {
+            CHECK_EQ(TickList::AwakeTest(w.data(), i), i % 7 == 0);
+            TickList::AwakeClear(w.data(), i);
+        }
+        CHECK_EQ(TickList::AwakeNext(w.data(), n, 0), n);
+    }
+}
+
+// SMPARK's walk against the scan it stands for (every index in order, visited when its bit is set at
+// that moment). Each visit parks itself or not and wakes or parks others, before and after it: a wake
+// further on is taken in the same pass, one behind in the next.
+UNIT_TEST(tick_list_awake_cursor_is_the_linear_scan_under_mid_walk_wakes) {
+    uint32_t rng = 12345;
+    auto next = [&rng] {
+        rng = rng * 1664525u + 1013904223u;
+        return rng >> 8;
+    };
+    long long visits = 0, woken = 0;
+    for (size_t n : {size_t{1}, size_t{5}, size_t{6}, size_t{64}, size_t{65}, size_t{131}, size_t{300}}) {
+        std::vector<uint64_t> a(TickList::AwakeWords(n), 0);
+        for (size_t i = 0; i < n; ++i) TickList::AwakeSet(a.data(), i);
+        std::vector<uint64_t> b = a;
+        for (uint32_t pass = 0; pass < 200; ++pass) {
+            const uint32_t salt = next();
+            // The same script for both walks: a function of (pass, index) only.
+            auto visit = [&](std::vector<uint64_t>& w, std::vector<size_t>& log, size_t i) {
+                log.push_back(i);
+                const uint32_t h = (static_cast<uint32_t>(i) * 2654435761u) ^ (salt * 40503u);
+                if ((h >> 3) % 4 != 0) TickList::AwakeClear(w.data(), i);   // at rest
+                if ((h >> 7) % 3 == 0) TickList::AwakeSet(w.data(), (i + 1 + (h >> 9) % 9) % n);
+                if ((h >> 15) % 5 == 0) TickList::AwakeSet(w.data(), (h >> 17) % n);
+                if ((h >> 21) % 6 == 0) TickList::AwakeClear(w.data(), (h >> 22) % n);
+            };
+            std::vector<size_t> la, lb;
+            for (size_t i = 0; i < n; ++i) {
+                if (TickList::AwakeTest(a.data(), i)) visit(a, la, i);
+            }
+            TickList::AwakeCursor cur;
+            for (cur.Seat(b.data(), n, 0); cur.count != 0; cur.Advance(b.data(), n)) {
+                CHECK(cur.count <= TickList::AwakeCursor::kAhead);
+                for (size_t k = 1; k < cur.count; ++k) CHECK(cur.at[k] > cur.at[k - 1] && cur.at[k] < n);
+                visit(b, lb, cur.at[0]);
+            }
+            CHECK(la == lb);
+            CHECK(a == b);
+            visits += static_cast<long long>(la.size());
+            const size_t stray = next() % n;   // a wake between two passes
+            TickList::AwakeSet(a.data(), stray);
+            TickList::AwakeSet(b.data(), stray);
+            ++woken;
+        }
+    }
+    CHECK(visits > woken);
+}
+
+UNIT_TEST(tick_list_awake_cursor_looks_ahead_over_every_set_bit) {
+    constexpr size_t n = 150;
+    std::vector<uint64_t> w(TickList::AwakeWords(n), 0);
+    std::vector<size_t> set;
+    for (size_t i = 3; i < n; i += 1 + (i * i) % 11) {
+        TickList::AwakeSet(w.data(), i);
+        set.push_back(i);
+    }
+    TickList::AwakeCursor cur;
+    size_t v = 0;
+    for (cur.Seat(w.data(), n, 0); cur.count != 0; cur.Advance(w.data(), n), ++v) {
+        CHECK_EQ(cur.count, std::min(set.size() - v, TickList::AwakeCursor::kAhead));
+        for (size_t k = 0; k < cur.count; ++k) CHECK_EQ(cur.at[k], set[v + k]);
+    }
+    CHECK_EQ(v, set.size());
 }
 
 UNIT_TEST(tick_list_index_of_sorted_pointers) {

@@ -22,7 +22,9 @@
 #include "Component/sm_memo.h"
 #include "Component/ControllerComponent.h"     // the Controller node interface
 #include "Component/StateMachineComponent.h"   // StateMachine (the real Tick)
+#include "Component/sm_park.h"                 // SMPARK: SmTickWouldSkip
 #include "Component/BuildingState.h"
+#include "Entity/tick_list.h"                  // the awake bitset
 
 #include <cstdint>
 #include <cstdio>
@@ -84,7 +86,7 @@ struct Node final : ControllerComponent::Controller {
     char HasStates() override { return table->e.empty() ? 0 : 1; }
 };
 
-enum Variant { kExact = 0, kNoCount = 1, kNoPendingKey = 2 };
+enum Variant { kExact = 0, kNoCount = 1, kNoPendingKey = 2, kNoWake = 3 };   // kNoWake: a stamp that forgets NoteSmRequest
 
 struct Machine {
     Node* root = nullptr;
@@ -112,6 +114,13 @@ struct World {
     long long skipped = 0;
     long long full8 = 0;
     long long t30Calls = 0;
+    // SMPARK (Component/sm_park.h): a machine at rest leaves the walk until NoteSmRequest sets its bit.
+    bool parking = false;
+    std::vector<uint64_t> awake;
+    long long parked = 0;          // slot-8 ticks the walk never made
+    void Wake(const Machine& m) {
+        if (!awake.empty()) TickList::AwakeSet(awake.data(), (size_t)m.id);
+    }
 
     // A handler call: log it, then maybe request a transition, then return 0 / 1. The
     // decision is a hash of (step, machine, kind, node, state index, nth call of this kind
@@ -139,6 +148,7 @@ struct World {
         if (idx >= 0) {
             m.sm.transitionState = (int8_t)idx;
             m.sm.pendingState = (int8_t)desired;
+            Wake(m);   // NoteSmRequest
         }
     }
 
@@ -199,6 +209,20 @@ struct World {
 
     // The slot-8 tick: StateMachineComponent::Tick, with or without the memo.
     void Slot8(Machine& m) {
+        if (!parking) {
+            Slot8Tick(m);
+            return;
+        }
+        // The walk (WalkUpdateTreeSnapshot): a clear bit is not visited; park after a visit that left
+        // the machine at rest.
+        if (!TickList::AwakeTest(awake.data(), (size_t)m.id)) {
+            ++parked;
+            return;
+        }
+        Slot8Tick(m);
+        if (SmTickWouldSkip(m.sm)) TickList::AwakeClear(awake.data(), (size_t)m.id);
+    }
+    void Slot8Tick(Machine& m) {
         if (!memo) { SmTick(*this, m, false, true); ++full8; return; }
         const uint32_t word = Key(StateWord(m.sm.currentInput, m.sm.activeState, m.sm.pendingState, m.sm.transitionState));
         if (SmMemo::Hit(word, m.sm.tickMemo)) { ++skipped; return; }
@@ -298,9 +322,11 @@ void Step(World& w) {
         if (((h >> 10) & 0xff) == 7) {                         // a save / load round trip
             m.sm.current = m.root;
             w.Relink(m);
+            w.Wake(m);   // a new object: the rebuilt snapshot has every entity awake
         }
         if (((h >> 18) & 0x1ff) == 3 && m.sm.currentInput >= 0) {   // a direct pending stamp (start town)
             m.sm.pendingState = m.sm.currentInput;
+            if (w.variant != kNoWake) w.Wake(m);   // NoteSmRequest
         }
         const int iters = 1 + (int)((h >> 28) % 10);
         for (int k = 0; k < iters; ++k) w.Slot8(m);
@@ -322,12 +348,17 @@ bool SameMachines(const World& a, const World& b) {
 
 // Runs faithful vs memo (with `variant`) for `steps`; returns the first step that differs,
 // -1 when the two worlds stayed identical throughout.
-int RunTwoWorlds(Variant variant, int machines, int steps, World* outMemo = nullptr) {
+int RunTwoWorlds(Variant variant, int machines, int steps, World* outMemo = nullptr, bool parking = false) {
     World full, memo;
     memo.memo = true;
     memo.variant = variant;
     BuildWorld(full, machines);
     BuildWorld(memo, machines);
+    if (parking) {
+        memo.parking = true;
+        memo.awake.assign(TickList::AwakeWords((size_t)machines), 0);
+        for (const Machine& m : memo.machines) memo.Wake(m);
+    }
     for (int s = 0; s < steps; ++s) {
         Step(full);
         Step(memo);
@@ -342,6 +373,7 @@ int RunTwoWorlds(Variant variant, int machines, int steps, World* outMemo = null
         outMemo->skipped = memo.skipped;
         outMemo->full8 = memo.full8;
         outMemo->t30Calls = memo.t30Calls;
+        outMemo->parked = memo.parked;
     }
     return -1;
 }
@@ -418,6 +450,15 @@ UNIT_TEST(sm_memo_two_worlds_bit_identical) {
     CHECK(stats.t30Calls > 1000);
     std::printf("    sm_memo two worlds: %lld skipped, %lld full slot-8 ticks, %lld trans30 calls\n",
                 stats.skipped, stats.full8, stats.t30Calls);
+
+    // SMPARK: the same world with the machines at rest left out of the walk. It makes the same full
+    // ticks, and passes over almost every tick the memo alone skips.
+    World parkStats;
+    CHECK_EQ(RunTwoWorlds(kExact, 60, 3000, &parkStats, true), -1);
+    CHECK_EQ(parkStats.full8, stats.full8);
+    CHECK_EQ(parkStats.t30Calls, stats.t30Calls);
+    CHECK_EQ(parkStats.parked + parkStats.skipped, stats.skipped);
+    CHECK(parkStats.parked > 100000);
 }
 
 // The world can tell: a memo that ignores the handler count, or one whose key drops the
@@ -425,4 +466,5 @@ UNIT_TEST(sm_memo_two_worlds_bit_identical) {
 UNIT_TEST(sm_memo_broken_variants_diverge) {
     CHECK(RunTwoWorlds(kNoCount, 60, 3000) >= 0);
     CHECK(RunTwoWorlds(kNoPendingKey, 60, 3000) >= 0);
+    CHECK(RunTwoWorlds(kNoWake, 60, 3000, nullptr, true) >= 0);   // SMPARK: a writer without its hook
 }

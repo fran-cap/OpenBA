@@ -27,6 +27,9 @@
 #include "object/Internal.h"   // ENDGAME B.3.3 step 6B
 #include "io/Serializer.h"   // ENDGAME B.3.4 caller batch A
 #include "Component/sm_memo.h"   // SMMEMO: the slot-8 no-op memo
+#include "Component/sm_park.h"   // SMPARK: SmStateWord, NoteSmRequest
+#include "Entity/EntityList.h"   // EntityList_TickListWake
+#include "object/class_vptr.h"   // Object::ClassVptr (SMPARK's class test)
 #include "stress_harness.h"      // g_verifyOn / StressHarness_Verify (the SmTickNoop shadow)
 #include <new>
 
@@ -102,6 +105,7 @@ void StateMachineComponent::RelinkAndResume() {
 // linked by Startup, a loaded one by Slot11.
 StateMachineComponent::StateMachineComponent()
     : _controller(this), stateMachine{&_controller, -1, -1, 0, -1, {}} {
+    Object::ClassVptr<StateMachineComponent>::Record(this);   // NOT RETAIL: the vptr hint (object/class_vptr.h), SMPARK's class test
     OrFlagsInCtor(0xcd);
 }
 
@@ -187,9 +191,7 @@ void StateMachineComponent::OnAdded() {
 // COMPPROF=4 (g_verifyOn): a hit runs the full tick anyway and the SmTickNoop shadow
 // checks that it called no handler, kept the four bytes and kept `current`.
 // The two full-tick arms are out of line so the hit path stays a leaf (no frame).
-static inline uint32_t SmStateWord(const StateMachine& m) {
-    return SmMemo::StateWord(m.currentInput, m.activeState, m.pendingState, m.transitionState);
-}
+// (SmStateWord is in Component/sm_park.h: the update walk's park test reads the same word.)
 // A miss: the full tick, then the memo it leaves (kNone when it called a trans30 handler).
 static __attribute__((noinline)) void SmMemoFullTick(StateMachine& m, const System::Time* t) {
     const uint32_t calls0 = SmMemo::g_trans30Calls;
@@ -205,6 +207,12 @@ static __attribute__((noinline)) void SmMemoShadowTick(StateMachine& m, const Sy
     const long long diff = SmMemo::ShadowDiff(calls0, SmMemo::g_trans30Calls, word, after, current0, m.current);
     StressHarness_Verify("SmTickNoop", diff == 0, diff);
     m.tickMemo = SmMemo::Record(calls0, SmMemo::g_trans30Calls, after);   // the same memo when the claim held
+}
+// NOT RETAIL (SMPARK, Component/sm_park.h): every node of a machine's chain, the root included, is a
+// member of a component of the machine's own entity (Startup links no other), so the current node's
+// owner names it.
+void NoteSmRequest(const StateMachine* machine) {
+    EntityList_TickListWake(machine->current->_owner->_entity.Get());
 }
 void StateMachineComponent::Tick(const System::Time* t) {
     if constexpr (SmMemo::kEnabled) {

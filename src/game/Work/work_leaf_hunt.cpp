@@ -166,5 +166,6 @@ void ResourceProduceComponent::RequestProduce() {
     if (result >= 0) {
         sm.transitionState = static_cast<int8_t>(result);
         sm.pendingState = static_cast<int8_t>(outVal);
+        NoteSmRequest(&sm);   // NOT RETAIL: SMPARK (Component/sm_park.h)
     }
 }

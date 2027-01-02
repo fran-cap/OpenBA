@@ -254,6 +254,7 @@ inline void Build(PtrEntry<Slot>& en, const Ent* e) {
 // the component index of the first wrong pointer, or kDiffFlags / kDiffSize.
 constexpr int64_t kDiffFlags = -2;
 constexpr int64_t kDiffSize  = -3;
+constexpr int64_t kDiffParked = -4;   // SMPARK (the walk's own report): a parked entity that would tick
 template <class Ent, class Slot>
 inline int64_t EntryDiff(const PtrEntry<Slot>& en, const Ent* e) {
     const uint32_t mask = Bits(ComponentFlags::Tick) | Bits(ComponentFlags::MarkedForRemoval);
@@ -322,6 +323,64 @@ inline void Cached(Ent* e, PtrEntry<Slot>& en, TickFn& tick, ReportFn& report) {
         report(ok, bad);
     }
 }
+
+// ============================================================================
+// [PerfX SMPARK -- NON-RETAIL side table, IDENTICAL ticks] the awake bitset: one bit per snapshot
+// entity, clear = the visit would do nothing (Component/sm_park.h says when, and who sets it again).
+// The walk takes the set bits in ascending order, which is retail's order, and reads the live words
+// for each next visit: an entity woken by a tick and later in the order is visited in this pass, one
+// already passed in the next, as retail's walk would have it.
+// ============================================================================
+
+inline size_t AwakeWords(size_t n) { return (n + 63) / 64; }
+inline void AwakeSet(uint64_t* w, size_t i) { w[i / 64] |= uint64_t{1} << (i % 64); }
+inline void AwakeClear(uint64_t* w, size_t i) { w[i / 64] &= ~(uint64_t{1} << (i % 64)); }
+inline bool AwakeTest(const uint64_t* w, size_t i) { return (w[i / 64] >> (i % 64)) & 1; }
+
+// The first set bit at or after `from`, or n. No bit at or past n is ever set.
+inline size_t AwakeNext(const uint64_t* w, size_t n, size_t from) {
+    if (from >= n) return n;
+    size_t k = from / 64;
+    uint64_t bits = w[k] & (~uint64_t{0} << (from % 64));
+    const size_t words = AwakeWords(n);
+    while (bits == 0) {
+        if (++k == words) return n;
+        bits = w[k];
+    }
+    return k * 64 + static_cast<size_t>(__builtin_ctzll(bits));
+}
+
+// The visit in hand (at[0]) and the next ones, for the walk's prefetch stages. Only at[1..] is a look
+// ahead: Advance takes the next visit from the live words and re-seats the rest when a wake changed it.
+struct AwakeCursor {
+    static constexpr size_t kAhead = 6;
+    size_t at[kAhead];
+    size_t count;   // entries below n; 0 = the walk is over
+
+    void Seat(const uint64_t* w, size_t n, size_t from) {
+        count = 0;
+        while (count < kAhead) {
+            const size_t i = AwakeNext(w, n, from);
+            if (i >= n) break;
+            at[count++] = i;
+            from = i + 1;
+        }
+    }
+    void Advance(const uint64_t* w, size_t n) {
+        const size_t next = AwakeNext(w, n, at[0] + 1);
+        if (count < 2 || next != at[1]) {
+            Seat(w, n, next);
+            return;
+        }
+        const bool full = count == kAhead;
+        for (size_t k = 1; k < count; ++k) at[k - 1] = at[k];
+        --count;
+        if (full) {
+            const size_t last = AwakeNext(w, n, at[count - 1] + 1);
+            if (last < n) at[count++] = last;
+        }
+    }
+};
 
 // Index of `e` in a strictly ascending pointer array (the update tree's in-order
 // walk is ordered by its key, the entity pointer), or -1. std::less is the total

@@ -84,6 +84,7 @@ void ForceSMState(ComponentEntity* owner, int targetState, const char* /*who*/) 
     if (r >= 0) {
         sm->transitionState = static_cast<int8_t>(r);   // +0x53
         sm->pendingState = static_cast<int8_t>(out);    // +0x52
+        NoteSmRequest(sm);   // NOT RETAIL: SMPARK (Component/sm_park.h)
     }
 
 
