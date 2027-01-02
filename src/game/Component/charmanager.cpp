@@ -58,6 +58,7 @@
 #include "system/MemoryAllocator.h"
 #include "Game/exe_constants.h"
 #include "Component/place_cell.h"      // PLACECELL: the pair a slot's cell was computed from
+#include "Action/walk_hot.h"           // WALKHOT: an index that changes hands drops its record
 #include "stress_harness.h"            // g_verifyOn / StressHarness_Verify (the PlaceCell shadow)
 
 namespace {
@@ -216,6 +217,7 @@ bool CharacterGrid::AllLinkedAtLeaves() const {
 CharacterGrid::~CharacterGrid() {
     NearForget(this);   // [NEARINDEX] port-side
     s_cellKeys.ForgetGrid(this);   // [PLACECELL] port-side
+    WalkHot::DropAll();   // [WALKHOT] port-side: the world goes
     LeafTally* t = FindLeafTally(this);
     if (t == nullptr) return;
     if (t->nonLeaf != 0) --s_leafBusy;
@@ -534,6 +536,7 @@ int64_t CharacterGrid::Register(Object::InternalPtr<CharacterComponent>* ibp) {
     }
 
     s_cellKeys.Forget(static_cast<int>(index));   // [PLACECELL] port-side
+    WalkHot::DropIndex(static_cast<int32_t>(index));   // [WALKHOT] port-side: the index is another character's now
     Place(static_cast<int>(index));
     return static_cast<int64_t>(index & 0xffffffff);
 }
@@ -551,6 +554,7 @@ void CharacterGrid::Release(int idx) {
     slot->next = 0;
     slot->cell = -1;
     s_cellKeys.Forget(idx);   // [PLACECELL] port-side
+    WalkHot::DropIndex(idx);   // [WALKHOT] port-side
 
     // push idx onto the free-list (grow by 3x on first realloc)
     int fc = freeList._size;

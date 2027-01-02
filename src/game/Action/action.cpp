@@ -2,6 +2,7 @@
 // The members of `Action` (Action.h). Retail addresses on every body.
 
 #include "Action/Action.h"
+#include "Action/walk_hot.h"   // WALKHOT: a loaded node drops every record
 #include "Object/exe_type.h"
 #include "Object/factory_registration.h"
 #include "io/Serializer.h"
@@ -15,6 +16,7 @@ DEFINE_EXE_ABSTRACT_TYPE(Action, "Object::Internal")
 void Action::Persist(IO::Stream& stream) {
     IO::Serializer scope(stream, 0);
     scope.Serialize(_status, nullptr);
+    if (static_cast<int>(scope.GetDirection()) == 0) WalkHot::DropAll();   // [WALKHOT] a load (MoveTo::Persist comes through here too)
 }
 
 // [5]-[9]: retail's shared trivial bodies.

@@ -43,6 +43,7 @@
 #include "Component/CharacterComponent.h"  // [PREFETCH] the staged walk prefetch (kWalkPrefetch == 2)
 #include "graphics/ParticleInstance.h"     // [PREFETCHCOV] the emitter instance lines (kPrefetchCovParticle)
 #include "Action/MoveTo.h"                 // [PREFETCHCOV] the MoveTo lines (kPrefetchCovMoveTo)
+#include "Action/walk_hot.h"               // [WALKHOT] the walker's record, prefetched in their place
 #include "stress_harness.h"               // g_compProfOn / CompProf_AddVtbl (BANISHED_STRESS)
 #include "ext/walk_batch/walk_batch.h"    // EXT SEAM (NOT RETAIL, docs/extensions/handins/WALKBATCH.md, WALKGRID.md): ext.walk_batch (A) / ext.walk_batch_grid (B), the batched walk instantiations
 #include "ext/walk_batch_grid/walk_batch_grid.h"   // EXT SEAM (NOT RETAIL, docs/extensions/handins/WALKGRID.md): ext.walk_batch_grid (B), the grid walk's character tick
@@ -461,6 +462,8 @@ template <class AtFn>
                 if (!c) return;
                 const void* vp = *reinterpret_cast<const void* const*>(c);  // CAST-OK: vslot (the vptr picks the stage)
                 if (vp == vt.character) {
+                    // [WALKHOT] a live record stands in for the entry, the node and the MoveTo.
+                    if (WalkHot::PrefetchRecord(static_cast<const CharacterComponent*>(c))) return;
                     const ActionStack& st = static_cast<const CharacterComponent*>(c)->actionStack;
                     const int32_t cur = st.current;
                     if (cur >= 0 && cur < st.actions._size && st.actions._data)
@@ -490,6 +493,8 @@ template <class AtFn>
                 if (!c) return;
                 const void* vp = *reinterpret_cast<const void* const*>(c);  // CAST-OK: vslot (the vptr picks the stage)
                 if (vp == vt.character) {
+                    // [WALKHOT] prefetched at i+2; the entry's line was not.
+                    if (WalkHot::PrefetchRecord(static_cast<const CharacterComponent*>(c))) return;
                     const ActionStack& st = static_cast<const CharacterComponent*>(c)->actionStack;
                     const int32_t cur = st.current;
                     if (cur >= 0 && cur < st.actions._size && st.actions._data) {

@@ -40,6 +40,7 @@
 #include "Component/Component.h"
 #include "Component/CitizenComponent.h"
 #include "Component/CharacterComponent.h"
+#include "Action/walk_hot.h"   // WALKHOT: the inlined push drops the walker's record
 #include "Entity/ComponentEntity.h"
 #include <cstdint>
 #include "Action/SendComponentMessage.h"   // B4 P2 WORK-3: the action ctors by name
@@ -82,6 +83,7 @@ static inline void* WAC_Alloc(uint64_t size, uint32_t align) {
 // capacity, +0x60 top). Faithful to disasm @0x1400c17ad..0x1400c18ec (RemoveNaturalResource
 // append) and the identical blocks for PerformWork / inline ShowTool.
 static void WAC_AppendInline(CharacterComponent* character, Action* actionIbpVal) {
+    WalkHot::Drop(character);   // [WALKHOT] the top entry changes
     ActionStack::ActionList& actions = character->actionStack.actions;
     int iVar16 = actions._size;
     if (iVar16 == 0) {

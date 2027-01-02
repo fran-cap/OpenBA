@@ -87,6 +87,7 @@
 #include "Entity/CitizenBehavior.h"
 #include "Component/CitizenComponent.h"
 #include "Component/CharacterComponent.h"
+#include "Action/walk_hot.h"   // WALKHOT: the abort drops the walker's record
 
 // ============================================================
 // Tracing
@@ -158,6 +159,7 @@ extern "C" void ActionStack_AbortForEntity_c52c0(ActionStack* stack, ComponentEn
     }
     if (!hit) return;
 
+    WalkHot::DropStack(stack);   // [WALKHOT] the entries and `current` go, without ActionStack::Clear
     for (int i = 0; i < count; ++i) {
         Action* cur = items[i].Get();
         if (!cur) continue;
