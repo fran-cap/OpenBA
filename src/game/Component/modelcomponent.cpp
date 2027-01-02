@@ -387,7 +387,7 @@ void ModelComponent::Tick(const System::Time* time) {
     Graphics::MeshInstance* mesh = &meshInstance;
     SteadyTerm steadyTerm = SteadyTerm::Count;
     {
-        // EXT SEAM (NOT RETAIL, docs/extensions/handins/PERFXEXT.md): ext.render_culling (class A,src/ext/render_culling/render_culling.h): on the
+        // EXT SEAM (NOT RETAIL, docs/extensions/handins/PERFXEXT.md): ext.render_culling (class A, src/ext/render_culling/render_culling.h): on the
         // last speed-iteration retail poses every animated mesh (AnimationState::
         // UpdateNodes). A mesh outside the camera frustum is never drawn, so its pose is
         // left root-only (the animation clock and the root-motion offset still advance
